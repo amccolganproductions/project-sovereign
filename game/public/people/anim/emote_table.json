@@ -1,0 +1,495 @@
+{
+ "format": "sovereign-emotes-1",
+ "generated_by": "spikes/mannequin/anim/p35_emotes.py",
+ "kinds": {
+  "beat": "additive clip `clip`, laid over the current pose (see the clip's `arms`)",
+  "whole_body": "clip `clip` takes the whole body from standing (null: nothing to play standing)",
+  "face": "no animation",
+  "paired_later": "waits for P6; play `interim` (this body) and `interim_partner` (the other) as additive loops meanwhile, or nothing when null; `held` as any kind"
+ },
+ "held": "what to play instead in a hold: pair (already in a paired hold, asked first) / seat / kneel / lie -> clip or null; a missing key = the entry's own clip (paired_later: its interim; in a paired hold, nothing)",
+ "profiles": [
+  "Martial",
+  "NobleMan",
+  "NobleWoman",
+  "CommonMan",
+  "CommonWoman",
+  "Servant",
+  "Clergy"
+ ],
+ "model_vocabulary": [
+  "bow",
+  "curtsy",
+  "nod",
+  "shake",
+  "shrug",
+  "smile",
+  "grin",
+  "laugh",
+  "chuckle",
+  "giggle",
+  "frown",
+  "scowl",
+  "glare",
+  "stare",
+  "pout",
+  "blush",
+  "pale",
+  "flinch",
+  "recoil",
+  "wince",
+  "gasp",
+  "startle",
+  "tremble",
+  "shiver",
+  "fidget",
+  "sigh",
+  "slump",
+  "weep",
+  "sob",
+  "sniff",
+  "stomp",
+  "bristle",
+  "beam",
+  "brighten",
+  "wink",
+  "stretch"
+ ],
+ "counts": {
+  "beat": 44,
+  "whole_body": 14,
+  "paired_later": 8,
+  "face": 12
+ },
+ "emotes": {
+  "speak": {
+   "kind": "beat",
+   "clip": "Add_Talk"
+  },
+  "talk": {
+   "kind": "beat",
+   "clip": "Add_Talk"
+  },
+  "gesture": {
+   "kind": "beat",
+   "clip": "Add_Talk"
+  },
+  "shy": {
+   "kind": "beat",
+   "clip": "Add_Duck",
+   "note": "old id, not model vocabulary; the MOOD layer Mood_shy carries a lasting shyness"
+  },
+  "coy": {
+   "kind": "beat",
+   "clip": "Add_Duck"
+  },
+  "blush": {
+   "kind": "face"
+  },
+  "pout": {
+   "kind": "face"
+  },
+  "nervous": {
+   "kind": "beat",
+   "clip": "Add_Fidget"
+  },
+  "fidget": {
+   "kind": "beat",
+   "clip": "Add_Fidget"
+  },
+  "tremble": {
+   "kind": "beat",
+   "clip": "Add_Tremble"
+  },
+  "shiver": {
+   "kind": "beat",
+   "clip": "Add_Shiver"
+  },
+  "afraid": {
+   "kind": "beat",
+   "clip": "Add_Shiver",
+   "note": "old id; the MOOD layer Mood_afraid carries a lasting fear"
+  },
+  "weep": {
+   "kind": "beat",
+   "clip": "Add_Weep"
+  },
+  "sob": {
+   "kind": "beat",
+   "clip": "Add_Sob"
+  },
+  "pale": {
+   "kind": "face"
+  },
+  "sniff": {
+   "kind": "beat",
+   "clip": "Add_Sniff",
+   "note": "small without a face: two quick lifts of the head"
+  },
+  "laugh": {
+   "kind": "beat",
+   "clip": "Add_Laugh"
+  },
+  "chuckle": {
+   "kind": "beat",
+   "clip": "Add_Chuckle"
+  },
+  "giggle": {
+   "kind": "beat",
+   "clip": "Add_Giggle"
+  },
+  "grin": {
+   "kind": "face"
+  },
+  "smile": {
+   "kind": "face"
+  },
+  "nod": {
+   "kind": "beat",
+   "clip": "Add_Nod"
+  },
+  "wink": {
+   "kind": "face"
+  },
+  "agree": {
+   "kind": "beat",
+   "clip": "Add_Nod"
+  },
+  "shake": {
+   "kind": "beat",
+   "clip": "Add_Shake"
+  },
+  "refuse": {
+   "kind": "beat",
+   "clip": "Add_Shake"
+  },
+  "deny": {
+   "kind": "beat",
+   "clip": "Add_Shake"
+  },
+  "frown": {
+   "kind": "face"
+  },
+  "scowl": {
+   "kind": "face"
+  },
+  "glare": {
+   "kind": "face"
+  },
+  "stare": {
+   "kind": "face"
+  },
+  "bristle": {
+   "kind": "beat",
+   "clip": "Add_Bristle"
+  },
+  "stomp": {
+   "kind": "whole_body",
+   "clip": "Stomp",
+   "held": {
+    "seat": "Add_Bristle",
+    "kneel": "Add_Bristle",
+    "lie": "Add_Bristle",
+    "pair": "Add_Bristle"
+   },
+   "note": "needs the feet: a seated, kneeling or lying body bristles instead"
+  },
+  "fume": {
+   "kind": "beat",
+   "clip": "Add_Bristle"
+  },
+  "flinch": {
+   "kind": "beat",
+   "clip": "Add_Flinch"
+  },
+  "recoil": {
+   "kind": "whole_body",
+   "clip": "Recoil",
+   "held": {
+    "seat": "Add_Flinch",
+    "kneel": "Add_Flinch",
+    "lie": "Add_Flinch",
+    "pair": "Add_Flinch"
+   },
+   "note": "a half step back: a seated, kneeling or lying body flinches instead"
+  },
+  "wince": {
+   "kind": "beat",
+   "clip": "Add_Wince"
+  },
+  "gasp": {
+   "kind": "beat",
+   "clip": "Add_Gasp"
+  },
+  "startle": {
+   "kind": "beat",
+   "clip": "Add_Startle"
+  },
+  "proud": {
+   "kind": "beat",
+   "clip": "Add_Perk",
+   "note": "old id; the MOOD layer Mood_proud carries a lasting pride"
+  },
+  "brighten": {
+   "kind": "face"
+  },
+  "beam": {
+   "kind": "face"
+  },
+  "perk": {
+   "kind": "beat",
+   "clip": "Add_Perk"
+  },
+  "rise": {
+   "kind": "whole_body",
+   "clip": null,
+   "held": {
+    "seat": "{profile}_Sit_Rise",
+    "kneel": "Kneel_Prayer_Rise",
+    "lie": "Rest_Rise"
+   },
+   "note": "a change of posture, not a beat: nothing when already standing; from the oath kneel play Kneel_Oath_Rise; Rest_Rise ends SITTING in the bed"
+  },
+  "stand": {
+   "kind": "whole_body",
+   "clip": null,
+   "held": {
+    "seat": "{profile}_Sit_Rise",
+    "kneel": "Kneel_Prayer_Rise",
+    "lie": "Rest_Rise"
+   },
+   "note": "as `rise`"
+  },
+  "sigh": {
+   "kind": "beat",
+   "clip": "Add_Sigh"
+  },
+  "slump": {
+   "kind": "beat",
+   "clip": "Add_Slump"
+  },
+  "wilt": {
+   "kind": "beat",
+   "clip": "Add_Slump"
+  },
+  "weary": {
+   "kind": "beat",
+   "clip": "Add_Sigh"
+  },
+  "shrug": {
+   "kind": "beat",
+   "clip": "Add_Shrug"
+  },
+  "sit": {
+   "kind": "whole_body",
+   "clip": "{profile}_Sit_Down",
+   "held": {
+    "seat": null,
+    "kneel": null,
+    "lie": "Rest_Rise"
+   },
+   "note": "a change of posture: the tier must have a seat under the body; nothing when seated or kneeling"
+  },
+  "kneel": {
+   "kind": "whole_body",
+   "clip": "Kneel_Prayer_Down",
+   "held": {
+    "seat": null,
+    "kneel": null,
+    "lie": null
+   },
+   "note": "a change of posture, from standing only; the ceremonial one-knee kneel is Kneel_Oath_Down"
+  },
+  "bow": {
+   "kind": "whole_body",
+   "clip": "Bow",
+   "held": {
+    "seat": "Add_Incline",
+    "kneel": "Add_Incline",
+    "lie": "Add_Incline",
+    "pair": "Add_Incline"
+   },
+   "note": "seated, kneeling or abed the trunk and head incline (Add_Incline)"
+  },
+  "curtsey": {
+   "kind": "whole_body",
+   "clip": "Curtsey",
+   "held": {
+    "seat": "Add_Incline",
+    "kneel": "Add_Incline",
+    "lie": "Add_Incline",
+    "pair": "Add_Incline"
+   },
+   "note": "as `bow`"
+  },
+  "curtsy": {
+   "kind": "whole_body",
+   "clip": "Curtsey",
+   "held": {
+    "seat": "Add_Incline",
+    "kneel": "Add_Incline",
+    "lie": "Add_Incline",
+    "pair": "Add_Incline"
+   },
+   "note": "as `bow`"
+  },
+  "gaze": {
+   "kind": "beat",
+   "clip": "Add_Look",
+   "note": "a held look: the game turns the head to what is looked at; the beat only stills and leans the body. (The POSE `gaze` is Gaze_Loop / Gaze_Sill_Loop.)"
+  },
+  "touch": {
+   "kind": "beat",
+   "clip": "Add_Touch"
+  },
+  "kiss": {
+   "kind": "paired_later",
+   "interim": "Pair_Kiss",
+   "interim_partner": "Pair_Kiss",
+   "held": {
+    "lie": "Add_Peck",
+    "pair": "Add_Peck"
+   }
+  },
+  "peck": {
+   "kind": "paired_later",
+   "interim": "Pair_Kiss",
+   "interim_partner": "Pair_Kiss",
+   "held": {
+    "lie": "Add_Peck",
+    "pair": "Add_Peck"
+   },
+   "note": "the kiss's lean, held shorter"
+  },
+  "stroke": {
+   "kind": "beat",
+   "clip": "Add_Stroke"
+  },
+  "caress": {
+   "kind": "beat",
+   "clip": "Add_Caress",
+   "note": "the hand up to a cheek before the face: seated beside and turned in, or lying facing, it reaches them"
+  },
+  "punch": {
+   "kind": "beat",
+   "clip": "Add_Punch"
+  },
+  "strain": {
+   "kind": "beat",
+   "clip": "Add_Strain",
+   "note": "the arm-wrestle: each forearm up before the body at a table's height; the hands meet only at a table's width"
+  },
+  "slap": {
+   "kind": "beat",
+   "clip": "Add_Slap"
+  },
+  "shove": {
+   "kind": "beat",
+   "clip": "Add_Shove"
+  },
+  "kick": {
+   "kind": "whole_body",
+   "clip": "Kick",
+   "held": {
+    "seat": "Add_Shove",
+    "kneel": "Add_Shove",
+    "lie": "Add_Shove",
+    "pair": "Add_Shove"
+   },
+   "note": "needs the feet: a seated, kneeling, lying or held body shoves instead"
+  },
+  "push": {
+   "kind": "beat",
+   "clip": "Add_Shove"
+  },
+  "embrace": {
+   "kind": "paired_later",
+   "interim": "Pair_Embrace",
+   "interim_partner": "Pair_Embrace",
+   "held": {
+    "lie": "Add_Hug",
+    "pair": "Add_Hug"
+   }
+  },
+  "hug": {
+   "kind": "paired_later",
+   "interim": "Pair_Embrace",
+   "interim_partner": "Pair_Embrace",
+   "held": {
+    "lie": "Add_Hug",
+    "pair": "Add_Hug"
+   }
+  },
+  "dance": {
+   "kind": "paired_later",
+   "interim": "Pair_Dance",
+   "interim_partner": "Pair_Dance_Mirror"
+  },
+  "arm": {
+   "kind": "paired_later",
+   "interim": "Pair_Handhold_L",
+   "interim_partner": "Pair_Handhold_R",
+   "note": "the side the partner stands on picks _L or _R; the partner plays the other"
+  },
+  "hold_hands": {
+   "kind": "paired_later",
+   "interim": "Pair_Handhold_L",
+   "interim_partner": "Pair_Handhold_R",
+   "note": "the side the partner stands on picks _L or _R; the partner plays the other"
+  },
+  "spin": {
+   "kind": "paired_later",
+   "interim": "Pair_Dance",
+   "interim_partner": "Pair_Dance_Mirror",
+   "note": "the dance's turn is the tier's (a yaw of the root); no clip turns the body"
+  },
+  "stretch": {
+   "kind": "beat",
+   "clip": "Add_Stretch"
+  },
+  "struck": {
+   "kind": "whole_body",
+   "clip": "Recoil",
+   "held": {
+    "seat": "Add_Flinch",
+    "kneel": "Add_Flinch",
+    "lie": "Add_Flinch",
+    "pair": "Add_Flinch"
+   },
+   "note": "the receiver of a blow"
+  },
+  "strike": {
+   "kind": "whole_body",
+   "clip": "Sword_Attack",
+   "held": {
+    "seat": "Add_Slap",
+    "kneel": "Add_Slap",
+    "lie": "Add_Slap",
+    "pair": "Add_Slap"
+   },
+   "note": "borrowed clip (round one), a soldier's swing; held, the arm's swing across (Add_Slap)"
+  },
+  "guard": {
+   "kind": "whole_body",
+   "clip": "Sword_Block",
+   "held": {
+    "seat": "Add_Guard",
+    "kneel": "Add_Guard",
+    "lie": "Add_Guard",
+    "pair": "Add_Guard"
+   },
+   "note": "borrowed clip (round one); held, the forearms up before the face"
+  },
+  "stagger": {
+   "kind": "whole_body",
+   "clip": "Recoil",
+   "held": {
+    "seat": "Add_Flinch",
+    "kneel": "Add_Flinch",
+    "lie": "Add_Flinch",
+    "pair": "Add_Flinch"
+   },
+   "note": "no reel of its own yet: the recoil"
+  }
+ }
+}

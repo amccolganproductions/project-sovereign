@@ -1,0 +1,4 @@
+# the wardrobe lane (ship/dress_wardrobe.py): all generated, rebuild with
+#   python ship/bake_ship.py && python ship/dress_wardrobe.py
+*
+!.gitignore

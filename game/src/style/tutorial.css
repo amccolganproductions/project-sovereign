@@ -1,0 +1,270 @@
+/* ========================================================================== */
+/* TUTORIAL, FIRST-WEEK COMPASS & ROYAL CODEX — Codex Margins Folio Styles    */
+/* All nodes mount inside #ui (zoomed via --ui-scale). Never use raw vh/vw;   */
+/* always use calc(N * var(--vh)) / calc(N * var(--vw)) or percentages.       */
+/* ========================================================================== */
+
+/* ---- Live gold highlight ring (pointer-events: none) --------------------- */
+.tut-highlight {
+  position: absolute; z-index: 74; pointer-events: none;
+  border: 2px solid var(--fo-gold-hi); border-radius: 7px;
+  box-shadow: 0 0 0 2px rgba(26, 22, 18, 0.8), 0 0 18px rgba(240, 200, 110, 0.65), inset 0 0 10px rgba(240, 200, 110, 0.2);
+  animation: tut-hl-pulse 1.5s ease-in-out infinite;
+  transition: left 120ms ease, top 120ms ease, width 120ms ease, height 120ms ease;
+}
+.tut-highlight.tut-hl-round { border-radius: 50%; }
+@keyframes tut-hl-pulse {
+  0%, 100% {
+    border-color: var(--fo-gold);
+    box-shadow: 0 0 0 2px rgba(26, 22, 18, 0.78), 0 0 12px rgba(214, 171, 82, 0.5), inset 0 0 8px rgba(214, 171, 82, 0.14);
+  }
+  50% {
+    border-color: var(--fo-gold-hi);
+    box-shadow: 0 0 0 3px rgba(26, 22, 18, 0.85), 0 0 24px rgba(240, 200, 110, 0.82), inset 0 0 12px rgba(240, 200, 110, 0.28);
+  }
+}
+body.menu-open .tut-highlight,
+body.controls-open .tut-highlight,
+body.codex-open .tut-highlight { display: none !important; }
+
+/* ---- Shared subtle controls & inline keycap sizing ----------------------- */
+.tut-link-btn {
+  padding: 5px 8px; background: transparent; border: 1px solid transparent; border-radius: 5px;
+  font: 400 13px/1.2 var(--fo-sans); color: var(--fo-dim); cursor: pointer; white-space: nowrap;
+}
+.tut-link-btn:hover { color: var(--fo-muted); border-color: var(--fo-line); }
+.tut-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  background: transparent; border: 1px solid transparent; border-radius: 5px; color: var(--fo-dim); cursor: pointer;
+}
+.tut-icon-btn .fo-ico { width: 15px; height: 15px; }
+.tut-icon-btn:hover { background: var(--fo-tile); border-color: var(--fo-line); color: var(--fo-gold); }
+.tut-tracker .cm-kbd, .tut-compass .cm-kbd, .tut-ctx-card .cm-kbd,
+.tut-welcome-card .cm-kbd, .tut-codex-sheet .cm-kbd {
+  font-size: 12px; padding: 1px 5px 2px; margin: 0 1px; vertical-align: baseline;
+}
+
+/* ---- Welcome Opt-In Card ------------------------------------------------- */
+.tut-welcome-veil {
+  position: absolute; inset: 0; z-index: 76; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 8, 6, 0.58); pointer-events: auto;
+}
+.tut-welcome-card {
+  width: min(500px, calc(90 * var(--vw))); max-height: calc(84 * var(--vh)); overflow-y: auto;
+  padding: 24px 30px 22px; display: flex; flex-direction: column; gap: 10px;
+  text-align: center; pointer-events: auto;
+}
+.tut-welcome-kicker { font: 700 13px/1.1 var(--fo-sc); letter-spacing: 0.16em; color: var(--fo-gilt); }
+.tut-welcome-title { font: 700 22px/1.15 var(--fo-sc); letter-spacing: 0.08em; color: var(--fo-gold); }
+.tut-welcome-meta { font: italic 500 14.5px/1.3 var(--fo-serif); color: var(--fo-muted); }
+.tut-welcome-body { margin: 4px 0 6px; font: 400 15px/1.5 var(--fo-sans); color: var(--fo-ink); text-align: left; }
+.tut-welcome-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.tut-welcome-actions .fo-btn { width: 100%; padding: 8px 14px; }
+
+/* ---- Docked Guided Tour Tracker & First-Week Compass --------------------- */
+.tut-tracker, .tut-compass {
+  position: absolute; top: var(--cm-top); right: var(--hud-inset); z-index: 38;
+  width: min(320px, calc(28 * var(--vw))); max-height: calc(56 * var(--vh)); overflow-y: auto;
+  padding: 13px 16px 12px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
+  scrollbar-width: thin; scrollbar-color: var(--fo-gilt-in) transparent;
+}
+.tut-pill {
+  position: absolute; top: var(--cm-top); right: var(--hud-inset); z-index: 38;
+  max-width: min(320px, calc(32 * var(--vw))); pointer-events: auto;
+  background: var(--fo-bg); border-color: var(--fo-gilt); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+}
+.tut-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Auto-yield when parley or route dock owns the right margin */
+body.parley-dock-right .tut-tracker, body.parley-dock-right .tut-compass, body.parley-dock-right .tut-pill,
+body.parley-open .tut-tracker, body.parley-open .tut-compass, body.parley-open .tut-pill,
+body.route-dock-open .tut-tracker, body.route-dock-open .tut-compass, body.route-dock-open .tut-pill {
+  right: auto; left: var(--hud-inset); width: min(292px, calc(26 * var(--vw)));
+}
+body.parley-dock-left .tut-tracker, body.parley-dock-left .tut-compass, body.parley-dock-left .tut-pill {
+  left: auto; right: var(--hud-inset);
+}
+body.cm-map-tier.route-dock-open .tut-tracker,
+body.cm-map-tier.route-dock-open .tut-compass,
+body.cm-map-tier.route-dock-open .tut-pill {
+  left: 50%; right: auto; top: 56px; transform: translateX(-50%);
+}
+
+/* Shift Chronicle feed clear of top-right Tour/Compass tracker or collapsed pill */
+body:not(.parley-dock-right):not(.parley-open):not(.route-dock-open) #ui:has(> .tut-tracker, > .tut-compass) .events-feed {
+  right: calc(var(--hud-inset) + min(320px, calc(28 * var(--vw))) + 12px);
+}
+body:not(.parley-dock-right):not(.parley-open):not(.route-dock-open) #ui:has(> .tut-pill) .events-feed {
+  top: calc(var(--cm-top) + 46px);
+}
+
+.tut-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tut-ch-label {
+  font: 700 12.5px/1.15 var(--fo-sc); letter-spacing: 0.08em; color: var(--fo-gilt);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tut-head-right { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.tut-count { font: 700 12.5px/1 var(--fo-sc); color: var(--fo-muted); margin-right: 2px; }
+.tut-progress { height: 4px; background: var(--fo-band); border: 1px solid var(--fo-rule); border-radius: 3px; overflow: hidden; }
+.tut-progress-fill { height: 100%; background: linear-gradient(90deg, var(--fo-gilt), var(--fo-gold-hi)); transition: width 220ms ease; }
+.tut-step-title { font: 700 16px/1.2 var(--fo-sc); letter-spacing: 0.04em; color: var(--fo-gold); }
+.tut-step-body { font: 400 14px/1.45 var(--fo-sans); color: var(--fo-ink); }
+.tut-step-tip {
+  padding: 7px 10px; background: var(--fo-well); border-left: 2px solid var(--fo-gilt-in);
+  border-radius: 0 4px 4px 0; font: italic 500 13.5px/1.38 var(--fo-serif); color: var(--fo-muted);
+}
+.tut-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 4px; border-top: 1px solid var(--fo-rule); }
+.tut-actions .fo-btn { padding: 4px 9px; font-size: 12.5px; }
+.tut-actions .tut-link-btn { margin-left: auto; font-size: 12.5px; }
+
+/* ---- First-Week Compass checklist ---------------------------------------- */
+.tut-compass-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.tut-compass-item {
+  display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px;
+  background: var(--fo-well); border: 1px solid var(--fo-rule); border-radius: 4px;
+}
+.tut-compass-item.done { border-color: var(--fo-gilt-in); opacity: 0.78; }
+.tut-compass-check {
+  flex: none; width: 18px; height: 18px; margin-top: 1px; display: inline-flex; align-items: center;
+  justify-content: center; border: 1px solid var(--fo-edge); border-radius: 50%; font-size: 11px; color: var(--fo-dim);
+}
+.tut-compass-item.done .tut-compass-check { background: var(--fo-gold); border-color: var(--fo-gold); color: var(--fo-bg); font-weight: 700; }
+.tut-compass-btn {
+  flex: 1 1 auto; min-width: 0; padding: 0; background: transparent; border: 0;
+  text-align: left; cursor: pointer; color: inherit; font: inherit;
+}
+.tut-compass-title { display: block; font: 700 13.5px/1.2 var(--fo-sc); color: var(--fo-ink); }
+.tut-compass-item.done .tut-compass-title { text-decoration: line-through; color: var(--fo-muted); }
+.tut-compass-btn:hover .tut-compass-title { color: var(--fo-gold); }
+.tut-compass-hint { display: block; margin-top: 2px; font: 400 12.5px/1.35 var(--fo-sans); color: var(--fo-muted); }
+
+/* ---- Contextual First-Time Guide Card ------------------------------------ */
+.tut-ctx-card {
+  position: absolute; left: 50%; bottom: calc(var(--cm-gap) + var(--cm-tab-h) + 22px);
+  transform: translateX(-50%); z-index: 78; width: min(470px, calc(90 * var(--vw)));
+  max-height: calc(64 * var(--vh)); overflow-y: auto; padding: 18px 24px 16px;
+  display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
+}
+.tut-ctx-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 0 10px; }
+.tut-ctx-kicker {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 700 12px/1.1 var(--fo-sc); letter-spacing: 0.14em; color: var(--fo-gilt);
+}
+.tut-ctx-kicker .fo-ico { width: 14px; height: 14px; }
+.tut-ctx-title { font: 700 19px/1.15 var(--fo-sc); letter-spacing: 0.05em; color: var(--fo-gold); margin-top: 2px; }
+.tut-ctx-bullets {
+  margin: 2px 0 4px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px;
+  font: 400 14.5px/1.45 var(--fo-sans); color: var(--fo-ink);
+}
+.tut-ctx-bullets li::marker { color: var(--fo-gilt); }
+.tut-ctx-actions { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--fo-rule); }
+.tut-ctx-actions .tut-link-btn { margin-left: auto; }
+
+/* ---- Unified Royal Codex Folio (F1 / ?) ---------------------------------- */
+.tut-codex-veil {
+  position: absolute; inset: 0; z-index: 82; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 8, 6, 0.62); pointer-events: auto;
+}
+.tut-codex-sheet {
+  position: relative; width: min(1060px, calc(94 * var(--vw))); height: min(760px, calc(88 * var(--vh)));
+  display: flex; flex-direction: column; padding-top: 20px; pointer-events: auto;
+}
+.tut-codex-head {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 0 60px 12px; border-bottom: 1px solid var(--fo-rule); flex: none;
+}
+.tut-codex-head .fo-div { width: 32%; }
+.tut-codex-tabs { margin-top: 4px; }
+.tut-codex-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Field Guide split layout */
+.tut-guide-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); }
+.tut-guide-rail {
+  display: flex; flex-direction: column; gap: 8px; min-height: 0;
+  padding: 14px 14px 16px 24px; border-right: 1px solid var(--fo-rule); background: var(--fo-band);
+}
+.tut-codex-search {
+  width: 100%; padding: 7px 10px; background: var(--fo-input); border: 1px solid var(--fo-line);
+  border-radius: 5px; font: 400 14px/1.2 var(--fo-sans); color: var(--fo-ink); outline: none;
+}
+.tut-codex-search:focus { border-color: var(--fo-gold); }
+.tut-cat-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.tut-cat-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; background: var(--fo-well);
+  border: 1px solid var(--fo-rule); border-radius: 12px; font: 400 12.5px/1.1 var(--fo-sans);
+  color: var(--fo-muted); cursor: pointer;
+}
+.tut-cat-chip .fo-ico { width: 13px; height: 13px; color: var(--fo-gilt); }
+.tut-cat-chip:hover { color: var(--fo-ink); border-color: var(--fo-edge); }
+.tut-cat-chip.on { background: var(--fo-gold); border-color: var(--fo-gold); color: var(--fo-bg); font-weight: 600; }
+.tut-cat-chip.on .fo-ico { color: var(--fo-bg); }
+.tut-entry-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
+  scrollbar-width: thin; scrollbar-color: var(--fo-gilt-in) transparent;
+}
+.tut-entry-btn {
+  width: 100%; padding: 7px 10px; background: transparent; border: 1px solid transparent; border-radius: 4px;
+  text-align: left; font: 400 14px/1.25 var(--fo-sans); color: var(--fo-muted); cursor: pointer;
+}
+.tut-entry-btn:hover { background: var(--fo-tile); color: var(--fo-ink); }
+.tut-entry-btn.on { background: var(--fo-tile-on); border-color: var(--fo-gilt-in); color: var(--fo-gold); font-weight: 600; }
+.tut-guide-read, .tut-codex-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: var(--fo-gilt-in) transparent;
+}
+.tut-guide-read { padding: 20px 30px 26px; }
+.tut-codex-scroll { padding: 18px 32px 26px; }
+.tut-art-title { font: 700 23px/1.15 var(--fo-sc); letter-spacing: 0.06em; color: var(--fo-gold); }
+.tut-art-summary { margin: 6px 0 14px; font: italic 500 16px/1.45 var(--fo-serif); color: var(--fo-muted); }
+.tut-art-sec { margin-top: 14px; }
+.tut-art-sec h4 { margin: 0 0 6px; font: 700 15px/1.2 var(--fo-sc); letter-spacing: 0.06em; color: var(--fo-gilt); }
+.tut-art-sec p { margin: 0 0 8px; font: 400 15px/1.55 var(--fo-sans); color: var(--fo-ink); }
+.tut-empty { padding: 28px 12px; text-align: center; font: italic 500 15px/1.4 var(--fo-serif); color: var(--fo-dim); }
+
+/* Guided Tour tab & Controls + Pitfalls tab */
+.tut-tour-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; background: var(--fo-well); border: 1px solid var(--fo-line);
+  border-radius: 5px; margin-bottom: 14px;
+}
+.tut-tour-status { font: 700 15px/1.2 var(--fo-sc); color: var(--fo-gold); }
+.tut-tour-sub { font: 400 13.5px/1.3 var(--fo-sans); color: var(--fo-muted); margin-top: 2px; }
+.tut-tour-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tut-chapter-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.tut-chapter-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 13px 15px;
+  background: var(--fo-well); border: 1px solid var(--fo-rule); border-radius: 5px;
+}
+.tut-chapter-card.active { border-color: var(--fo-gilt); background: var(--fo-tile-on); }
+.tut-chapter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tut-chapter-name { font: 700 15.5px/1.2 var(--fo-sc); color: var(--fo-gold); }
+.tut-chapter-prog { font: 700 12.5px/1 var(--fo-sc); color: var(--fo-muted); }
+.tut-chapter-desc { font: 400 14px/1.42 var(--fo-sans); color: var(--fo-ink); flex: 1 1 auto; }
+.tut-pitfalls { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--fo-rule); }
+.tut-pitfalls-head { font: 700 17px/1.2 var(--fo-sc); letter-spacing: 0.08em; color: var(--fo-gold); margin-bottom: 10px; }
+.tut-pitfall-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.tut-pitfall-card {
+  padding: 10px 13px; background: var(--fo-well); border: 1px solid var(--fo-rule);
+  border-left: 2px solid var(--fo-gilt-in); border-radius: 4px;
+}
+.tut-pitfall-q { font: 700 14px/1.25 var(--fo-sc); color: var(--fo-gold); margin-bottom: 4px; }
+.tut-pitfall-a { font: 400 14px/1.42 var(--fo-sans); color: var(--fo-muted); }
+
+/* ---- HUD Guide (?) trigger on clock plaque & Atlas Return pill ----------- */
+.hud-clock .hud-guide-btn {
+  pointer-events: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; margin: -2px -6px -2px 4px; padding: 0;
+  background: var(--fo-well); border: 1px solid var(--fo-gilt-in); border-radius: 50%;
+  font: 700 13px/1 var(--fo-sc); color: var(--fo-gold); cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.hud-clock .hud-guide-btn:hover { background: var(--fo-tile-on); border-color: var(--fo-gold); color: var(--fo-gold-hi); }
+.atlas-leaf .al-acts { flex-wrap: wrap; }
+.atlas-leaf .al-return-btn {
+  flex: 1 0 100%; max-width: 100%; padding: 5px 10px;
+  background: var(--fo-tile-on); border: 1px solid var(--fo-gilt); border-radius: 14px;
+  font: 700 12.5px/1.2 var(--fo-sc); letter-spacing: 0.04em; color: var(--fo-gold);
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.atlas-leaf .al-return-btn:hover { background: var(--fo-gold); color: var(--fo-bg); }

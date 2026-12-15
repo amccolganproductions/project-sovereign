@@ -1,0 +1,5 @@
+# Paste your Claude API key on the line below (it starts with sk-ant-),
+# save this file, then start the game with Play Sovereign.bat.
+# Lines starting with # are ignored. Keep this file private: anyone with the
+# key can spend on the account it belongs to.
+

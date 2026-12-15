@@ -1,0 +1,140 @@
+<title>People Look Bench</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: a review bench. One column of sections; each section is a grid of
+   render cards; every card is image, caption, comment box in the same order. */
+:root {
+  --bg: #e9ebee; --panel: #f6f7f8; --ink: #1b2027; --muted: #566070; --line: #c9ced6;
+  --accent: #27508a; --accent-ink: #ffffff; --ok: #1f6b46; --warn: #8a4b12;
+  --display: "Spectral", Georgia, "Times New Roman", serif;
+  --text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171c; --panel: #1c2027; --ink: #e6e9ee; --muted: #9aa4b2; --line: #313844;
+    --accent: #8db4ea; --accent-ink: #0f1620; --ok: #7fd0a4; --warn: #e3a765; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171c; --panel: #1c2027; --ink: #e6e9ee; --muted: #9aa4b2; --line: #313844;
+  --accent: #8db4ea; --accent-ink: #0f1620; --ok: #7fd0a4; --warn: #e3a765; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--text); }
+.wrap { max-width: 1500px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header h1 { font: 600 2rem/1.15 var(--display); margin: 0 0 6px; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 68ch; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 18px 0 0; padding: 10px 0; border-block: 1px solid var(--line); }
+nav a { color: var(--accent); text-decoration: none; font-weight: 500; }
+nav a:hover, nav a:focus-visible { text-decoration: underline; }
+.notes { margin-top: 22px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.notes > div { min-width: 0; }
+.notes h3 { font: 600 0.78rem/1.3 var(--text); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin-bottom: 4px; }
+section { margin-top: 44px; }
+h2 { font: 600 1.45rem/1.2 var(--display); margin: 0 0 6px; text-wrap: balance; }
+.lede { margin: 0 0 16px; color: var(--muted); max-width: 72ch; }
+.shots { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); }
+.shots.wide { grid-template-columns: 1fr; }
+.shot { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.open { display: block; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: zoom-in; overflow: hidden; }
+.open img { display: block; width: 100%; height: auto; }
+.open:focus-visible, .save:focus-visible, textarea:focus-visible, .lb button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+figcaption h3 { font: 600 1rem/1.3 var(--text); margin: 0; }
+figcaption p { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+.note label { display: block; font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; resize: vertical; }
+.row { display: flex; align-items: center; gap: 12px; margin-top: 6px; flex-wrap: wrap; }
+.save { font: 500 0.9rem var(--text); color: var(--accent-ink); background: var(--accent); border: 0; border-radius: 4px; padding: 6px 12px; cursor: pointer; }
+.save[disabled] { opacity: 0.5; cursor: default; }
+.state { font-size: 0.85rem; color: var(--muted); }
+.state.ok { color: var(--ok); } .state.bad { color: var(--warn); }
+.banner { margin-top: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; color: var(--warn); background: var(--panel); }
+.lb { position: fixed; inset: 0; z-index: 20; background: rgba(8, 10, 14, 0.94); display: flex; flex-direction: column; }
+.lb .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #e6e9ee;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); }
+.lb button { font: 500 0.9rem var(--text); color: #0f1620; background: #8db4ea; border: 0; border-radius: 4px; padding: 6px 12px; cursor: pointer; }
+.lb .pane { flex: 1; overflow: auto; cursor: zoom-out; }
+.lb .pane img { display: block; max-width: none; }
+.lb .pane.fit img { max-width: 100%; max-height: 100%; margin: auto; }
+.lb .pane.fit { display: flex; }
+</style>
+<div class="wrap">
+  <header>
+    <h1>People Look Bench</h1>
+    <p>Real people in place of the ghosts: where the second attempt stands. Click any image to open it full size, and leave a comment under any image. I read the comments back before the next round.</p>
+    <nav aria-label="Sections"><!--NAV--></nav>
+    <p class="banner" id="banner" hidden></p>
+    <div class="notes"><!--NOTES--></div>
+  </header>
+  <!--BODY-->
+</div>
+<div class="lb" id="lb" hidden>
+  <div class="bar"><span id="lbTitle"></span><span><button type="button" id="lbZoom">Actual size</button> <button type="button" id="lbClose">Close</button></span></div>
+  <div class="pane fit" id="lbPane"><img id="lbImg" alt=""></div>
+</div>
+<script>
+(function () {
+  // ---- lightbox
+  var lb = document.getElementById('lb'), pane = document.getElementById('lbPane'), img = document.getElementById('lbImg');
+  var zoomBtn = document.getElementById('lbZoom'), last = null;
+  function close() { lb.hidden = true; if (last) last.focus(); }
+  function setFit(fit) { pane.classList.toggle('fit', fit); zoomBtn.textContent = fit ? 'Actual size' : 'Fit to window'; }
+  document.querySelectorAll('.shot .open').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var im = b.querySelector('img');
+      img.src = im.getAttribute('src'); img.alt = im.alt;
+      document.getElementById('lbTitle').textContent = im.alt;
+      setFit(true); lb.hidden = false; last = b; document.getElementById('lbClose').focus();
+    });
+  });
+  document.getElementById('lbClose').addEventListener('click', close);
+  zoomBtn.addEventListener('click', function () { setFit(!pane.classList.contains('fit')); });
+  pane.addEventListener('click', function (e) { if (e.target === pane) close(); else setFit(!pane.classList.contains('fit')); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !lb.hidden) close(); });
+
+  // ---- comments: one db document per image, comments/<image id>
+  var shots = {}, dirty = {};
+  document.querySelectorAll('.shot').forEach(function (f) {
+    var id = f.dataset.id;
+    shots[id] = { ta: f.querySelector('textarea'), btn: f.querySelector('.save'), st: f.querySelector('.state'), saved: '' };
+    shots[id].btn.disabled = true;
+    shots[id].ta.addEventListener('input', function () {
+      dirty[id] = shots[id].ta.value !== shots[id].saved;
+      shots[id].btn.disabled = !dirty[id] || !db;
+      if (dirty[id]) say(id, 'Not saved yet', '');
+    });
+  });
+  function say(id, text, cls) { shots[id].st.textContent = text; shots[id].st.className = 'state' + (cls ? ' ' + cls : ''); }
+  var banner = document.getElementById('banner'), db = null;
+  function warn(text) { banner.textContent = text; banner.hidden = false; }
+  var use = window.claude && window.claude.use ? window.claude.use('db') : Promise.resolve(null);
+  use.then(function (d) {
+    db = d;
+    if (!db) { warn('Comments cannot be saved in this view. Open the page signed in to claude.ai to leave comments.'); return; }
+    var timer = setTimeout(function () { warn('Saved comments have not loaded yet; they may be out of date.'); }, 10000);
+    db.collection('comments').onSnapshot(function (snap) {
+      if (!snap.metadata.fromCache) { clearTimeout(timer); banner.hidden = true; }
+      snap.docs.forEach(function (doc) {
+        var s = shots[doc.id], data = doc.data();
+        if (!s || !data) return;
+        s.saved = String(data.text || '');
+        if (!dirty[doc.id]) { s.ta.value = s.saved; if (s.saved) say(doc.id, 'Saved', 'ok'); }
+      });
+    }, function () { clearTimeout(timer); warn('Saved comments could not be loaded.'); });
+    Object.keys(shots).forEach(function (id) {
+      var s = shots[id];
+      s.btn.addEventListener('click', function () {
+        var text = s.ta.value;
+        s.btn.disabled = true; say(id, 'Saving', '');
+        db.doc('comments/' + id).set({ text: text, image: id, at: new Date().toISOString() }).then(function () {
+          s.saved = text; dirty[id] = s.ta.value !== text; s.btn.disabled = !dirty[id];
+          say(id, dirty[id] ? 'Not saved yet' : 'Saved', dirty[id] ? '' : 'ok');
+        }, function () { s.btn.disabled = false; say(id, 'Could not save. Try again.', 'bad'); });
+      });
+    });
+  });
+})();
+</script>

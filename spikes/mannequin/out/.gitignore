@@ -1,0 +1,10 @@
+# generated binaries and scratch: rebuild with bodies.py / dress.py / preview.py
+*.glb
+*.png
+*.npz
+*.pt
+preview/
+# ...except the garment BINDINGS: small, and the deliverable (the data map a
+# client would ship), so they are kept
+!garments/
+!garments/*.npz

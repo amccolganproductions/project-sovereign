@@ -1,0 +1,13 @@
+# Cloudflare Worker for Project Sovereign's private F8 Bug Drop-Box.
+# Setup: `npx wrangler r2 bucket create sovereign-bugs`, `npx wrangler secret put PULL_SECRET`, `npx wrangler deploy`.
+# Kill-switch: set DISABLED = "1" and redeploy (POST /submit returns 503).
+name = "sovereign-bug-dropbox"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+DISABLED = "0"
+
+[[r2_buckets]]
+binding = "BUGS_BUCKET"
+bucket_name = "sovereign-bugs"

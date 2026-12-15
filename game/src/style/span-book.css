@@ -1,0 +1,1134 @@
+/* ========================================================================== */
+/* Project Sovereign — THE SPAN'S BOOK (plans/the-span.md §2)                  */
+/* The wizard's book (wizard-book.css: every `bk-` class and token) mounted    */
+/* in-game in #ui, plus the Span's own pieces, all `sb-` / `sc-`:              */
+/*   sb-*  the Intent's ledger and slots, the Turning's tidings and wake, the  */
+/*         Chronicle's leaves                                                 */
+/*   sc-*  the Turning's calendar (SpanCalendar.ts)                           */
+/* Nothing here restyles a `bk-` rule for the wizard: every override is under  */
+/* `.sb-root` (the in-game book's root).                                      */
+/* One palette: the folio's --fo-* tokens (the game has no light theme yet;   */
+/* a future one flows through them).                                          */
+/* ========================================================================== */
+
+/* ---- the in-game book: a veil over the world, under the record windows ---- */
+
+.bk-root.sb-root {
+  /* Above the HUD (30), the float band (45-59) and the pickers (60); BELOW
+     the record veils (70) so the Letters window opens over the book on a
+     letter wake, and the Council / Economy / Military open from its ledger. */
+  z-index: 66;
+  pointer-events: auto;
+  background: rgba(10, 7, 4, 0.62);
+  container-type: inline-size;
+}
+
+.sb-root .sb-close {
+  position: absolute;
+  top: 13px;
+  right: 50px;
+  z-index: 9;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 16px/1 var(--fo-sans);
+  color: var(--fo-dim2);
+}
+
+.sb-root .sb-close:hover {
+  color: var(--fo-gold);
+  background: var(--fo-tile);
+}
+
+/* A foot the page owns: its three parts sit in the shell's 1fr auto 1fr. */
+.sb-foot {
+  display: contents;
+}
+
+.sb-fm {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sb-hint {
+  font: italic 500 14px var(--fo-serif);
+  color: var(--fo-dim2);
+}
+
+.sb-refused {
+  font: italic 500 16px var(--fo-serif);
+  color: var(--fo-rubric);
+}
+
+.sb-quiet {
+  font: italic 500 15px var(--fo-serif);
+  color: var(--fo-dim2);
+}
+
+.sb-quiet-p {
+  color: var(--fo-dim2);
+}
+
+/* ---- I · The Span: the length, the wakes -------------------------------- */
+
+.sb-len {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sb-exact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sb-exact-l {
+  font: italic 500 16px var(--fo-serif);
+  color: var(--fo-muted);
+}
+
+.sb-wakes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 22px;
+}
+
+.sb-wk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--r-row);
+  border-bottom: 1px dotted var(--fo-rule);
+}
+
+.sb-wk-l {
+  font: var(--t-row);
+  color: var(--fo-ink);
+}
+
+.sb-refusal {
+  border-color: var(--fo-rubric);
+  background: var(--bk-warn-bg);
+}
+
+.sb-refusal h3 {
+  color: var(--fo-rubric);
+}
+
+/* The left page of chapter I: "While you are away". */
+.sb-away {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fo-rule);
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-away h4,
+.sb-cl h4 {
+  margin: 0 0 8px;
+  font: 700 14px var(--fo-sc);
+  letter-spacing: 0.14em;
+  color: var(--fo-dim2);
+}
+
+.sb-away-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fo-edge) transparent;
+  padding-right: 4px;
+}
+
+.sb-aw {
+  margin-bottom: 12px;
+}
+
+.sb-aw-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 2px;
+  font: 700 15px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-ink);
+}
+
+.sb-root .sb-aw-h .bk-link {
+  font: italic 500 14px var(--fo-serif);
+}
+
+.sb-aw-r {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font: 400 15px/1.3 var(--fo-sans);
+  color: var(--fo-ink);
+}
+
+.sb-aw-r .bk-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--fo-gilt);
+}
+
+.sb-aw-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-aw-w {
+  font: italic 500 14px var(--fo-serif);
+  color: var(--fo-muted);
+  white-space: nowrap;
+}
+
+.sb-warn .sb-aw-w,
+.sb-warn .bk-ico {
+  color: var(--fo-rubric);
+}
+
+/* ---- II · Your Pursuits ---------------------------------------------------- */
+
+.sb-fams {
+  display: grid;
+  gap: 8px;
+}
+
+.sb-fam {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.sb-fam-l {
+  padding-top: 6px;
+  font: 700 13px var(--fo-sc);
+  letter-spacing: 0.1em;
+  color: var(--fo-dim2);
+}
+
+.sb-fam-none {
+  margin-top: 2px;
+}
+
+.sb-targets.sb-scroll {
+  max-height: 176px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fo-edge) transparent;
+  padding: 2px 0;
+}
+
+.sb-root .sb-find {
+  height: 34px;
+  margin-bottom: 8px;
+}
+
+.sb-odds {
+  margin-top: 2px;
+}
+
+/* ---- III · The Seal ---------------------------------------------------------- */
+
+.sb-sum {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 12px 16px;
+  margin: 0;
+}
+
+.sb-sum dt {
+  font: 700 15px/22px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-dim2);
+}
+
+.sb-sum dd {
+  margin: 0;
+  font: var(--t-body);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--fo-ink);
+}
+
+.sb-sum-sm {
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 4px 12px;
+  margin-bottom: 14px;
+}
+
+.sb-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-lines li {
+  position: relative;
+  padding-left: 16px;
+  margin: 0 0 4px;
+}
+
+.sb-lines li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 5px;
+  height: 5px;
+  background: var(--fo-gilt);
+  transform: rotate(45deg);
+}
+
+.sb-lines b {
+  font-weight: 700;
+  color: var(--fo-gold);
+}
+
+.sb-lines-lg li {
+  margin: 0;
+  padding: 7px 0 7px 18px;
+  font: 400 16px/1.45 var(--fo-sans);
+  color: var(--fo-ink);
+  border-bottom: 1px solid var(--fo-rule);
+}
+
+.sb-lines-lg li::before {
+  top: 1.05em;
+}
+
+.sb-seal-note {
+  margin-top: 4px;
+}
+
+/* ---- the foot's great button: Stop here ------------------------------------- */
+
+.sb-root .bk-btn.sb-stop {
+  height: 50px;
+  padding: 0 34px;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  color: #f3ddcf;
+  background: linear-gradient(180deg, #7c2a20, #5b1e17);
+  border: 1px solid var(--fo-rubric);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 0 0 3px rgba(0, 0, 0, 0.18);
+}
+
+.sb-root .bk-btn.sb-stop:hover {
+  background: linear-gradient(180deg, #943426, #6d2219);
+  color: #fff3e6;
+}
+
+.sb-root .bk-btn.sb-stop .bk-ico {
+  width: 20px;
+  height: 20px;
+}
+
+.sb-root .bk-btn.sb-stop[aria-disabled='true'],
+.sb-root .bk-btn.sb-stop[aria-disabled='true']:hover {
+  background: var(--fo-tile);
+  color: var(--fo-muted);
+  border: 1px dashed var(--fo-line);
+  box-shadow: none;
+}
+
+/* ---- the Turning: the right page ---------------------------------------------- */
+
+.sb-turn {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-wake {
+  display: none;
+}
+
+.sb-wake.sb-on {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  margin-bottom: var(--r-sec);
+  padding: 14px 16px;
+  background: var(--fo-band);
+  border: 1px solid var(--fo-gilt);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 3px var(--fo-band), inset 0 0 0 4px var(--fo-gilt-in);
+  animation: sb-wake-in 0.36s ease-out;
+}
+
+.sb-wake.sb-must {
+  border-color: var(--fo-rubric);
+}
+
+.sb-wake.sb-writing,
+.sb-wake.sb-held,
+.sb-wake.sb-err {
+  grid-template-columns: 22px minmax(0, 1fr);
+  border-color: var(--fo-line);
+  box-shadow: none;
+}
+
+.sb-wake.sb-err {
+  border-color: var(--fo-rubric);
+  background: var(--bk-warn-bg);
+}
+
+.sb-wake .bk-ico {
+  width: 18px;
+  height: 18px;
+  color: var(--fo-gilt);
+}
+
+.sb-wake.sb-err .bk-ico,
+.sb-wake.sb-err .sb-wake-t {
+  color: var(--fo-rubric);
+}
+
+.sb-wake-seal {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #f3e6c8;
+  background: radial-gradient(circle at 42% 38%, #a33a2b, #8c2f23 55%, #6d2219);
+  border: 2px solid var(--fo-gilt);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), inset 0 0 0 3px rgba(0, 0, 0, 0.12);
+}
+
+.sb-wake-seal svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sb-wake-k {
+  font: 700 19px var(--fo-sc);
+  letter-spacing: 0.05em;
+  color: var(--fo-gold);
+}
+
+.sb-wake.sb-must .sb-wake-k {
+  color: var(--fo-rubric);
+}
+
+.sb-wake-t {
+  font: 400 16px/1.4 var(--fo-sans);
+  color: var(--fo-ink);
+}
+
+.sb-wake.sb-writing .sb-wake-t,
+.sb-wake.sb-held .sb-wake-t {
+  font: italic 500 17px/1.4 var(--fo-serif);
+  color: var(--fo-beat);
+}
+
+.sb-wake-n {
+  margin-top: 4px;
+  font: italic 500 15px/1.35 var(--fo-serif);
+  color: var(--fo-muted);
+}
+
+.sb-quill {
+  transform-origin: 30% 80%;
+  animation: sb-write 1.3s ease-in-out infinite;
+}
+
+.sb-news {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-hl {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 0 7px 8px;
+  border-bottom: 1px solid var(--fo-rule);
+  border-left: 2px solid transparent;
+}
+
+.sb-hl-d {
+  font: 700 13px/21px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-rubric);
+  white-space: nowrap;
+}
+
+.sb-hl-t {
+  font: 400 15px/1.4 var(--fo-sans);
+  color: var(--fo-ink);
+}
+
+.sb-hl-new {
+  animation: sb-hl-in 1.5s ease-out;
+}
+
+.sb-news-empty {
+  padding: 10px 0;
+  font: italic 500 16px var(--fo-serif);
+  color: var(--fo-dim2);
+}
+
+.sb-news-sm {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fo-edge) transparent;
+}
+
+.sb-news-sm .sb-hl {
+  grid-template-columns: 50px minmax(0, 1fr);
+  padding: 5px 0 5px 4px;
+}
+
+.sb-news-sm .sb-hl-t {
+  font-size: 14px;
+  color: var(--fo-muted);
+}
+
+/* No keyframe here starts invisible: news must be readable from its first
+   frame, whatever the frame rate (a span runs under a busy 3D scene). */
+@keyframes sb-wake-in {
+  from {
+    transform: translateY(-6px);
+    border-color: var(--bk-gold-hi);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes sb-hl-in {
+  0% {
+    transform: translateX(-6px);
+    border-left-color: var(--fo-gold);
+    background: rgba(214, 171, 82, 0.12);
+  }
+  25% {
+    transform: none;
+    border-left-color: var(--fo-gold);
+    background: rgba(214, 171, 82, 0.07);
+  }
+  100% {
+    border-left-color: transparent;
+    background: transparent;
+  }
+}
+
+@keyframes sb-write {
+  0%,
+  100% {
+    transform: rotate(0deg) translateX(0);
+  }
+  50% {
+    transform: rotate(-9deg) translateX(2px);
+  }
+}
+
+/* ---- the Turning: the left page, the calendar ----------------------------------- */
+
+.sb-calwrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 16px;
+  display: flex;
+}
+
+.sc-cal {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sc-top {
+  flex: none;
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+
+/* The leaf of the day: a tear-off page, two binding holes at its head. */
+.sc-day {
+  position: relative;
+  padding: 14px 6px 10px;
+  text-align: center;
+  background: var(--fo-well);
+  border: 1px solid var(--fo-gilt-in);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 3px var(--fo-well), inset 0 0 0 4px var(--fo-line), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.sc-day::before,
+.sc-day::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fo-bg);
+  border: 1px solid var(--fo-gilt-in);
+}
+
+.sc-day::before {
+  left: calc(50% - 22px);
+}
+
+.sc-day::after {
+  left: calc(50% + 15px);
+}
+
+.sc-wd {
+  font: 700 13px var(--fo-sc);
+  letter-spacing: 0.16em;
+  color: var(--fo-rubric);
+}
+
+.sc-num {
+  position: relative;
+  height: 66px;
+  overflow: hidden;
+}
+
+.sc-n {
+  position: absolute;
+  inset: 0;
+  font: 700 62px/66px var(--fo-serif);
+  color: var(--fo-gold);
+}
+
+/* The day's numeral rolls: the old one rises away, the new one rises in. */
+.sc-n.sc-n-in {
+  animation: sc-n-rise 0.34s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.sc-n.sc-n-out {
+  animation: sc-n-leave 0.3s ease-in forwards;
+}
+
+@keyframes sc-n-rise {
+  from {
+    transform: translateY(60%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes sc-n-leave {
+  to {
+    transform: translateY(-80%);
+    opacity: 0;
+  }
+}
+
+.sc-my {
+  font: 700 13px var(--fo-sc);
+  letter-spacing: 0.12em;
+  color: var(--fo-muted);
+}
+
+.sc-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.sc-count {
+  font: italic 500 22px/1.2 var(--fo-serif);
+  color: var(--fo-ink);
+}
+
+.sc-bar {
+  height: 7px;
+  background: var(--fo-band);
+  border: 1px solid var(--fo-line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.sc-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--fo-gilt-in), var(--fo-gold));
+  transition: width 0.4s ease;
+}
+
+.sc-note {
+  min-height: 21px;
+  font: 700 15px/21px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-gold);
+}
+
+.sc-note.sc-red {
+  color: var(--fo-rubric);
+}
+
+/* The month: a wall-calendar leaf; at a month's end the old one is lifted
+   up over the top and the next lies beneath. */
+.sc-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 210px;
+  perspective: 1200px;
+  perspective-origin: 50% 0;
+}
+
+.sc-leaf {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  padding: 10px 12px 12px;
+  background: var(--fo-bg);
+  border: 1px solid var(--fo-line);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transform-origin: 50% 0;
+  backface-visibility: hidden;
+}
+
+.sc-leaf.sc-leaf-going {
+  z-index: 2;
+  animation: sc-leaf-lift 0.72s cubic-bezier(0.55, 0, 0.6, 1) forwards;
+}
+
+@keyframes sc-leaf-lift {
+  0% {
+    transform: none;
+  }
+  65% {
+    transform: rotateX(82deg);
+    opacity: 1;
+  }
+  100% {
+    transform: rotateX(108deg);
+    opacity: 0;
+  }
+}
+
+.sc-mh {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 2px 4px;
+}
+
+.sc-mn {
+  font: 700 22px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-gold);
+}
+
+.sc-yr {
+  font: 700 15px var(--fo-sc);
+  letter-spacing: 0.1em;
+  color: var(--fo-dim2);
+}
+
+.sc-wdh {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding: 3px 0 4px;
+  border-bottom: 1px solid var(--fo-rule);
+  font: 700 12px var(--fo-sc);
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: var(--fo-dim2);
+}
+
+.sc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--sc-rows, 5), minmax(0, 1fr));
+  gap: 3px;
+  padding-top: 5px;
+  min-height: 0;
+}
+
+.sc-c {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 3px 6px;
+  border-radius: 3px;
+  font: 500 14px/18px var(--fo-sans);
+  color: var(--fo-dim);
+}
+
+.sc-c.sc-out {
+  opacity: 0.25;
+}
+
+.sc-c.sc-span {
+  background: var(--fo-well);
+  color: var(--fo-muted);
+}
+
+.sc-c.sc-ahead {
+  outline: 1px dashed var(--fo-line);
+  outline-offset: -1px;
+}
+
+.sc-c.sc-past {
+  background: var(--fo-tile);
+  color: var(--fo-dim2);
+}
+
+/* A day passed: stamped with a gilt lozenge. */
+.sc-c.sc-past::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  background: var(--fo-gilt);
+  transform: rotate(45deg);
+  opacity: 0.85;
+}
+
+.sc-c.sc-stamp::after {
+  animation: sc-stamp 0.55s ease-out;
+}
+
+.sc-c.sc-start .sc-d {
+  color: var(--fo-gold);
+}
+
+/* Today: lit in gold. */
+.sc-c.sc-now {
+  background: var(--fo-tile-on);
+  color: var(--bk-gold-hi);
+  box-shadow: inset 0 0 0 1.5px var(--fo-gold), 0 0 14px rgba(214, 171, 82, 0.32);
+  z-index: 1;
+}
+
+.sc-c.sc-now .sc-d {
+  font-weight: 700;
+}
+
+.sc-c.sc-now.sc-lit {
+  animation: sc-light 0.75s ease-out;
+}
+
+.sc-c.sc-now.sc-lit-wait {
+  box-shadow: none;
+}
+
+/* The day he means to wake: a small wax seal in its corner. */
+.sc-c.sc-end::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #a33a2b, #6d2219);
+  border: 1px solid var(--fo-gilt);
+}
+
+.sc-c.sc-red .sc-d {
+  color: var(--fo-rubric);
+}
+
+.sc-mks {
+  margin-top: auto;
+  display: flex;
+  gap: 2px;
+}
+
+.sc-mk {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  color: var(--fo-gilt);
+}
+
+.sc-mk.k-feast {
+  color: var(--fo-rubric);
+}
+
+.sc-mk svg {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes sc-light {
+  0% {
+    transform: scale(1.14);
+    box-shadow: inset 0 0 0 2px var(--bk-gold-hi), 0 0 26px rgba(240, 200, 110, 0.75);
+  }
+  100% {
+    transform: none;
+    box-shadow: inset 0 0 0 1.5px var(--fo-gold), 0 0 14px rgba(214, 171, 82, 0.32);
+  }
+}
+
+@keyframes sc-stamp {
+  0% {
+    transform: rotate(45deg) scale(2.6);
+    opacity: 0;
+  }
+  100% {
+    transform: rotate(45deg) scale(1);
+    opacity: 0.85;
+  }
+}
+
+/* ---- the Chronicle ---------------------------------------------------------------- */
+
+.sb-noprose .bk-passage {
+  display: none;
+}
+
+.sb-cl {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fo-rule);
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-noprose .sb-cl {
+  margin-top: 4px;
+}
+
+.sb-pends {
+  display: grid;
+  gap: 2px;
+}
+
+.sb-pend {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--fo-rule);
+}
+
+.sb-pend-k {
+  font: 700 17px var(--fo-sc);
+  letter-spacing: 0.04em;
+  color: var(--fo-ink);
+}
+
+.sb-pend-f {
+  font: italic 500 15px var(--fo-serif);
+  color: var(--fo-muted);
+}
+
+.sb-pend-l {
+  margin-top: 4px;
+  font: 400 15px/1.4 var(--fo-sans);
+  color: var(--fo-ink);
+}
+
+.sb-pend-c .lw-answers.tp-chips {
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.sb-root .sb-pend-open {
+  margin-top: 6px;
+  font: italic 500 14px var(--fo-serif);
+}
+
+/* ---- reduced motion: the days turn without moving ---------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-wake.sb-on,
+  .sb-hl-new,
+  .sb-quill,
+  .sc-c.sc-now.sc-lit,
+  .sc-c.sc-stamp::after,
+  .sc-n.sc-n-in,
+  .sc-n.sc-n-out,
+  .sc-leaf.sc-leaf-going {
+    animation: none !important;
+  }
+
+  .sc-bar > i {
+    transition: none !important;
+  }
+}
+
+/* ---- the Turning's right page stays on the newest tidings ---------------------------- */
+
+/* Tidings are PREPENDED (newest first): without this the browser's scroll
+   anchoring would keep the old lines in view and slide the page down. */
+.sb-turning .bk-rbody {
+  overflow-anchor: none;
+}
+
+/* The Chronicle's five leaves fit the page. */
+.sb-chronicle .bk-leaves {
+  gap: 16px;
+}
+
+.sb-root.sb-chronicle .bk-leaf {
+  font-size: 16px;
+}
+
+/* ---- the Journal's Spans (HUDBar, the Chronicle tab) -------------------------------- */
+
+.hud-journal-spans {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+
+.hud-journal-spans-head {
+  font: 700 13px var(--fo-sc);
+  letter-spacing: 0.14em;
+  color: var(--fo-dim2);
+}
+
+.hud-journal-span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 8px 10px;
+  text-align: left;
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  border-radius: 5px;
+  color: var(--fo-ink);
+  cursor: pointer;
+  font: 400 14px/1.35 var(--fo-sans);
+}
+
+.hud-journal-span:hover {
+  border-color: var(--fo-gilt);
+  background: var(--fo-tile-on);
+}
+
+.hud-journal-span-when {
+  font: 700 15px var(--fo-sc);
+  letter-spacing: 0.04em;
+  color: var(--fo-gold);
+}
+
+.hud-journal-span-len {
+  font: italic 500 14px var(--fo-serif);
+  color: var(--fo-muted);
+}
+
+.hud-journal-span-gist {
+  grid-column: 1 / -1;
+  color: var(--fo-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* bf1104: whose regard a pursuit moved (report 20261104-000947) */
+.sb-regard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font: 13px/1.4 var(--fo-sans, sans-serif);
+}
+.sb-reg { color: var(--fo-muted, #a99); white-space: nowrap; }
+.sb-reg-up { color: var(--fo-gold, #c9a14a); }
+.sb-reg-down { color: var(--fo-rose, #c26a6a); }
+.sb-reg-more { font-style: italic; }
+
+/* ---- bf1105: who spent the days on you, and how you answered them ---------------- */
+.sb-ask {
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--fo-rule);
+}
+
+.sb-ask-l {
+  font: 400 16px/1.45 var(--fo-serif);
+  color: var(--fo-ink);
+}
+
+.sb-ask-c.tp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.sb-ask-done {
+  margin-top: 6px;
+  font: italic 500 15px var(--fo-serif);
+  color: var(--fo-muted);
+}
+
+/* ---- bf1105: the servants' word as a line that opens ------------------------------ */
+.sb-hl.sb-hl-news { cursor: pointer; }
+.sb-hl.sb-hl-news:hover .sb-hl-t,
+.sb-hl.sb-hl-news:focus-visible .sb-hl-t { text-decoration: underline; text-underline-offset: 3px; }
+.sb-hl.sb-hl-news:focus-visible { outline: 1px solid var(--fo-rule); outline-offset: 2px; }
+
+.sb-hl-more {
+  grid-column: 1 / -1;
+  margin: 6px 0 4px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--fo-rule);
+  font: 400 15px/1.45 var(--fo-serif);
+  color: var(--fo-ink);
+}
+.sb-hl-who { font-style: italic; color: var(--fo-muted); margin-bottom: 4px; }
+.sb-hl-fact + .sb-hl-fact { margin-top: 3px; }
+.sb-hl-doors { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 12px; }
+.sb-root .sb-hl-door { font: italic 500 14px var(--fo-serif); }
+
+/* ---- bf1105: how they took your answer; debug numbers ----------------------------- */
+.sb-ask-felt {
+  margin-top: 4px;
+  font: italic 15px/1.4 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sb-ask-felt-good { color: #8fa47c; }
+.sb-ask-felt-bad { color: #b07a6c; }
+.sb-dbg {
+  font: 400 12px/1.4 var(--fo-sans);
+  color: var(--fo-muted);
+  opacity: 0.85;
+}

@@ -1,0 +1,139 @@
+"""straw_hat -- a wide flat-brimmed peasant sun hat (chapel de pailles) with a
+low round crown, sitting over the hair at brow height with ~12 mm clearance off
+the skull and a chunky >= 12 mm two-sided slab brim."""
+from __future__ import annotations
+
+import numpy as np
+
+from . import hairkit, hairmass as hm, tailor
+from . import headkit as hk
+from .headkit import HEAD, Z_SCALP
+
+ID = "straw_hat"
+SLOT = "head"
+LAYER = 2.5
+LAYER_REACH = 0.03     # pushed off a garment only where it lies on one (fit.py)
+OPAQUE = False         # sits ~12 mm off the skull over hair; wide brim must not sight-cull brow
+WHO = "commoners"
+BIND = {Z_SCALP: ("surface", (HEAD,))}
+
+BAND_H = [(0, 0.70), (60, 0.68), (120, 0.66), (180, 0.65)]
+
+
+def _skull_frame(head, alphas, band_knots, clear):
+    psi = np.radians(np.linspace(2.0, 130.0, 128))
+    dirs = head.ray(alphas[:, None], psi[None, :]).reshape(-1, 3)
+    P, _ = head.raycast(dirs)
+    P = P.reshape(len(alphas), len(psi), 3)
+    r_sk = (P[..., 0] - head.axis[0]) * np.sin(alphas)[:, None] + \
+           (P[..., 2] - head.axis[1]) * np.cos(alphas)[:, None]
+    y_sk = P[..., 1]
+    y_band = head.y(hk.knots(alphas, band_knots))
+    r_raw = np.zeros(len(alphas))
+    win = 0.012 * (head.s / 0.225)
+    for j in range(len(alphas)):
+        near = np.abs(y_sk[j] - y_band[j]) < win
+        r_raw[j] = float(r_sk[j, near].max()) if near.any() else float(
+            r_sk[j, int(np.argmin(np.abs(y_sk[j] - y_band[j])))])
+    r_sm = r_raw.copy()
+    for _ in range(6):
+        r_sm = 0.5 * r_sm + 0.25 * (np.roll(r_sm, 1) + np.roll(r_sm, -1))
+    r_in = np.maximum(r_sm, r_raw)
+    for _ in range(2):
+        r_in = 0.5 * r_in + 0.25 * (np.roll(r_in, 1) + np.roll(r_in, -1))
+    return r_in + clear, y_band, r_sk, y_sk
+
+
+def _dome_min_r(r_sk, y_sk, y_band, y_row, margin):
+    out = np.zeros(len(y_row))
+    for j in range(len(y_row)):
+        dy = y_row[j] - y_sk[j]
+        hit = (y_sk[j] >= y_band[j] - 0.005) & (np.abs(dy) < margin)
+        if hit.any():
+            out[j] = float((r_sk[j, hit] + np.sqrt(np.maximum(margin * margin - dy[hit] ** 2, 0.0))).max())
+    return out
+
+
+def _pts(head, alphas, r, y):
+    return np.c_[head.axis[0] + r * np.sin(alphas), y, head.axis[1] + r * np.cos(alphas)]
+
+
+def author(body, params=None):
+    head = hk.Head(body)
+    s = head.s
+    clear = max(0.014, 0.062 * s)
+    dome_clear = clear + 0.0045
+    t_brim = max(0.012, 0.054 * s)
+
+    alphas = hairkit.column_alphas(32)
+    r_in, y_band, r_sk, y_sk = _skull_frame(head, alphas, BAND_H, clear)
+
+    # Crisp crown-to-brim junction at top of the solid slab
+    r_cbase = r_in + 0.006
+    y_btop0 = y_band + t_brim
+
+    # Low round dome crown
+    y_top = head.y(1.15)
+    apex = np.array([head.axis[0], y_top, head.axis[1]])
+
+    rows = []
+    for u in (0.32, 0.66, 0.90):
+        yr = y_top + (y_btop0 - y_top) * (u ** 1.35)
+        rr = r_cbase * (np.sin(0.5 * np.pi * u) ** 0.78)
+        rr = np.maximum(rr, _dome_min_r(r_sk, y_sk, y_band, yr, dome_clear))
+        rows.append(_pts(head, alphas, rr, yr))
+    rows.append(_pts(head, alphas, r_cbase, y_btop0))
+
+    # Wide flat sun-hat brim (~11.5-12.5 cm wide, slightly fuller at sides for a round wheel)
+    w_brim = s * (0.50 + 0.05 * (np.sin(alphas) ** 2))
+    droop = 0.018 * s
+
+    r_mtop = r_cbase + 0.52 * w_brim
+    y_mtop = y_btop0 - 0.35 * droop
+    r_otop = r_cbase + w_brim
+    y_otop = y_btop0 - droop
+
+    # Chunky >= 12 mm rounded outer straw rim and full solid underside back to headband
+    r_obot = r_otop
+    y_obot = y_otop - t_brim
+    r_mbot = r_in + 0.52 * (r_obot - r_in)
+    y_mbot = y_mtop - t_brim
+
+    rows.extend([
+        _pts(head, alphas, r_mtop, y_mtop),
+        _pts(head, alphas, r_otop, y_otop),
+        _pts(head, alphas, r_obot, y_obot),
+        _pts(head, alphas, r_mbot, y_mbot),
+        _pts(head, alphas, r_in, y_band),
+        _pts(head, alphas, r_in + 0.002, y_band + 0.008),
+    ])
+
+    m = tailor.Mesh()
+    pole = int(m.add(apex[None], Z_SCALP, trim=0.0)[0])
+    ring_ids = []
+    for k, Rpts in enumerate(rows):
+        src = ring_ids[-1] if k == len(rows) - 1 else None
+        ring_ids.append(m.add(Rpts, Z_SCALP, src=src, trim=0.0))
+
+    n_cols = len(alphas)
+    F = [(pole, int(ring_ids[0][c]), int(ring_ids[0][(c + 1) % n_cols])) for c in range(n_cols)]
+    for r0, r1 in zip(ring_ids[:-1], ring_ids[1:]):
+        for c in range(n_cols):
+            c2 = (c + 1) % n_cols
+            a_, b_, c_, d_ = int(r0[c]), int(r0[c2]), int(r1[c]), int(r1[c2])
+            F += [(a_, c_, b_), (b_, c_, d_)]
+    F = np.array(F, np.int64)
+    fn = np.cross(m.V[F[:n_cols, 1]] - m.V[F[:n_cols, 0]], m.V[F[:n_cols, 2]] - m.V[F[:n_cols, 0]])
+    if fn[:, 1].mean() < 0:
+        F = F[:, [0, 2, 1]]
+    m.faces(F)
+    return m.arrays()
+
+
+fit_over = hm.refit
+
+
+def weights(W, g, neutral):
+    out = np.zeros_like(W)
+    out[:, neutral.J["head"]] = 1.0
+    return out

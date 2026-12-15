@@ -1,0 +1,34 @@
+# Backend runtime dependencies.
+#
+# REQUIRES Python 3.13 — kuzu 0.11.3 ships no cp314 wheel and would try a
+# source build (needs a C++ toolchain) on 3.14. Recreate the venv with:
+#   py -3.13 -m venv .venv --clear
+#   .venv/Scripts/python -m pip install -r requirements.txt
+#
+# The LLM (llama) and portrait models (ERNIE) run as SEPARATE HTTP services —
+# reached over httpx/openai — so no torch/diffusers/bpy belong here.
+#
+# Versions pinned to the known-good set rebuilt 2026-07-16.
+
+# Web API + world graph DB
+fastapi==0.139.0
+uvicorn==0.51.0
+kuzu==0.11.3
+pydantic==2.13.4
+
+# LLM / portrait service clients
+openai==2.45.0
+# The API edition's bridge (claude_bridge.py) talks to Claude through it.
+anthropic==2.3.0
+httpx==0.28.1
+
+# Numeric + geometry (map & world generation)
+numpy==2.5.1
+scipy==1.18.0
+shapely==2.1.2
+networkx==3.6.1
+opensimplex==0.4.5.1
+
+# Imaging (portrait/asset pipeline)
+pillow==12.3.0
+opencv-python==5.0.0.93

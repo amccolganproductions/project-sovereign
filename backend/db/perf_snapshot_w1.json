@@ -1,0 +1,53 @@
+{
+  "stage": {
+    "fort": "loc_70815dd3-d835-4f3f-a941-4b55716a2cf8",
+    "keep": "loc_ed0b5ee1-01c2-4a70-b301-a0fdff2e1025",
+    "busy_room": "loc_88310f5a-efe1-4cff-a070-abb82bc1fab2",
+    "occupants_staged": 94
+  },
+  "room": {
+    "ms_avg3": 648.6,
+    "queries": 995,
+    "npcs": 94
+  },
+  "circle_family": {
+    "ms_avg3": 117.3,
+    "queries": 120,
+    "members": 5
+  },
+  "tables": {
+    "MemoryNode": 150,
+    "EventNode": 0,
+    "HAS_MEMORY": 150,
+    "KNOWS_FACT": 67
+  },
+  "phases_recent": [
+    {
+      "path": "/api/room#phases",
+      "ms": 634.1,
+      "t": 6.6,
+      "seed_ms": 10.6,
+      "roster_ms": 165.8,
+      "npcs_ms": 457.6,
+      "n": 92
+    },
+    {
+      "path": "/api/room#phases",
+      "ms": 622.5,
+      "t": 7.3,
+      "seed_ms": 10.6,
+      "roster_ms": 157.3,
+      "npcs_ms": 454.7,
+      "n": 92
+    },
+    {
+      "path": "/api/room#phases",
+      "ms": 631.1,
+      "t": 7.9,
+      "seed_ms": 10.3,
+      "roster_ms": 157.0,
+      "npcs_ms": 463.7,
+      "n": 92
+    }
+  ]
+}

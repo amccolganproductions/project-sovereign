@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Babies Epic — Before &amp; After Look-Bench</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #ffffff; --ink: #221f1a; --muted: #6b6457; --line: #ddd6c8;
+    --tag-before: #8a6d3b; --tag-after: #2f6b4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17161a; --panel: #212026; --ink: #ece8df; --muted: #a39d90; --line: #34323a;
+      --tag-before: #d0a864; --tag-after: #7cc7a0;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17161a; --panel: #212026; --ink: #ece8df; --muted: #a39d90; --line: #34323a;
+    --tag-before: #d0a864; --tag-after: #7cc7a0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p.lede { color: var(--muted); margin: 0 0 16px; max-width: 960px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 24px; font-size: 13px; }
+  nav a { color: var(--muted); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+            padding: 16px; margin-bottom: 20px; }
+  h2 { font-size: 18px; margin: 0 0 4px; font-family: ui-monospace, Consolas, monospace; }
+  .how { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid var(--line); }
+  figcaption { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+               margin-top: 4px; }
+  .b { color: var(--tag-before); } .a { color: var(--tag-after); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Babies Epic: Before &amp; After Look-Bench</h1>
+  <p class="lede">Side-by-side comparison staged in Cinderfall Keep Great Hall (<code>blackwatergard-392a3f</code>)
+    with 3D carved Style-&lsquo;D&rsquo; Anny figures active (<code>--bodies</code>). <b>Before</b> is base commit
+    <code>50c513c7</code> (3-primitive capsule swaddle, plain box cradle, no carry rig or infant HUD);
+    <b>After</b> is the integrated Babies Epic branch (sculpted swaddled infant GLB, hooded noble &amp; slatted
+    modest cradles at <code>seatY = 0.42</code>, <code>Carry_Babe_Loop</code> upper-body animation across stand/walk/sit,
+    fortnightly pregnancy shaping, age-2 toddler Anny proportions, and InfantUI at 1x &amp; 2x UI scale).</p>
+  <nav id="toc"></nav>
+  <div id="list"></div>
+</main>
+<script>
+  const PAIRS = [
+    ['infant_closeup',
+      'Sculpted V4 swaddled infant GLBs (fair/olive/tan complexions, noble gold trim &amp; cross-laced ribbons, bonnet, sleeping/awake/fussing moods) beside the legacy 3-primitive swaddle capsule on the far left.',
+      'infant_closeup-before.png', 'Before (50c513c7 — legacy 3-primitive swaddles)',
+      'infant_closeup-after.png', 'After (legacy left + 3 sculpted infants)'],
+    ['cradles_ab',
+      'Carved hooded oak noble cradle (crimson/gold cushion, turned corner finials, curved rockers) beside slatted pine modest cradle (blue blanket), both seating sculpted infants cleanly at seatY = 0.42 with zero float or sink.',
+      'cradles_ab-before.png', 'Before (50c513c7 — twin plain box cradles, seatY 0.53)',
+      'cradles_ab-after.png', 'After (hooded noble + slatted modest cradles, seatY 0.42)'],
+    ['carry_standing',
+      'Lady Fiona of Cinderfall standing with Carry_Babe_Loop layered over idle posture, cradling Aldith cleanly across both forearms (Before: empty-handed Fiona with the legacy swaddle left on the floor at her feet).',
+      'carry_standing-before.png', 'Before (50c513c7 — empty-handed, swaddle on floor)',
+      'carry_standing-after.png', 'After (Fiona cradling Aldith in arms)'],
+    ['carry_walking',
+      'Count Ketil mid-stride carrying Aldith across his chest with Carry_Babe_Loop blended cleanly over locomotion and zero torso clipping (Before: walking empty-handed).',
+      'carry_walking-before.png', 'Before (50c513c7 — walking empty-handed)',
+      'carry_walking-after.png', 'After (Ketil carrying Aldith mid-stride)'],
+    ['carry_seated',
+      'Lady Fiona seated on a Great Hall bench beside the banquet table with Carry_Babe_Loop layered over seated posture: carryLocal is offset strictly from the posed chest joint (not this.off.z), cradling Aldith snugly in her forearms completely clear of the table.',
+      'carry_seated-before.png', 'Before (50c513c7 — no carry posture or attached infant)',
+      'carry_seated-after.png', 'After (Fiona seated cradling Aldith cleanly in arms)'],
+    ['pregnancy_stages',
+      'Three-stage side-profile silhouette lineup: Fiona (0w non-pregnant), Sarra of Cinderfall (~26w mid-term, pregnant=0.50), and Eadgyth Turner (~38w full-term, pregnant=1.00) with Fit2 post-solve stomach-pregnant-incr shaping so Adam never crushes the belly back to non-pregnant waist/mass targets.',
+      'pregnancy_stages-before.png', 'Before (50c513c7 — flat silhouettes)',
+      'pregnancy_stages-after.png', 'After (0w / ~26w / ~38w progression in side profile)'],
+    ['toddler_anny',
+      'Adult Lady Fiona beside 2-year-old toddler Leif Ashby (Anny toddler proportions, height &amp; garments verified intact alongside the infant-to-toddler graduation pass).',
+      'toddler_anny-before.png', 'Before (50c513c7)',
+      'toddler_anny-after.png', 'After (Fiona &amp; age-2 Leif Ashby)'],
+    ['infant_ui_scale',
+      'Folio-styled InfantUI carry pill, pending-naming pill, and centered Name Your Child modal (.fo-frame gilt double-rule, corner flourishes, lozenge divider, .fo-btn-gold) verified at 1x and 2x CSS zoom with zero overlap or scrolling.',
+      'ui_scale_1x-after.png', 'UI Scale 1x (1920x1080, Folio design)',
+      'ui_scale_2x-after.png', 'UI Scale 2x (zoom: 2, Folio design)'],
+  ];
+  const toc = document.getElementById('toc');
+  const list = document.getElementById('list');
+  for (const [id, how, srcA, capA, srcB, capB] of PAIRS) {
+    const a = document.createElement('a');
+    a.href = '#' + id; a.textContent = id;
+    toc.appendChild(a);
+    const s = document.createElement('section');
+    s.id = id;
+    const clsA = id === 'infant_ui_scale' ? 'a' : 'b';
+    s.innerHTML = `<h2>${id}</h2><p class="how">${how}</p>
+      <div class="pair">
+        <figure><img loading="lazy" src="${srcA}" alt="${id} ${capA}">
+          <figcaption class="${clsA}">${capA}</figcaption></figure>
+        <figure><img loading="lazy" src="${srcB}" alt="${id} ${capB}">
+          <figcaption class="a">${capB}</figcaption></figure>
+      </div>`;
+    list.appendChild(s);
+  }
+</script>
+</body>
+</html>

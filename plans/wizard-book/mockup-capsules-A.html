@@ -1,0 +1,1173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Charter — new-world wizard mockup A</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Cormorant+SC:wght@600;700&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* ==========================================================================
+   THE CHARTER — "Chancery Ledger" design language
+   One large calm sheet. Chapters run across the top; every step is a
+   two-column ledger (the question on the left, the answers on the right);
+   one widget vocabulary; regions divided by space and hairlines, not boxes.
+   ========================================================================== */
+:root{
+  /* the folio's ink, hoisted to :root (the wizard lives outside #ui today) */
+  --bg:#1a1612; --band:#17130f; --well:#1f1a15; --tile:#241e18; --tile-on:#2a231c;
+  --ink:#ece2cc; --muted:#b3a48a; --dim:#8a7a5c; --beat:#a8997f;
+  --rule:#2e261f; --line:#3b3128; --edge:#574d42;
+  --gold:#d6ab52; --gilt:#c99a3b; --gilt-in:#6e5627; --gold-hi:#f0c86e;
+  --rubric:#d9725a; --rubric-bg:#22140f; --rubric-in:#5a2a22;
+  --input:#211b16; --off:#7a6d58;
+  --serif:'Cormorant Garamond',Georgia,'Segoe UI Symbol',serif;
+  --sc:'Cormorant SC','Cormorant Garamond',Georgia,serif;
+  --sans:'Alegreya Sans','Segoe UI','Segoe UI Symbol',sans-serif;
+  --ui:1;                       /* uiScale — the game's only responsive lever */
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d0a08;color:var(--ink);font-family:var(--sans);font-size:16px;-webkit-font-smoothing:antialiased;word-spacing:.07em;letter-spacing:.008em}
+button{font:inherit;color:inherit;cursor:pointer}
+button:disabled{cursor:default}
+svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+/* ---------- the dimmed game behind ---------- */
+.backdrop{position:fixed;inset:0;overflow:hidden;background:#120d09}
+.backdrop svg{position:absolute;inset:0;width:100%;height:100%;stroke:none;filter:blur(3px) saturate(.75)}
+.backdrop::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 46%,rgba(12,9,6,.5) 0%,rgba(8,6,4,.82) 100%)}
+#menu{position:fixed;inset:0;display:grid;place-items:center;zoom:var(--ui)}
+
+/* ---------- the sheet ---------- */
+.sheet{position:relative;
+  width:clamp(1000px,calc(77.5vw / var(--ui)),1320px);
+  height:clamp(660px,calc(100vh / var(--ui) - 100px),900px);
+  padding:6px;background:var(--bg);border:1px solid var(--gilt);border-radius:4px;
+  box-shadow:0 14px 60px rgba(0,0,0,.72)}
+.sheet::after{content:'';position:absolute;inset:5px;border:1px solid var(--gilt-in);border-radius:2px;pointer-events:none;z-index:30}
+.page{height:100%;display:flex;flex-direction:column;min-height:0}
+
+/* ---------- header: kicker + chapter ribbon + progress rule ---------- */
+.head{flex:none;padding:16px 44px 0}
+.kick{display:flex;justify-content:space-between;align-items:baseline}
+.kick .t{font:700 16px var(--sc);letter-spacing:.24em;color:var(--gilt)}
+.leave{background:none;border:0;padding:2px 0;font:600 15px var(--sc);letter-spacing:.08em;color:var(--dim)}
+.leave:hover{color:var(--ink)}
+.ribbon{display:grid;grid-template-columns:repeat(6,1fr);margin-top:8px}
+.chap{background:none;border:0;padding:8px 4px 16px;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--dim)}
+.chap .n{font:700 15px var(--sc);letter-spacing:.2em;color:var(--dim)}
+.chap .nm{font:700 20px/1.1 var(--sc);letter-spacing:.06em}
+.chap.done{color:var(--muted)}
+.chap.cur{color:var(--gold)} .chap.cur .n{color:var(--gilt)}
+.chap:not(.cur):not(.lock):hover{color:var(--ink)}
+.chap.lock{cursor:not-allowed;color:#5d5344} .chap.lock .n{color:#5d5344}
+.rail{position:relative;height:1px;background:var(--line);margin:0 -44px;}
+.rail .fill{position:absolute;top:0;left:calc(44px + (100% - 88px) / 12);height:1px;background:var(--gilt)}
+.rail .mk{position:absolute;top:-8px;width:16px;height:16px;transform:translateX(-50%)}
+.rail .mk svg{width:16px;height:16px;stroke-width:1}
+.rail .mk.cur{top:-10px;width:20px;height:20px}
+.rail .mk.cur svg{width:20px;height:20px}
+
+/* ---------- the scrolling sheet ---------- */
+.scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:4px 44px 44px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent;
+  --fu:0px;--fd:0px;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--fu),#000 calc(100% - var(--fd)),transparent 100%);
+          mask-image:linear-gradient(to bottom,transparent 0,#000 var(--fu),#000 calc(100% - var(--fd)),transparent 100%)}
+.scroll::-webkit-scrollbar{width:8px} .scroll::-webkit-scrollbar-thumb{background:var(--edge);border-radius:4px}
+
+/* ---------- ledger: sections and rows ---------- */
+.sec{display:flex;align-items:center;gap:14px;margin:26px 0 2px}
+.sec:first-child{margin-top:16px}
+.sec .lz{color:var(--gilt-in);font-size:12px}
+.sec h2{margin:0;font:700 23px/1 var(--sc);letter-spacing:.07em;color:var(--ink)}
+.sec::after{content:'';flex:1;height:1px;background:var(--rule)}
+.row{display:grid;grid-template-columns:300px minmax(0,1fr);column-gap:48px;padding:11px 0}
+.row.rv{padding:8px 0}
+.lc{min-width:0}
+.q{font:700 18px/1.15 var(--sc);letter-spacing:.06em;color:var(--gold);padding-top:7px}
+.note{margin:4px 0 0;font:italic 500 17px/1.26 var(--serif);color:var(--beat);max-width:292px}
+.a{min-width:0;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.line{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sub{font:700 14px var(--sc);letter-spacing:.1em;color:var(--dim);margin:0 0 6px}
+.cells{display:flex;gap:30px;flex-wrap:wrap;align-items:flex-start}
+.cells>.cell{min-width:0}
+.rng{font:400 14px var(--sans);color:var(--dim);font-variant-numeric:tabular-nums}
+.read{font:400 15.5px/1.5 var(--sans);color:var(--muted);border-left:2px solid var(--gilt-in);padding:1px 0 1px 14px;max-width:720px;min-height:24px}
+.gloss{flex:1 1 240px;min-width:200px;font:400 15.5px/1.4 var(--sans);color:var(--muted);border-left:2px solid var(--gilt-in);padding:1px 0 1px 12px}
+.gloss .dot{color:var(--gilt-in)}
+.read .dot{color:var(--gilt-in);padding:0 7px}
+.plain{font:italic 500 17px/1.35 var(--serif);color:var(--beat);margin:0;max-width:600px}
+.err{font:500 14.5px var(--sans);color:var(--rubric);display:flex;align-items:center;gap:6px;margin-top:-4px}
+
+/* ---------- the widget vocabulary ---------- */
+/* 1 · text field */
+.inp{height:40px;width:340px;max-width:100%;padding:0 13px;background:var(--input);border:1px solid var(--edge);border-radius:6px;color:var(--ink);font:400 17px var(--sans)}
+.inp::placeholder{color:var(--dim);font-style:italic}
+.inp:focus{border-color:var(--gilt)}
+.inp.bad{border-color:var(--rubric)}
+textarea.inp{height:78px;width:100%;max-width:640px;padding:10px 13px;line-height:1.45;resize:none;font-size:16px}
+/* 2 · segmented pill — pick one (or a few) */
+.seg{display:inline-flex;flex-wrap:wrap;padding:3px;gap:2px;background:var(--band);border:1px solid var(--line);border-radius:22px;max-width:100%}
+.seg.grid{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));border-radius:16px;width:min(100%,640px)}
+.seg.grid.sm{width:min(100%,640px)}
+.line>.seg.grid{flex:0 0 620px;width:620px}
+.sg{height:32px;padding:0 15px;border:0;border-radius:19px;background:transparent;color:var(--muted);font:500 15.5px var(--sans);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.seg.grid .sg{border-radius:14px;padding:0 8px}
+.sg:hover:not(:disabled):not(.on){background:var(--tile-on);color:var(--ink)}
+.sg.on{background:var(--gold);color:var(--bg);font-weight:700}
+.sg.on svg{width:13px;height:13px;stroke-width:2.4}
+.sg:disabled{color:var(--off);background:transparent;box-shadow:inset 0 0 0 1px var(--line);opacity:.9}
+.sg:disabled.on{background:var(--tile);color:var(--muted);box-shadow:inset 0 0 0 1px var(--edge)}
+.sg.bad{background:var(--rubric-bg);color:var(--rubric);box-shadow:inset 0 0 0 1px var(--rubric)}
+.sg.soft{color:#8f8062}                /* full set: unpicked options dim, still clickable to explain */
+.seg.sm{border-radius:17px;padding:2px}.seg.sm .sg{height:26px;font-size:14.5px;padding:0 11px}
+.seg.sm.grid{border-radius:13px}
+.seg.lockd{opacity:1}
+/* 3 · number field — steppers that also take typing */
+.num{display:inline-flex;align-items:stretch;height:38px;background:var(--input);border:1px solid var(--edge);border-radius:8px;overflow:hidden}
+.num.sm{height:30px;border-radius:7px}
+.num .st{width:32px;background:var(--tile);border:0;color:var(--muted);font-size:15px;display:grid;place-items:center}
+.num.sm .st{width:28px}
+.num .st:hover:not(:disabled){background:var(--tile-on);color:var(--gold)}
+.num .st:disabled{color:#4d4335;background:var(--band)}
+.num .val{width:58px;text-align:center;background:transparent;border:0;color:var(--ink);font:500 17px var(--sans);font-variant-numeric:tabular-nums;padding:0;min-width:0}
+.num.sm .val{width:56px;font-size:16px}
+.num .val::placeholder{color:var(--dim);font-style:italic;font-weight:400;font-size:15px}
+.num:focus-within{border-color:var(--gilt)}
+.num.inh .val{color:var(--dim);font-style:italic}
+.num.bad{border-color:var(--rubric)} .num.bad .val{color:var(--rubric)}
+.num.bad .st{background:var(--rubric-bg)}
+.unit{font:400 15px var(--sans);color:var(--dim)}
+/* 4 · toggle — on / off */
+.tog{display:inline-flex;align-items:center;gap:10px;background:none;border:0;padding:4px 0;color:var(--muted);font:500 15.5px var(--sans)}
+.tog .trk{width:40px;height:22px;border-radius:11px;background:var(--tile);border:1px solid var(--edge);position:relative;flex:none}
+.tog .trk::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--muted)}
+.tog[aria-checked=true] .trk{background:var(--gold);border-color:var(--gold)}
+.tog[aria-checked=true] .trk::after{left:21px;background:var(--bg)}
+.tog[aria-checked=true]{color:var(--ink)}
+.tog:hover .trk{border-color:var(--gilt)}
+.tog .tl{min-width:52px;text-align:left}
+/* 5 · "leave to fate" — the one way to say Random */
+.fate{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 10px;background:none;border:1px solid transparent;border-radius:16px;color:var(--dim);font:600 15px var(--sc);letter-spacing:.06em}
+.fate svg{font-size:17px}
+.fate:hover:not(.on){color:var(--gold)}
+.fate.on{color:var(--gold);border-color:var(--gilt-in)}
+.fate.ic{padding:0;width:32px;justify-content:center}
+.fate.ic svg{font-size:19px}
+/* ghost + solid buttons */
+.btn{height:44px;padding:0 24px;display:inline-flex;align-items:center;gap:9px;border-radius:6px;border:1px solid var(--edge);background:transparent;color:var(--ink);font:700 18px var(--sc);letter-spacing:.06em}
+.btn svg{font-size:19px}
+.btn:hover:not(:disabled){border-color:var(--gilt);color:var(--gold)}
+.btn:disabled{color:#6b604f;border:1px dashed var(--line)}
+.btn.soft{color:var(--muted)}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--bg);padding:0 32px}
+.btn.gold:hover{background:var(--gold-hi);border-color:var(--gold-hi);color:var(--bg)}
+.lnk{background:none;border:0;padding:0;color:var(--gold);font:600 15px var(--sc);letter-spacing:.06em;text-decoration:underline;text-decoration-color:var(--gilt-in);text-underline-offset:4px}
+.lnk:hover{color:var(--gold-hi)}
+
+/* ---------- the family table (kin + household) ---------- */
+.strip{display:flex;gap:34px;align-items:flex-start;padding:10px 18px 12px;background:var(--band);border-radius:8px;width:100%}
+.tbl{width:100%;margin-top:2px;--cols:150px 104px 172px 86px minmax(0,1fr)}
+.tbl.hh{--cols:150px 172px 86px minmax(0,1fr)}
+.th,.tr{display:grid;grid-template-columns:var(--cols);column-gap:10px;align-items:center;padding:0 10px}
+.th{height:32px;font:700 14px var(--sc);letter-spacing:.1em;color:var(--dim);border-bottom:1px solid var(--line)}
+.tr{min-height:42px;border-bottom:1px solid var(--rule);position:relative;padding-top:3px;padding-bottom:3px}
+.tr:hover{background:#1c1712}
+.tr.bad{background:var(--rubric-bg);box-shadow:inset 3px 0 0 var(--rubric)}
+.tr.you{background:transparent}
+.tr .rel{font:700 18px var(--sc);letter-spacing:.04em;color:var(--ink);white-space:nowrap}
+.tr .rel em{font:italic 500 16px var(--serif);color:var(--dim);letter-spacing:0;padding-left:5px}
+.tr .lv{display:flex;align-items:center}
+.tr .tog{font-size:15px;gap:8px}
+.tr .tog .tl{min-width:38px}
+.tr .agec{display:flex;align-items:center;gap:2px}
+.tr .fix{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font:500 17px var(--sans);font-variant-numeric:tabular-nums;padding-left:14px}
+.tr .fix svg{color:var(--dim);font-size:14px}
+.win{font:500 15px var(--sans);color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tr.bad .win{color:#a5604f}
+.tg{display:flex;align-items:center;gap:7px;font:500 15px/1.2 var(--sans);color:var(--gold)}
+.tg svg{font-size:22px;stroke-width:1.3;color:var(--gilt)}
+.tg.dim{color:var(--muted)}
+.tg.bad{color:var(--rubric);font-size:14.5px;align-items:flex-start;gap:0}
+.tg.bad svg{display:none}
+.rules{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:9px;max-width:290px}
+.rules li{font:italic 500 17px/1.27 var(--serif);color:var(--beat);padding-left:18px;position:relative}
+.rules li::before{content:'';position:absolute;left:2px;top:.62em;width:6px;height:6px;background:var(--gilt-in);transform:rotate(45deg)}
+.rules li b{font-style:normal;color:var(--muted);font-weight:600}
+.rules .lg{display:flex;align-items:center;gap:8px}
+
+/* ---------- soul ---------- */
+.tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 22px;width:100%}
+.tgrid .seg{width:100%}.tgrid .sg{flex:1 1 auto;padding:0 8px}
+.count{display:inline-flex;align-items:center;gap:10px;margin-top:12px;font:600 15px var(--sans);color:var(--muted)}
+.pips{display:inline-flex;gap:4px}
+.pips i{width:16px;height:5px;border-radius:3px;background:var(--line)}
+.pips i.on{background:var(--gold)}
+.count.full{color:var(--gold)}
+
+/* ---------- appearance ---------- */
+.lk{display:grid;grid-template-columns:120px minmax(0,1fr) auto;column-gap:14px;align-items:start;width:100%;padding:3px 0}
+.lk>.lb{font:700 15.5px var(--sc);letter-spacing:.07em;color:var(--ink);padding-top:4px}
+.lk .why{grid-column:2/4;font:italic 500 15.5px/1.3 var(--serif);color:var(--beat);margin-top:4px}
+.lk .why.bad{color:var(--rubric)}
+.lk .fate{margin-top:1px}
+.lk .fate.on{border-color:transparent;color:var(--gold)}
+.lk .fate{width:30px;height:30px}
+.lk .drv{padding-top:6px;font:italic 500 16px var(--serif);color:var(--dim)}
+.likeness{width:100%;max-width:700px;padding:11px 16px 12px;background:var(--band);border-radius:8px}
+.lkh{display:flex;align-items:center;gap:14px}
+.lkc{font:500 14.5px var(--sans);color:var(--dim)}
+.lkp{margin:7px 0 0;font:italic 500 18.5px/1.32 var(--serif);color:var(--ink)}
+.lkt{margin:5px 0 0;font:500 14.5px var(--sans);color:var(--muted)}
+
+/* ---------- review ---------- */
+.dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:5px 20px;margin:0;width:100%;padding-top:4px}
+.dl dt{font:700 15.5px var(--sc);letter-spacing:.07em;color:var(--dim);padding-top:1px}
+.dl dd{margin:0;font:400 16.5px/1.4 var(--sans);color:var(--ink)}
+.dl dd i{font:italic 500 17px var(--serif);color:var(--beat)}
+.amend{display:inline-flex;align-items:center;gap:6px;margin-top:10px}
+.amend svg{font-size:15px}
+.closing{margin:36px 0 0;text-align:center;font:italic 500 20px var(--serif);color:var(--beat)}
+
+/* ---------- footer ---------- */
+.foot{flex:none;background:var(--band);border-top:1px solid var(--rule);padding:6px 44px 16px}
+.msg{height:30px;margin-bottom:4px;display:flex;align-items:center;gap:9px;font:500 16px var(--sans);color:var(--rubric);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg svg{font-size:17px}
+.msg.info{color:var(--muted)}
+.msg.hint{color:var(--beat);font:italic 500 17.5px var(--serif)}
+.msg.hint b{font:700 16px var(--sc);letter-spacing:.06em;color:var(--gold);font-style:normal;padding-right:8px}
+.btns{display:flex;align-items:center;gap:12px}
+.btns .sp{flex:1}
+
+/* ---------- popovers & tooltip ---------- */
+#pops{position:absolute;inset:0;pointer-events:none;z-index:40}
+.pop{position:absolute;pointer-events:auto;background:var(--well);border:1px solid var(--gilt-in);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.65);padding:13px 15px 12px;width:572px}
+.pop .ph{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.pop h4{margin:0;font:700 18px var(--sc);letter-spacing:.06em;color:var(--gold)}
+.pop .pw{font:500 15px var(--sans);color:var(--ink)}
+.pop .pw b{font-weight:700;color:var(--gold)}
+.pop .why{margin:3px 0 9px;font:italic 500 16px/1.3 var(--serif);color:var(--beat)}
+.pop .ag{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px}
+.pop .ag button{height:28px;border:0;border-radius:4px;background:var(--tile);color:var(--ink);font:500 13.5px var(--sans);padding:0;font-variant-numeric:tabular-nums}
+.pop .ag button:hover:not(:disabled){background:var(--tile-on);box-shadow:inset 0 0 0 1px var(--gilt);color:var(--gold)}
+.pop .ag button:disabled{background:transparent;color:#5b5142}
+.pop .ag button.on{background:var(--gold);color:var(--bg);font-weight:700}
+.pop .ag button.bad{background:var(--rubric-bg);color:var(--rubric);box-shadow:inset 0 0 0 1px var(--rubric)}
+.pop .pf{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font:italic 500 15.5px var(--serif);color:var(--dim)}
+.pop .dg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-top:9px}
+.pop .dg button{height:34px;border:0;border-radius:5px;background:var(--tile);color:var(--ink);font:500 15px var(--sans);padding:0 6px}
+.pop .dg button:hover{background:var(--tile-on);box-shadow:inset 0 0 0 1px var(--gilt);color:var(--gold)}
+.pop .dg button.on{background:var(--gold);color:var(--bg);font-weight:700}
+.tip{position:fixed;z-index:99;max-width:300px;padding:9px 12px 10px;background:#110d0a;border:1px solid var(--gilt-in);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.6);font:400 15px/1.35 var(--sans);color:var(--muted);pointer-events:none;display:none}
+.tip b{display:block;font:700 16px var(--sc);letter-spacing:.06em;color:var(--gold);margin-bottom:2px}
+.tip.show{display:block}
+
+/* ---------- mockup dock (NOT part of the design) ---------- */
+.dock{position:fixed;left:12px;bottom:12px;z-index:200;display:flex;align-items:center;gap:6px;padding:6px 8px;background:rgba(10,8,6,.86);border:1px solid var(--line);border-radius:8px;font:500 13px var(--sans);color:var(--dim)}
+.dock span{padding:0 4px;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+.dock button{padding:4px 9px;border:1px solid var(--line);background:transparent;border-radius:5px;font:500 13px var(--sans);color:var(--muted)}
+.dock button:hover{border-color:var(--gilt);color:var(--gold)}
+body.shot .dock{display:none}
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241a12"/><stop offset=".5" stop-color="#7a5230"/><stop offset="1" stop-color="#2b1e13"/></linearGradient>
+      <radialGradient id="sun" cx=".7" cy=".52" r=".42"><stop offset="0" stop-color="#f0b060" stop-opacity=".75"/><stop offset="1" stop-color="#f0b060" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="1600" height="900" fill="url(#sky)"/>
+    <rect width="1600" height="900" fill="url(#sun)"/>
+    <path d="M0 610 C180 560 330 590 520 565 S860 520 1040 552 1380 590 1600 548 V900 H0Z" fill="#3d2b1b"/>
+    <g fill="#1d140d">
+      <rect x="1010" y="500" width="250" height="70"/>
+      <rect x="1090" y="410" width="90" height="100"/>
+      <rect x="1120" y="380" width="34" height="34"/>
+      <rect x="990" y="455" width="34" height="115"/><polygon points="985,455 1007,420 1029,455"/>
+      <rect x="1246" y="455" width="34" height="115"/><polygon points="1241,455 1263,420 1285,455"/>
+      <rect x="1084" y="392" width="20" height="20"/><rect x="1166" y="392" width="20" height="20"/>
+      <path d="M1010 500h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8h10v-8h10v8"/>
+    </g>
+    <path d="M0 700 C260 640 480 690 760 660 S1200 610 1600 670 V900 H0Z" fill="#170f09"/>
+    <g fill="#120b07"><polygon points="220,700 250,610 280,700"/><polygon points="270,710 296,640 322,710"/><polygon points="1420,690 1456,590 1492,690"/><polygon points="1480,700 1508,630 1536,700"/></g>
+  </svg>
+</div>
+
+<div id="menu">
+  <div class="sheet" id="sheet">
+    <div class="page">
+      <header class="head">
+        <div class="kick"><span class="t">Forge a New World</span><button class="leave" title="Escape returns to the main menu without forging">Esc &middot; leave the forge</button></div>
+        <nav class="ribbon" id="ribbon" aria-label="Chapters"></nav>
+        <div class="rail" id="rail"></div>
+      </header>
+      <main class="scroll" id="scroll"><div id="body"></div></main>
+      <footer class="foot">
+        <div class="msg" id="msg" role="status" aria-live="polite"></div>
+        <div class="btns">
+          <button class="btn" id="bBack">Back</button>
+          <button class="btn soft" id="bRoll"></button>
+          <span class="sp"></span>
+          <button class="btn gold" id="bNext">Next</button>
+        </div>
+      </footer>
+    </div>
+    <div id="pops"></div>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+<div class="dock" id="dock"></div>
+
+<script>
+'use strict';
+/* ==========================================================================
+   Tiny helpers
+   ========================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ROMAN = ['I','II','III','IV','V','VI'];
+const STEPS = ['The World','The Ruler','The House','The Soul','Appearance','The Review'];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+const I = {
+  die:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.7 8.7h.01M15.3 8.7h.01M12 12h.01M8.7 15.3h.01M15.3 15.3h.01" stroke-width="2.6"/></svg>',
+  check:'<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  minus:'<svg viewBox="0 0 24 24"><path d="M6.5 12h11"/></svg>',
+  plus:'<svg viewBox="0 0 24 24"><path d="M12 6.5v11M6.5 12h11"/></svg>',
+  lock:'<svg viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="8.5" rx="2"/><path d="M8.5 11V8.5a3.5 3.5 0 017 0V11"/></svg>',
+  loz:'<svg viewBox="0 0 24 24"><path d="M12 2.5L21.5 12 12 21.5 2.5 12z"/></svg>',
+  twin:'<svg viewBox="0 0 28 24"><circle cx="10.5" cy="12" r="6"/><circle cx="17.5" cy="12" r="6"/></svg>',
+  triplet:'<svg viewBox="0 0 30 24"><circle cx="9.5" cy="14" r="5.5"/><circle cx="20.5" cy="14" r="5.5"/><circle cx="15" cy="8.5" r="5.5"/></svg>',
+  warn:'<svg viewBox="0 0 24 24"><path d="M12 3.5L22 20.5H2z"/><path d="M12 10v4.5M12 17.6h.01" stroke-width="1.8"/></svg>',
+  back:'<svg viewBox="0 0 24 24"><path d="M14.5 6L8.5 12l6 6"/></svg>',
+  down:'<svg viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg>',
+  mkDone:'<svg viewBox="0 0 16 16"><path d="M8 .8L15.2 8 8 15.2.8 8z" fill="#c99a3b" stroke="#c99a3b"/><path d="M4.9 8.1l2.2 2.2 4-4.3" stroke="#1a1612" stroke-width="1.5"/></svg>',
+  mkCur:'<svg viewBox="0 0 20 20"><path d="M10 .8L19.2 10 10 19.2.8 10z" fill="#1a1612" stroke="#6e5627"/><path d="M10 4.2L15.8 10 10 15.8 4.2 10z" fill="#d6ab52" stroke="#d6ab52"/></svg>',
+  mkTodo:'<svg viewBox="0 0 16 16"><path d="M8 1.6L14.4 8 8 14.4 1.6 8z" fill="#1a1612" stroke="#574d42"/></svg>',
+  mkLock:'<svg viewBox="0 0 16 16"><path d="M8 1.6L14.4 8 8 14.4 1.6 8z" fill="#1a1612" stroke="#3b3128"/></svg>',
+};
+
+/* ==========================================================================
+   Content — real option names from WorldsAPI / world_params / religion_catalog
+   ========================================================================== */
+const FAITHS = [
+  {id:'catholic', name:'Catholicism',   wives:0, conc:0, tenets:['One wife, no divorce — annulment by the Church alone','Celibate male clergy under Rome','Sons inherit before daughters']},
+  {id:'orthodox', name:'Orthodoxy',     wives:0, conc:0, tenets:['One wife; divorce rare but lawful (Byzantine law)','Parish priests marry; bishops are monks','Empresses have reigned — women may rule']},
+  {id:'sunni',    name:'Sunni Islam',   wives:3, conc:4, tenets:['Up to four wives, and concubines besides',"Divorce at the husband's word (talaq)",'Concubine-born sons inherit; wine is forbidden']},
+  {id:'jewish',   name:'Judaism',       wives:0, conc:0, tenets:['One wife; divorce by mutual writ (the get)','Faith passes through the mother','A people apart — no converts sought, no homeland held']},
+  {id:'norse',    name:'Norse Paganism',wives:0, conc:3, tenets:['Concubines (the frilla) beside your wife','Divorce declared before witnesses','Human sacrifice at the great blóts','Priestesses as well as priests']},
+  {id:'tengri',   name:'Tengrism',      wives:7, conc:4, tenets:['Wives without number, as the herds allow','Khatuns rule when the khan is away — women lead','Horse sacrifice under the open sky','Every faith tolerated beneath the Sky']},
+  {id:'slavic',   name:'Slavic Paganism',wives:3, conc:3, tenets:['Several wives, and concubines besides','Divorce freely declared',"The gods take offerings — rarely, a life (Perun's lots)",'Priestesses of Mokosh serve beside the volkhvy']},
+  {id:'cathar',   name:'Bogomilism',    wives:0, conc:0, tenets:['Women preach and inherit alike — eldest child rules','Marriage is no sacrament; parting is lawful','Anathema to Rome and Constantinople — worship in secret']},
+];
+const faithOf = id => FAITHS.find(f => f.id === id);
+const TIERS = [
+  {id:'Count', m:'Count', f:'Countess', d:'A single county, sworn to a duke. The classic start.'},
+  {id:'Duke',  m:'Duke',  f:'Duchess',  d:'A duchy of several counties, sworn to a king. Vassals of your own.'},
+  {id:'King',  m:'King',  f:'Queen',    d:'A kingdom, beholden to no one. The court answers to you.'},
+];
+const PRESETS = [
+  {id:'both_parents_alive', label:'Full Hearth', d:'Both parents living, with siblings possible.'},
+  {id:'orphan', label:'Orphan', d:'No living parents or siblings. You inherited young.'},
+  {id:'widowed_with_heir', label:'Widowed, With Heir', d:'Your spouse is gone, but at least one child survives.'},
+  {id:'large_family', label:'Large Family', d:'Parents, several siblings and a bustling nursery — a crowded keep.'},
+  {id:'custom', label:'Forge Your Own', d:'Choose exactly who lives: father, mother, brothers, sisters, children.'},
+];
+const PRESET_FATE = 'Let fate decide your kin — parents, siblings and children as the dice fall.';
+const MARITAL = [{id:'single',label:'Unwed'},{id:'married',label:'Married'},{id:'widowed',label:'Widowed'}];
+const SEXUAL = ['Heterosexual','Bisexual','Homosexual','Asexual'];
+const WEALTH = [
+  {id:'poor', label:'Poor', d:'Lean coffers and a thin levy.'},
+  {id:'modest', label:'Modest', d:'The ordinary means of your station.'},
+  {id:'prosperous', label:'Prosperous', d:'Full granaries and ready silver.'},
+  {id:'rich', label:'Rich', d:'Wealth that makes neighbours attentive.'},
+];
+const SCANDAL = [
+  {id:'sleepy', label:'Sleepy', d:'A quiet realm. A scandal is a thing people remember.'},
+  {id:'ordinary', label:'Ordinary', d:'The ordinary run of human frailty.'},
+  {id:'lurid', label:'Lurid', d:'Half the hall has something to hide.'},
+];
+const MIXES = [
+  {id:'historical', label:'Historical', d:'Christendom broad, Islam and the old gods at the edges — the world as 1066 knew it.'},
+  {id:'balanced', label:'Balanced', d:'Every great faith holds an equal share of the map.'},
+  {id:'monoculture', label:'One Faith', d:'The whole world kneels as your realm kneels.'},
+  {id:'chaos', label:'Roll of the Gods', d:'Every duchy draws its gods from the dice.'},
+];
+const STYLES = [{id:'default',label:'Default',on:true},{id:'england',label:'England'},{id:'wales',label:'Wales'},{id:'ireland',label:'Ireland'},{id:'france',label:'France'},{id:'norway',label:'Norway'}];
+const DYN = ['de Lacy','de Percy','de Montfort','of Wessex','MacAlpin','de Normandie','Sverker','of Gwynedd','de Hauteville','de Warenne','fitz Osbern','de Clare','of Mercia','of Northumbria','Haraldsson','ap Gruffydd','de Bohun','MacDuff','de Mowbray','of Deheubarth','Estridsen','de Beaumont','fitz Alan','of Dublin','de Ferrers','Ynglinga','of Powys','de Vere','MacHeth'];
+const CASTLES = ['Oakhaven','Greyrock','Thornmoor','Ravenshold','Blackmere','Ashford','Winterfen','Stagcross','Elderbrook','Hartsvale','Briarcliff','Duskmere','Wolfden','Stonehollow','Highcliff'];
+const MALE = ['Wilfred','Aldous','Osric','Godwin','Leofric','Hereward','Cuthbert','Edmund'];
+const FEMALE = ['Aldith','Ethelind','Maud','Godgifu','Hild','Isolde','Aelfgifu','Wenna'];
+const REALMS = ['Aldermark','Harrowmere','The Marches of Ostrey','Wessenholt','Carrowdale'];
+
+const TRAITS = {
+  groups:[['Chaste','Lustful'],['Compassionate','Callous'],['Zealous','Cynical'],['Diligent','Lazy'],['Humble','Arrogant'],['Forgiving','Vengeful'],['Generous','Greedy'],['Just','Arbitrary'],['Honest','Deceitful'],['Temperate','Drunkard','Gluttonous'],['Patient','Impatient'],['Gregarious','Shy'],['Trusting','Paranoid'],['Ambitious','Content'],['Brave','Craven'],['Calm','Wrathful'],['Fickle','Stubborn','Loyal'],['Genius','Intelligent','Unintelligent','Imbecile']],
+  fate:['Eccentric','Lunatic','Possessed','Heretic'],
+  physG:[['Beautiful/Handsome','Comely','Homely','Hideous'],['Strong','Frail']],
+  physI:['Albino','Blind','Clubfooted','Deaf','Dwarf','Giant','Hunchbacked','Lisping','Stuttering'],
+  hidden:['Adulterer','Cannibal','Deviant','Embezzler','Incestuous','Kinslayer','Murderer','Sadistic','Schemer','Fecund','Heretic','Spy','Traitor','Thief','Witch','Vampire','Time Traveler','Possessed','Against Nature','Sterile'],
+};
+const DESC = {"Chaste":"Keeps desire on a short leash; the court gossips find no purchase.","Lustful":"Appetite rules the heart — and sometimes the head.","Compassionate":"Feels others' wounds as their own; mercy comes easily.","Callous":"Other people's pain is other people's problem.","Zealous":"Burns for the faith; doubt is a stranger.","Cynical":"Believes in little, and least of all in priests.","Diligent":"Rises early, works late, misses nothing.","Lazy":"The ledger can wait. Most things can wait.","Humble":"Wears rank lightly and takes counsel well.","Arrogant":"Certain of their own splendour; certain everyone else sees it too.","Forgiving":"Lets grudges go before they take root.","Vengeful":"Keeps every slight in a ledger, and the ledger balances.","Generous":"Open-handed with gold, favour, and praise.","Greedy":"Every coin that passes is one coin too many.","Just":"Weighs all by the same measure, friend or stranger.","Arbitrary":"Rules by whim; today's law is tomorrow's mood.","Honest":"Says what is, even when silence would pay better.","Deceitful":"Truth is one tool among many, and rarely the sharpest.","Temperate":"Moderate at table and in temper.","Drunkard":"The cup is a dear friend and a poor counsellor.","Gluttonous":"Never a dish refused; the board is the best hour of the day.","Patient":"Can wait out seasons, sieges, and fools.","Impatient":"Wants it done yesterday, and says so.","Gregarious":"Draws a crowd and feeds on it.","Shy":"Happier behind a book than before a hall.","Trusting":"Extends the open hand first.","Paranoid":"Hears daggers being drawn in every corridor.","Ambitious":"Hungers for more — land, rank, renown.","Content":"Has enough, and knows it.","Brave":"Steps toward danger without checking who follows.","Craven":"Finds urgent business elsewhere when steel is drawn.","Calm":"A still lake in any storm.","Wrathful":"Anger arrives fast and leaves scorch marks.","Fickle":"Loyalties shift like spring weather.","Stubborn":"Once set, will not be moved — by reason or by rope.","Loyal":"Keeps faith with their own to the last.","Genius":"A mind that arrives at answers before others hear the question.","Intelligent":"Sharp, quick, and hard to fool.","Unintelligent":"Thinks slowly and is easily led.","Imbecile":"The candle is lit, but no one is home.","Eccentric":"Odd habits, odd hours, odd company — but harmless. Probably.","Lunatic":"The moon whispers, and sometimes they answer aloud.","Possessed":"Something else looks out through those eyes, now and then.","Heretic":"Prays in private to something the church would burn.","Beautiful/Handsome":"A face that opens doors and starts rumours.","Comely":"Pleasant to look upon; the court approves.","Homely":"A plain face, honest as a field stone.","Hideous":"Children stare; envoys practice not to.","Strong":"Carries armour like linen and grief like armour.","Frail":"A hard winter is a mortal enemy.","Albino":"White as chapel candle-wax — an omen, some say.","Blind":"The eyes are gone to dark; the ears miss nothing.","Clubfooted":"A rolling gait mocked in taverns and remembered in war.","Deaf":"The world speaks in faces and hands.","Dwarf":"Short of stature and long of memory for every jest.","Giant":"Ducks through every doorway in the realm.","Hunchbacked":"Bent by birth, not by burden.","Lisping":"Softened speech that envoys sometimes mistake for weakness.","Stuttering":"Words queue at the gate; patience opens it.","Adulterer":"Another's bed knows your shape. Pray the walls forget.","Cannibal":"The famine ended. The taste did not.","Deviant":"Appetites the confessional has no words for.","Embezzler":"The ledger balances because you wrote it twice.","Incestuous":"The bloodline bends back upon itself.","Kinslayer":"Family blood dries darkest on the hands.","Murderer":"Someone stopped breathing because you decided it.","Sadistic":"Other people's pain is a fine vintage, taken privately.","Schemer":"Every conversation is a move; every friend, a piece.","Fecund":"The line will not fail — heirs come easily and often.","Spy":"Someone pays well for what these halls whisper.","Traitor":"An oath was given. It was not kept.","Thief":"Fingers that remember what locks forget.","Witch":"Herbs, whispers, and one moonlit debt unpaid.","Vampire":"Sunlit feasts are politely declined.","Time Traveler":"You remember things that have not happened yet.","Against Nature":"A love the church calls the sin against nature, and the heart calls true.","Sterile":"The physicians smile and lie; there will be no heir of your body."};
+
+const LOOK = [
+  {g:'Build', note:'Height, frame and flesh. Weight is derived from height, build and body fat, never picked.', axes:[
+    ['height','Height',null], ['build','Build',['slight','lean','average','stocky','broad','stout']], ['fat','Body fat',['gaunt','lean','average','soft','stout-fat']],
+    ['shoulders','Shoulders',['narrow','sloped','average','broad','massive']], ['chest','Chest',['flat','average','deep','barrel']], ['arms','Arms',['thin','average','sinewy','thick','brawny']],
+    ['waist','Waist',['narrow','trim','average','thick','heavy']], ['hips','Hips',['narrow','average','wide']], ['legs','Legs',['short','proportionate','long']],
+    ['feet','Feet',['small','average','large']], ['buttocks','Buttocks',['flat','slight','average','round','full']], ['bust','Bust',['small','average','full','heavy'],'Female']]},
+  {g:'Face', note:'What the court sees first, and what the painter is told.', axes:[
+    ['faceshape','Face shape',['oval','round','long','square','heart','angular','gaunt']], ['eyeshape','Eye shape',['round','almond','hooded','deep-set','narrow','wide-set']],
+    ['eyecolour','Eye colour',['brown','hazel','blue','grey','green']], ['nose','Nose',['straight','long, straight','small, neat','aquiline','high-bridged','snub','broad','flat-bridged','hooked','thick'],null,5],
+    ['mouth','Mouth',['wide','well-shaped','full','small','thin','narrow','downturned','uneven']], ['jaw','Jaw',['square','strong','long','heavy','narrow','round','soft']]]},
+  {g:'Colouring &amp; hair', note:'Skin and hair; some colourings need years behind them. A lord may wear a beard.', axes:[
+    ['skin','Skin',['fair','pale','ruddy','freckled','tanned','pocked','blotchy','weathered']], ['haircolour','Hair colour',['dark-brown','brown','black','chestnut','fair','flaxen','auburn','red']],
+    ['hairlength','Hair length',['shorn','cropped','collar','shoulder','long','waist']], ['hairtexture','Hair texture',['straight','wavy','thick','curling','tightly-curled','fine']],
+    ['facialhair','Facial hair',['clean-shaven','moustache','short beard','pointed beard','forked beard','full beard','long beard'],'Male',4]]},
+];
+const LOCKS = {Strong:{arms:['thick','the strong carry it']}, Frail:{build:['slight','the frail are made so']}};
+const BODIES = ['Slender','Average','Broad','Full-figured'];
+const HAIRS = ['Dark','Brown','Fair','Red'];
+
+/* ==========================================================================
+   Kin ages — a straight port of game/src/ui/menu/kinAges.ts (R1–R7).
+   `short` is added per flagged field so the table can say WHY in a few words.
+   ========================================================================== */
+const BIRTH_CAP = 3, CONSORT_MIN = 16, CONSORT_MAX = 70, SIB_MIN = 0, SIB_MAX = 100;
+const RANGES = {father:[16,100], mother:[16,115], sibling:[0,100], child:[0,100], consort:[16,70]};
+const isInt = Number.isInteger;
+const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
+function defaultAge(p, f){ const P = p.age; if (f==='father'||f==='mother') return P+25; if (f.startsWith('child:')) return Math.max(0,P-20); return P; }
+function rangeOf(f){ if(f==='father')return RANGES.father; if(f==='mother')return RANGES.mother; if(/^(brother|sister):/.test(f))return RANGES.sibling; if(f.startsWith('child:'))return RANGES.child; return RANGES.consort; }
+function fieldLabel(f){
+  if(f==='father')return'Father'; if(f==='mother')return'Mother'; if(f==='spouse')return'Consort'; if(f==='twin')return'Twin';
+  const [kind,idx]=f.split(':'); const n=Number(idx)+1;
+  return kind==='brother'?`Brother ${n}`:kind==='sister'?`Sister ${n}`:kind==='child'?`Child ${n}`:kind==='wife'?`Further wife ${n}`:`Concubine ${n}`;
+}
+function fit(arr,n){ const out=(arr||[]).slice(0,Math.max(0,n)).map(v=>v==null?null:v); while(out.length<n)out.push(null); return out; }
+function syncKin(p){
+  const fc=p.family_custom; fc.father_age??=null; fc.mother_age??=null;
+  fc.brother_ages=fit(fc.brother_ages,fc.brothers); fc.sister_ages=fit(fc.sister_ages,fc.sisters); fc.child_ages=fit(fc.child_ages,fc.children);
+  const hh=p.household; hh.wife_ages=fit(hh.wife_ages,hh.extra_wives); hh.concubine_ages=fit(hh.concubine_ages,hh.concubines);
+}
+function splitField(f){ const [k,i]=f.split(':'); return [k,Number(i??0)]; }
+function getAge(p,f){
+  const fc=p.family_custom, hh=p.household;
+  if(f==='father')return fc.father_age??null; if(f==='mother')return fc.mother_age??null; if(f==='spouse')return p.spouse?.age??null;
+  const [k,i]=splitField(f);
+  const arr=k==='brother'?fc.brother_ages:k==='sister'?fc.sister_ages:k==='child'?fc.child_ages:k==='wife'?hh?.wife_ages:hh?.concubine_ages;
+  return arr?.[i]??null;
+}
+function setAge(p,f,v){
+  const fc=p.family_custom, hh=p.household;
+  if(f==='father'){fc.father_age=v;return} if(f==='mother'){fc.mother_age=v;return} if(f==='spouse'){p.spouse.age=v;return}
+  const [k,i]=splitField(f);
+  const put=(arr,n)=>{const out=fit(arr,Math.max(n,i+1)); out[i]=v; return out;};
+  if(k==='brother')fc.brother_ages=put(fc.brother_ages,fc.brothers);
+  else if(k==='sister')fc.sister_ages=put(fc.sister_ages,fc.sisters);
+  else if(k==='child')fc.child_ages=put(fc.child_ages,fc.children);
+  else if(k==='wife')hh.wife_ages=put(hh.wife_ages,hh.extra_wives);
+  else hh.concubine_ages=put(hh.concubine_ages,hh.concubines);
+}
+function cloneForCheck(p){
+  const fc=p.family_custom, hh=p.household??{extra_wives:0,concubines:0};
+  return {...p, spouse:{...p.spouse}, family_custom:{...fc,brother_ages:[...(fc.brother_ages??[])],sister_ages:[...(fc.sister_ages??[])],child_ages:[...(fc.child_ages??[])]},
+    household:{...hh,wife_ages:[...(hh.wife_ages??[])],concubine_ages:[...(hh.concubine_ages??[])]}};
+}
+function broodOf(p){
+  const fc=p.family_custom, P=p.age; const out=[{age:P,field:null,label:'you'}];
+  if(fc.twin==='brother'||fc.twin==='sister') out.push({age:P,field:'twin',label:`your twin ${fc.twin}`});
+  fit(fc.brother_ages,fc.brothers).forEach((a,i)=>{ if(a!=null) out.push({age:a,field:`brother:${i}`,label:`Brother ${i+1}`}); });
+  fit(fc.sister_ages,fc.sisters).forEach((a,i)=>{ if(a!=null) out.push({age:a,field:`sister:${i}`,label:`Sister ${i+1}`}); });
+  return out;
+}
+const siblingBirthSize=(p,age)=>p.family_preset!=='custom'?0:broodOf(p).filter(m=>m.age===age).length;
+const childBirthSize=(p,age)=>fit(p.family_custom.child_ages,p.family_custom.children).filter(a=>a===age).length;
+const fieldsOf=ms=>ms.map(m=>m.field).filter(f=>f!=null);
+function kinAgeIssues(p){
+  const out=[]; const P=p.age; const hh=p.household??{extra_wives:0,concubines:0}; const married=p.marital_status==='married';
+  const push=(i,shorts)=>out.push({...i,short:shorts||{}});
+  const consort=(f,v)=>{
+    if(!isInt(v)) push({rule:'R7',step:'ruler',message:`${fieldLabel(f)}: an age must be a whole number`,fields:[f],flag:[f]},{[f]:'must be a whole number'});
+    else if(v<CONSORT_MIN||v>CONSORT_MAX) push({rule:'R6',step:'ruler',message:`${fieldLabel(f)} (${v}) must be ${CONSORT_MIN} to ${CONSORT_MAX}`,fields:[f],flag:[f]},{[f]:`must be ${CONSORT_MIN} to ${CONSORT_MAX}`});
+  };
+  if(p.spouse?.age!=null) consort('spouse',p.spouse.age);
+  const wives=fit(hh.wife_ages,hh.extra_wives); wives.forEach((w,i)=>{ if(w!=null) consort(`wife:${i}`,w); });
+  fit(hh.concubine_ages,hh.concubines).forEach((c,i)=>{ if(c!=null) consort(`concubine:${i}`,c); });
+  if(p.family_preset!=='custom') return out.map(i=>({...i,message:capFirst(i.message)}));
+  const fc=p.family_custom; const brood=broodOf(p);
+  for(const m of brood){
+    if(m.field==null||m.field==='twin') continue;
+    if(!isInt(m.age)) push({rule:'R7',step:'house',message:`${m.label}: an age must be a whole number`,fields:[m.field],flag:[m.field]},{[m.field]:'must be a whole number'});
+    else if(m.age<SIB_MIN||m.age>SIB_MAX) push({rule:'R7',step:'house',message:`${m.label} (${m.age}) must be ${SIB_MIN} to ${SIB_MAX}`,fields:[m.field],flag:[m.field]},{[m.field]:`must be ${SIB_MIN} to ${SIB_MAX}`});
+  }
+  const byAge=new Map(); for(const m of brood) byAge.set(m.age,[...(byAge.get(m.age)??[]),m]);
+  for(const [age,ms] of byAge){ if(ms.length>BIRTH_CAP){ const f=fieldsOf(ms); const sh={}; f.forEach(x=>sh[x]=`${ms.length} born at once at ${age} — three is the most one birth may bring`);
+    push({rule:'R1',step:'house',message:`${ms.map(m=>m.label).join(', ')} would be ${ms.length} born at once (aged ${age}) — three is the most one birth may bring`,fields:f,flag:f},sh); } }
+  const M=fc.mother_age??null, F=fc.father_age??null;
+  const parentCheck=(rule,who,age,ok,why)=>{
+    const Who=fieldLabel(who), verb=who==='mother'?'borne':'fathered';
+    if(!isInt(age)){ push({rule:'R7',step:'house',message:`${Who}: an age must be a whole number`,fields:[who],flag:[who]},{[who]:'must be a whole number'}); return; }
+    for(const m of brood){
+      if(m.field==='twin'||ok(m.age)) continue;
+      const f=m.field?[who,m.field]:[who]; const d=age-m.age; const sh={};
+      const gap = who==='mother' ? `${d} years apart — a mother is 16 to 45 years older` : (d<16 ? (d<0?`${-d} years younger than ${m.field?m.label:'you'} — a father is 16 or more older`:`only ${d} years older than ${m.field?m.label:'you'} — a father is 16 or more older`) : '');
+      sh[who]=`${m.field?m.label:'you'} (${m.age}): ${gap}`;
+      if(m.field) sh[m.field]= who==='mother' ? `${Who} (${age}) is ${d} years older — a mother is 16 to 45 years older` : (d<0?`${Who} (${age}) is ${-d} years younger than you — a father is 16 or more older`:`${Who} (${age}) is only ${d} years older — a father is 16 or more older`);
+      push({rule,step:'house',message:m.field?`${Who} (${age}) could not have ${verb} ${m.label} (${m.age}) — ${why}`:`${Who} (${age}) could not have ${verb} you at ${P} — ${why}`,fields:f,flag:f},sh);
+    }
+  };
+  if(M!=null) parentCheck('R2','mother',M,b=>M-45<=b&&b<=M-16,'a mother is 16 to 45 years older than her child');
+  if(F!=null) parentCheck('R3','father',F,b=>b<=F-16,'a father is at least 16 years older than his child');
+  if(M==null){
+    const ages=brood.map(m=>m.age); const hi=Math.max(...ages), lo=Math.min(...ages);
+    if(hi-lo>29){ const ends=brood.filter(m=>m.field!=='twin'&&(m.age===hi||m.age===lo)); const f=fieldsOf(ends); const sh={}; f.forEach(x=>sh[x]=`${hi-lo} years apart — no mother bears children more than 29 years apart`);
+      push({rule:'R4',step:'house',message:`${ends.map(m=>`${m.label} (${m.age})`).join(' and ')} are ${hi-lo} years apart — no mother bears children more than 29 years apart`,fields:f,flag:f},sh); }
+  }
+  const kids=fit(fc.child_ages,fc.children);
+  const knownWives=married?[{age:p.spouse?.age??P,field:'spouse'},...wives.flatMap((w,i)=>w!=null?[{age:w,field:`wife:${i}`}]:[])]:[];
+  kids.forEach((C,i)=>{
+    if(C==null) return; const f=`child:${i}`; const label=fieldLabel(f);
+    if(!isInt(C)) push({rule:'R7',step:'house',message:`${label}: an age must be a whole number`,fields:[f],flag:[f]},{[f]:'must be a whole number'});
+    else if(C<0||C>P-16) push({rule:'R5',step:'house',message:`${label} (${C}) must be 0 to ${P-16} — you are ${P}, and a parent is at least 16 years older`,fields:[f],flag:[f]},{[f]:`must be 0 to ${P-16} — you are ${P}, and a parent is at least 16 years older`});
+    else if(p.gender==='Female'&&C<P-45) push({rule:'R5',step:'house',message:`${label} (${C}) is too young — you could not have borne a child after 45`,fields:[f],flag:[f]},{[f]:'is too young — you could not have borne a child after 45'});
+    else if(p.gender!=='Female'&&married&&!knownWives.some(w=>w.age-45<=C&&C<=w.age-16)) push({rule:'R5',step:'house',message:`${label} (${C}) could have been borne by none of your wives (${knownWives.map(w=>w.age).join(', ')})`,fields:[f,...knownWives.map(w=>w.field)],flag:[f]},{[f]:`could have been borne by none of your wives (${knownWives.map(w=>w.age).join(', ')})`});
+  });
+  const kbA=new Map(); kids.forEach((C,i)=>{ if(C!=null) kbA.set(C,[...(kbA.get(C)??[]),i]); });
+  for(const [age,idx] of kbA){ if(idx.length>BIRTH_CAP){ const f=idx.map(i=>`child:${i}`); const sh={}; f.forEach(x=>sh[x]=`${idx.length} born at once at ${age} — three is the most`);
+    push({rule:'R1',step:'house',message:`${idx.map(i=>`Child ${i+1}`).join(', ')} would be ${idx.length} born at once (aged ${age}) — three is the most one birth may bring`,fields:f,flag:f},sh); } }
+  return out.map(i=>({...i,message:capFirst(i.message)}));
+}
+function ageEnabled(p,f,v){ if(v==null)return true; const q=cloneForCheck(p); setAge(q,f,v); return !kinAgeIssues(q).some(i=>i.fields.includes(f)); }
+function twinEnabled(p,c){ if(c==='none')return true; const q=cloneForCheck(p); q.family_custom.twin=c; return !kinAgeIssues(q).some(i=>i.fields.includes('twin')); }
+function nextEnabled(p,f,dir){
+  const [lo,hi]=rangeOf(f); const cur=getAge(p,f); let start;
+  if(cur==null){ const d=defaultAge(p,f); start=dir>0?Math.max(lo,d):Math.min(hi,d); }
+  else start=dir>0?Math.max(lo,cur+1):Math.min(hi,cur-1);
+  for(let v=start;v>=lo&&v<=hi;v+=dir){ if(ageEnabled(p,f,v)) return v; }
+  return null;
+}
+function windowOf(p,f){
+  const [lo,hi]=rangeOf(f); const ok=[]; for(let v=lo;v<=hi;v++) if(ageEnabled(p,f,v)) ok.push(v);
+  if(!ok.length) return {txt:'none',ok};
+  const rs=[]; let s=ok[0],pr=ok[0]; for(const v of ok.slice(1)){ if(v!==pr+1){rs.push([s,pr]);s=v} pr=v; } rs.push([s,pr]);
+  const txt=rs.map(([a,b],i)=> (b===hi&&f==='father'&&i===rs.length-1) ? `${a}+` : a===b?`${a}`:`${a}–${b}`).join(', ');
+  return {txt,ok};
+}
+
+/* ==========================================================================
+   State
+   ========================================================================== */
+function blank(){
+  return { name:'', counties:100, duchies:10, kingdoms:2, style:'default', mix:'historical', portraits:true, kinMarried:true,
+    p:{ first_name:'', gender:'Male', age:25, tier:'Count', sexuality:'random', religion:'catholic', realm:'random', marital_status:'random',
+      spouse:{first_name:'',age:null}, household:{extra_wives:0,concubines:0,wife_ages:[],concubine_ages:[]}, wealth:'modest', scandal:'ordinary',
+      dynasty:'', capital:'', family_preset:'random',
+      family_custom:{father:false,mother:true,brothers:1,sisters:2,children:1,twin:'none',father_age:null,mother_age:null,brother_ages:[null],sister_ages:[null,null],child_ages:[null]},
+      traits:[], physical:[], hidden:[], hiddenOpen:false, story:'', lookOpen:false, look:{}, tastes:{body:null,hair:null,from:null,to:null} } };
+}
+const PRESET_STATES = {
+  fresh(){ return {W:blank(), step:0, furthest:0}; },
+  wilfred(){
+    const w=blank(); Object.assign(w,{name:'Aldermark'});
+    Object.assign(w.p,{first_name:'Wilfred',gender:'Male',age:25,tier:'Count',sexuality:'Heterosexual',religion:'norse',realm:'random',marital_status:'married',
+      spouse:{first_name:'Aldith',age:null}, household:{extra_wives:0,concubines:1,wife_ages:[],concubine_ages:[null]},
+      dynasty:'of Northumbria', capital:'Briarcliff', family_preset:'custom',
+      family_custom:{father:false,mother:true,brothers:0,sisters:4,children:1,twin:'sister',father_age:62,mother_age:50,brother_ages:[],sister_ages:[22,22,19,null],child_ages:[5]},
+      traits:['Brave','Just','Stubborn'], physical:['Strong'], lookOpen:true,
+      look:{height:184,build:'lean',shoulders:'broad',legs:'long',faceshape:'angular',eyecolour:'grey',nose:'aquiline',haircolour:'dark-brown',hairlength:'shoulder'},
+      tastes:{body:'Slender',hair:null,from:18,to:null}});
+    return {W:w, step:2, furthest:5};
+  },
+  stale(){ const s=PRESET_STATES.wilfred(); s.W.p.age=17; return s; },
+  triplets(){ const s=PRESET_STATES.wilfred(); const fc=s.W.p.family_custom; fc.twin='none'; fc.sister_ages=[25,25,22,22]; return s; },
+  wives(){ const s=PRESET_STATES.wilfred(); Object.assign(s.W.p,{religion:'tengri',household:{extra_wives:2,concubines:1,wife_ages:[23,19],concubine_ages:[null]},spouse:{first_name:'Aldith',age:23}}); s.step=1; return s; },
+};
+let W, S = {step:0, furthest:0, msg:'', msgKind:'', err:{}, pop:null, hover:null};
+function load(name){ const st=PRESET_STATES[name](); W=st.W; S={step:st.step, furthest:st.furthest, msg:'', msgKind:'', err:{}, pop:null}; syncKin(W.p); render({top:true}); }
+
+/* path get / set  ("p.family_custom.brothers") */
+function walk(path){ const ks=path.split('.'); let o=W; for(let i=0;i<ks.length-1;i++) o=o[ks[i]]; return [o,ks[ks.length-1]]; }
+const getP = path => { const [o,k]=walk(path); return o[k]; };
+function setP(path,v){
+  const [o,k]=walk(path); o[k]=v; const p=W.p;
+  if(path==='p.religion'){ const f=faithOf(v); p.household.extra_wives=Math.min(p.household.extra_wives,f.wives); p.household.concubines=Math.min(p.household.concubines,f.conc); }
+  if(path==='p.marital_status' && v!=='married') p.household.extra_wives=0;
+  syncKin(p);
+  S.err={}; if(S.msgKind==='err') clearMsg();
+}
+
+/* ==========================================================================
+   Widgets — ONE segmented pill, ONE number field, ONE toggle, ONE way to say random
+   ========================================================================== */
+function seg({k,opts,val,cols,sm,multi,mode='one',full=false}){
+  const cells=opts.map(o=>{
+    const on = multi ? (val||[]).includes(o.v) : val===o.v;
+    const cls=['sg']; if(on)cls.push('on'); if(o.bad)cls.push('bad'); if(o.soft)cls.push('soft');
+    const tip=o.tip?` data-tip="${esc(o.tipT||o.label)}|${esc(o.tip)}"`:'';
+    const desc=o.d?` data-desc="${esc(o.d)}"`:'';
+    return `<button type="button" class="${cls.join(' ')}" data-act="${multi?'multi':'seg'}" data-k="${k}" data-v="${esc(o.v)}"${o.dis?' disabled':''}${tip}${desc} aria-pressed="${on}">${on&&multi?I.check:''}${esc(o.label)}${o.lock?I.lock:''}</button>`;
+  }).join('');
+  const st = cols ? ` style="--cols:${cols}"` : '';
+  return `<div class="seg${cols?' grid':''}${sm?' sm':''}"${st} role="group">${cells}</div>`;
+}
+function fateBtn({k,on,label=true,act='fate',extra='',tip='Leave to fate'}){
+  return `<button type="button" class="fate${on?' on':''}${label?'':' ic'}" data-act="${act}" data-k="${k}"${extra} title="${esc(tip)}" aria-pressed="${!!on}">${I.die}${label?`<span>${on?'Left to fate':'Leave to fate'}</span>`:''}</button>`;
+}
+function numctl({k,min,max,step=1,val,unit,sm}){
+  return `<div class="num${sm?' sm':''}"><button type="button" class="st" data-act="nstep" data-k="${k}" data-d="-1" data-min="${min}" data-max="${max}" data-step="${step}"${val<=min?' disabled':''} aria-label="Fewer">${I.minus}</button>
+    <input class="val" data-act="ninput" data-k="${k}" data-min="${min}" data-max="${max}" data-key="n:${k}" value="${val}" inputmode="numeric" autocomplete="off" aria-label="${esc(k)}">
+    <button type="button" class="st" data-act="nstep" data-k="${k}" data-d="1" data-min="${min}" data-max="${max}" data-step="${step}"${val>=max?' disabled':''} aria-label="More">${I.plus}</button></div>`;
+}
+function tog({k,on,label,off='Off'}){ return `<button type="button" class="tog" role="switch" aria-checked="${!!on}" data-act="tog" data-k="${k}"><span class="trk"></span><span class="tl">${on?label:off}</span></button>`; }
+function textInput({k,val,ph,max=40,w,err}){
+  return `<input class="inp${err?' bad':''}" data-act="text" data-k="${k}" data-key="t:${k}" value="${esc(val)}" placeholder="${esc(ph)}" maxlength="${max}" autocomplete="off"${w?` style="width:${w}px"`:''}${err?' data-bad="1"':''}>`;
+}
+function errLine(key){ return S.err[key] ? `<div class="err">${I.warn}${esc(S.err[key])}</div>` : ''; }
+
+/* ---------- age control (kin, household, consort) ---------- */
+let ISSUES=[], FLAGS=new Set();
+function agectl(f){
+  const p=W.p, v=getAge(p,f), bad=FLAGS.has(f), inh=(f==='spouse'&&v==null);
+  const shown = v ?? (inh ? p.age : '');
+  const dn=nextEnabled(p,f,-1)==null, up=nextEnabled(p,f,1)==null;
+  return `<div class="num sm${bad?' bad':''}${inh?' inh':''}" data-f="${f}" data-key="pop:${f}">
+    <button type="button" class="st" data-act="astep" data-f="${f}" data-d="-1"${dn?' disabled':''} aria-label="Younger">${I.minus}</button>
+    <input class="val" data-act="ainput" data-f="${f}" data-key="in:${f}" value="${shown}" placeholder="Random" inputmode="numeric" autocomplete="off" aria-label="${fieldLabel(f)} age">
+    <button type="button" class="st" data-act="astep" data-f="${f}" data-d="1"${up?' disabled':''} aria-label="Older">${I.plus}</button></div>`;
+}
+const fateAge = f => fateBtn({k:f,on:getAge(W.p,f)==null,label:false,act:'afate',extra:` data-f="${f}"`});
+
+/* ==========================================================================
+   Layout primitives
+   ========================================================================== */
+const sec = t => `<div class="sec"><span class="lz">${I.loz}</span><h2>${t}</h2></div>`;
+const row = (q,note,ans,o={}) => `<div class="row"${o.attr||''}><div class="lc"><div class="q">${q}</div>${note?`<p class="note">${note}</p>`:''}${o.extra||''}</div><div class="a">${ans}</div></div>`;
+const readout = (key,text) => `<div class="read" data-read="${key}" data-sel="${esc(text)}">${text}</div>`;
+
+/* ==========================================================================
+   Step I — The World
+   ========================================================================== */
+function stepWorld(){
+  const w=W;
+  let h=sec('The realm');
+  h+=row('Name of the world','What the chronicles will call this land.',
+    `<div class="line">${textInput({k:'name',val:w.name,ph:'name the realm',max:40,w:380,err:S.err.name})}${fateBtn({k:'name',on:false,act:'fate-text',tip:'Let fate name it'})}</div>${errLine('name')}`);
+  h+=sec('Its shape');
+  const ext=(lab,k,min,max,step,val,rng)=>`<div class="cell"><div class="sub">${lab}</div>${numctl({k,min,max,step,val})}<div class="rng" style="margin-top:6px">${rng}</div></div>`;
+  const em=x=>`<b style="color:var(--ink);font-weight:500">${x}</b>`;
+  const cd=w.counties/w.duchies, dk=w.duchies/w.kingdoms;
+  h+=row('Extent','Counties are seats and markets; dukes and crowns gather them.',
+    `<div class="cells" style="gap:38px">${ext('Counties','counties',20,300,5,w.counties,'between 20 and 300')}${ext('Duchies','duchies',2,30,1,w.duchies,'between 2 and 30')}${ext('Kingdoms','kingdoms',1,5,1,w.kingdoms,'between 1 and 5')}</div>
+     ${readout('tally',`${em(w.counties)} counties <span class="dot">&#9670;</span> ${em(w.duchies)} duchies <span class="dot">&#9670;</span> ${em(w.kingdoms)} ${w.kingdoms===1?'kingdom':'kingdoms'} — about ${Math.round(cd)} counties to a duchy, and ${Math.round(dk*10)/10} duchies to a crown.`)}`);
+  h+=sec('Its manners');
+  h+=row('Country style','Regional names and looks. Only the default is open yet.',
+    `${seg({k:'style',opts:STYLES.map(s=>({v:s.id,label:s.label,dis:!s.on,tip:s.on?null:'a future epic',tipT:s.label})),val:w.style})}`);
+  return h;
+}
+
+/* ==========================================================================
+   Step II — The Ruler
+   ========================================================================== */
+function householdTable(){
+  const p=W.p, hh=p.household; const rows=[];
+  for(let i=0;i<hh.extra_wives;i++) rows.push(['wife:'+i,'Further wife '+(i+1)]);
+  for(let i=0;i<hh.concubines;i++) rows.push(['concubine:'+i,'Concubine '+(i+1)]);
+  if(!rows.length) return '';
+  const body=rows.map(([f,l])=>{
+    const bad=FLAGS.has(f), reason=bad?reasonFor(f):null;
+    return `<div class="tr${bad?' bad':''}" data-f="${f}"${bad?' data-bad="1"':''}><div class="rel">${l}</div><div class="agec">${agectl(f)}${fateAge(f)}</div><div class="win">16–70</div><div class="tg${bad?' bad':' dim'}">${bad?esc(reason):''}</div></div>`;
+  }).join('');
+  const anyBad=rows.some(([f])=>FLAGS.has(f));
+  return `<div class="tbl hh"><div class="th"><span>Relative</span><span>Age</span><span>May be</span><span>${anyBad?'Note':''}</span></div>${body}</div>`;
+}
+function stepRuler(){
+  const p=W.p, f=faithOf(p.religion), fem=p.gender==='Female';
+  const G=(k,text)=>`<span class="gloss" data-read="${k}" data-sel="${esc(text)}">${text}</span>`;
+  let h=sec('Yourself');
+  h+=row('Who you are','Your title follows your sex; every age at court is counted from your own.',
+    `<div class="cells">
+      <div class="cell"><div class="sub">Given name</div><div class="line" style="gap:8px">${textInput({k:'p.first_name',val:p.first_name,ph:'name your sovereign',max:30,w:230,err:S.err.first})}${fateBtn({k:'p.first_name',on:false,act:'fate-text',tip:'Let fate name them'})}</div>${errLine('first')}</div>
+      <div class="cell"><div class="sub">Gender</div>${seg({k:'p.gender',val:p.gender,opts:[{v:'Male',label:'Male'},{v:'Female',label:'Female'}]})}</div>
+      <div class="cell"><div class="sub">Age</div><div class="line" style="gap:10px">${numctl({k:'p.age',min:16,max:70,val:p.age})}<span class="rng">16–70</span></div></div>
+    </div>`);
+  const tier=TIERS.find(t=>t.id===p.tier);
+  h+=row('Rank &amp; heart','How high you begin, and where your heart leans.',
+    `<div class="cells" style="gap:34px">
+      <div class="cell"><div class="sub">Station</div>${seg({k:'p.tier',val:p.tier,opts:TIERS.map(t=>({v:t.id,label:fem?t.f:t.m,d:t.d}))})}</div>
+      <div class="cell"><div class="sub">Inclination</div><div class="line" style="gap:10px">${seg({k:'p.sexuality',val:p.sexuality,opts:SEXUAL.map(s=>({v:s,label:s}))})}${fateBtn({k:'p.sexuality',on:p.sexuality==='random'})}</div></div>
+    </div>${readout('p.tier',tier.d)}`);
+
+  h+=sec('Faith');
+  h+=row('Your faith','Your creed sets your household: how many wives and concubines.',
+    `${seg({k:'p.religion',val:p.religion,cols:4,opts:FAITHS.map(x=>({v:x.id,label:x.name}))})}
+     ${readout('p.religion',f.tenets.map(esc).join('<span class="dot">&#9670;</span>'))}`);
+  h+=row('Realm faith','Your liege’s faith; his court and the realm’s altars follow it.',
+    `<div class="line" style="flex-wrap:nowrap">${seg({k:'p.realm',val:p.realm,cols:4,opts:FAITHS.map(x=>({v:x.id,label:x.name}))})}${fateBtn({k:'p.realm',on:p.realm==='random'})}</div>`);
+  const mix=MIXES.find(m=>m.id===W.mix);
+  h+=row('World faiths','How the great faiths share the map beyond your realm.',
+    `${seg({k:'mix',val:W.mix,opts:MIXES.map(m=>({v:m.id,label:m.label,d:m.d}))})}${readout('mix',mix.d)}`);
+
+  h+=sec('Your consort');
+  const married=p.marital_status==='married';
+  h+=row('Marital status','A living consort follows this choice, and starts your own age.',
+    `<div class="line">${seg({k:'p.marital_status',val:p.marital_status,opts:MARITAL.map(m=>({v:m.id,label:m.label}))})}${fateBtn({k:'p.marital_status',on:p.marital_status==='random'})}</div>`+
+    (married?`<div class="cells" style="margin-top:2px">
+        <div class="cell"><div class="sub">Consort’s given name</div><div class="line" style="gap:8px">${textInput({k:'p.spouse.first_name',val:p.spouse.first_name,ph:'name your consort',max:30,w:230})}${fateBtn({k:'p.spouse.first_name',on:false,act:'fate-text',tip:'Let fate name them'})}</div></div>
+        <div class="cell"><div class="sub">Consort’s age</div><div class="line" style="gap:4px">${agectl('spouse')}${fateAge('spouse')}<span class="rng">16–70</span></div></div>
+      </div>`:''));
+
+  h+=sec('Your household');
+  if(f.wives===0 && f.conc===0){
+    h+=row('Wives &amp; concubines',`${f.name} keeps one wife and no concubines.`,`<p class="plain">Nothing to set here. Choose another faith above and this ledger opens.</p>`);
+  } else {
+    const parts=[];
+    if(married && f.wives>0) parts.push(`<div class="cell"><div class="sub">Further wives</div><div class="line" style="gap:10px">${numctl({k:'p.household.extra_wives',min:0,max:f.wives,val:p.household.extra_wives})}<span class="rng">up to ${f.wives}</span></div></div>`);
+    if(f.conc>0) parts.push(`<div class="cell"><div class="sub">Concubines</div><div class="line" style="gap:10px">${numctl({k:'p.household.concubines',min:0,max:f.conc,val:p.household.concubines})}<span class="rng">up to ${f.conc}</span></div></div>`);
+    const note = f.wives>0 ? 'Your faith allows more than one wife, and concubines. Each gets an age.' : 'Your faith allows concubines beside your wife. Each gets an age.';
+    if(!parts.length) parts.push(`<p class="plain">${f.name} allows further wives, but you are not married — choose Married above.</p>`);
+    h+=row('Wives &amp; concubines',note,`<div class="cells">${parts.join('')}</div>${householdTable()}`);
+  }
+  h+=sec('Fortune &amp; scandal');
+  const wl=WEALTH.find(x=>x.id===p.wealth), sc=SCANDAL.find(x=>x.id===p.scandal);
+  h+=row('What you start with','The treasury on the day you take the seat, and how much the realm has to confess.',
+    `<div class="cells" style="gap:34px">
+      <div class="cell" style="width:330px"><div class="sub">Starting wealth</div>${seg({k:'p.wealth',val:p.wealth,opts:WEALTH.map(x=>({v:x.id,label:x.label,d:x.d}))})}<div class="read" style="margin-top:10px;min-height:44px" data-read="p.wealth" data-sel="${esc(wl.d)}">${wl.d}</div></div>
+      <div class="cell" style="width:330px"><div class="sub">Scandal</div>${seg({k:'p.scandal',val:p.scandal,opts:SCANDAL.map(x=>({v:x.id,label:x.label,d:x.d}))})}<div class="read" style="margin-top:10px;min-height:44px" data-read="p.scandal" data-sel="${esc(sc.d)}">${sc.d}</div></div>
+    </div>`);
+  return h;
+}
+
+/* ==========================================================================
+   Step III — The House (and the kin builder)
+   ========================================================================== */
+function reasonFor(f){ const i=ISSUES.find(x=>x.flag.includes(f)); return i?(i.short[f]||i.message):null; }
+function whyAge(f){
+  const p=W.p,P=p.age,fc=p.family_custom;
+  if(f==='father') return 'A father is at least 16 years older than each of his children — and there is no upper limit.';
+  if(f==='mother') return 'A mother is 16 to 45 years older than each child she bore, and she bore them all.';
+  if(/^(brother|sister):/.test(f)){
+    const M=fc.mother_age,F=fc.father_age; const bits=[];
+    if(M!=null) bits.push(`Born of a mother aged ${M}: ${Math.max(0,M-45)} to ${M-16}.`); else bits.push('With no mother chosen, the brood may span 29 years at most.');
+    if(F!=null) bits.push(`A father of ${F}: at most ${F-16}.`);
+    bits.push('Three to one age is the limit; a fourth may not be born with them.'); return bits.join(' ');
+  }
+  if(f.startsWith('child:')){
+    let s=`0 to ${P-16}: a parent is at least 16 years older than a child.`;
+    if(p.gender==='Female') s+=` You could not have borne a child before ${P-45}.`;
+    else if(p.marital_status==='married'){ const w=p.spouse.age??P; s+=` Borne by a wife of ${w}: ${Math.max(0,w-45)} to ${w-16}.`; }
+    return s;
+  }
+  return 'A consort, a wife or a concubine is 16 to 70.';
+}
+function setHint(f){
+  const m=$('#msg'); if(S.msgKind==='err'||S.msgKind==='info'&&S.msg) return;
+  if(!f){ m.className='msg'; m.innerHTML=''; return; }
+  const w=windowOf(W.p,f); const bad=FLAGS.has(f);
+  m.className='msg hint'; m.innerHTML=`<b>${fieldLabel(f)}</b><span>may be ${w.txt} — ${esc(bad?(reasonFor(f)||''):whyAge(f))}</span>`;
+}
+function birthTag(f,v){
+  if(v==null) return '';
+  const p=W.p, isKid=f.startsWith('child:'); const n=isKid?childBirthSize(p,v):siblingBirthSize(p,v);
+  const kind=n===2?'twin':n===3?'triplet':null; if(!kind) return '';
+  const born=(!isKid&&v===p.age)?' — born with you':'';
+  return `<div class="tg">${kind==='twin'?I.twin:I.triplet}<span>${kind}${born}</span></div>`;
+}
+function kinRow(f){
+  const p=W.p, v=getAge(p,f), bad=FLAGS.has(f), w=windowOf(p,f);
+  const tagBad = bad ? `<div class="tg bad">${esc(reasonFor(f))}</div>` : birthTag(f,v);
+  const rel=fieldLabel(f);
+  return `<div class="tr${bad?' bad':''}" data-f="${f}"${bad?' data-bad="1"':''}><div class="rel">${rel}</div><div class="lv"></div><div class="agec">${agectl(f)}${fateAge(f)}</div><div class="win">${w.txt}</div>${tagBad}</div>`;
+}
+function parentRow(who){
+  const p=W.p,fc=p.family_custom, lives=fc[who], f=who, v=getAge(p,f), bad=FLAGS.has(f), w=windowOf(p,f);
+  let tag='';
+  if(bad) tag=`<div class="tg bad">${esc(reasonFor(f))}</div>`;
+  else if(!lives) tag = v==null ? `<div class="tg dim">dead — the age ${who==='father'?'he':'she'} would be now</div>` : `<div class="tg dim">would be ${v} now</div>`;
+  return `<div class="tr${bad?' bad':''}" data-f="${f}"${bad?' data-bad="1"':''}><div class="rel">${fieldLabel(f)}</div><div class="lv">${tog({k:'p.family_custom.'+who,on:lives,label:'Lives',off:'Dead'})}</div><div class="agec">${agectl(f)}${fateAge(f)}</div><div class="win">${w.txt}</div>${tag}</div>`;
+}
+function kinBuilder(){
+  const p=W.p,fc=p.family_custom;
+  const twinOpts=[['none','None'],['brother','Brother'],['sister','Sister']].map(([v,l])=>{
+    const en=(fc.twin||'none')===v||twinEnabled(p,v);
+    return {v,label:l,dis:!en,tip:en?null:'three are born at your age already — one birth brings no more',tipT:`Twin ${l.toLowerCase()}`};
+  });
+  const strip=`<div class="strip">
+    <div><div class="sub">Brothers</div>${numctl({k:'p.family_custom.brothers',min:0,max:4,val:fc.brothers})}</div>
+    <div><div class="sub">Sisters</div>${numctl({k:'p.family_custom.sisters',min:0,max:4,val:fc.sisters})}</div>
+    <div><div class="sub">Twin</div>${seg({k:'p.family_custom.twin',val:fc.twin||'none',opts:twinOpts})}</div>
+    <div><div class="sub">Children</div>${numctl({k:'p.family_custom.children',min:0,max:5,val:fc.children})}</div></div>`;
+  const rows=[];
+  rows.push(`<div class="tr you"><div class="rel">You<em>${esc(p.first_name||'the lord')}</em></div><div class="lv"></div><div class="agec"><span class="fix">${p.age}${I.lock}</span></div><div class="win">—</div><div class="tg dim"><button type="button" class="lnk" data-act="goto" data-i="1">set on the Ruler step</button></div></div>`);
+  rows.push(parentRow('father'),parentRow('mother'));
+  for(let i=0;i<fc.brothers;i++) rows.push(kinRow('brother:'+i));
+  for(let i=0;i<fc.sisters;i++) rows.push(kinRow('sister:'+i));
+  if(fc.twin==='brother'||fc.twin==='sister'){
+    const n=siblingBirthSize(p,p.age), bad=FLAGS.has('twin');
+    rows.push(`<div class="tr${bad?' bad':''}"${bad?' data-bad="1"':''}><div class="rel">Twin ${fc.twin}</div><div class="lv"></div><div class="agec"><span class="fix">${p.age}${I.lock}</span></div><div class="win">yours</div><div class="tg${bad?' bad':''}">${bad?esc(ISSUES.find(i=>i.flag.includes('twin')).short.twin):`${n===3?I.triplet:I.twin}<span>${n===3?'triplet':'twin'} — born with you</span>`}</div></div>`);
+  }
+  for(let i=0;i<fc.children;i++) rows.push(kinRow('child:'+i));
+  const tbl=`<div class="tbl"><div class="th"><span>Relative</span><span>Living</span><span>Age</span><span>May be</span><span>Note</span></div>${rows.join('')}</div>`;
+  return `${strip}${tbl}`;
+}
+function stepHouse(){
+  const p=W.p; let h=sec('The name of your house');
+  h+=row('Dynasty','The house you are born to. Blank takes the capital’s name.',
+    `<div class="line">${textInput({k:'p.dynasty',val:p.dynasty,ph:'the name of your house',w:300})}<button type="button" class="btn soft" style="height:40px;padding:0 16px;font-size:16px" data-act="dyn" data-key="pop:dyn">From the rolls ${I.down}</button></div>`);
+  h+=row('Capital','Your seat of power, where the story begins.',
+    `<div class="line">${textInput({k:'p.capital',val:p.capital,ph:'name your seat',w:340,err:S.err.capital})}${fateBtn({k:'p.capital',on:false,act:'fate-text',tip:'Let fate name it'})}</div>${errLine('capital')}`);
+  h+=sec('Your kin');
+  const cur=p.family_preset==='random'?{d:PRESET_FATE}:PRESETS.find(x=>x.id===p.family_preset);
+  h+=row('Family situation','Presets shape only your kin; a living consort follows your marital choice.',
+    `<div class="line">${seg({k:'p.family_preset',val:p.family_preset,cols:3,opts:PRESETS.map(x=>({v:x.id,label:x.label,d:x.d}))})}${fateBtn({k:'p.family_preset',on:p.family_preset==='random'})}</div>${readout('p.family_preset',cur.d)}`);
+  if(p.family_preset==='custom'){
+    h+=`<div id="kin-anchor"></div>`+sec('Forge your kin, by hand');
+    h+=row('The rules of birth','',kinBuilder(),{attr:' data-row="kin"',extra:`<ul class="rules">
+      <li><b>A mother</b> is 16 to 45 years older than each child she bore.</li>
+      <li><b>A father</b> is at least 16 years older, and has no upper limit.</li>
+      <li>Two born in one year are <b>twins</b>; three, <b>triplets</b>. Four are forbidden.</li>
+      <li>A grey age breaks a rule. A pick made stale by a later change turns red and says why.</li>
+      <li class="lg">${I.die}<span>leaves an age to fate</span></li></ul>`});
+  }
+  return h;
+}
+
+/* ==========================================================================
+   Step IV — The Soul
+   ========================================================================== */
+function traitCount(){ return W.p.traits.length; }
+function soulSeg(k,group,val,limit,multi){
+  const full=val.length>=limit;
+  return seg({k,multi:true,val,sm:true,opts:group.map(t=>({v:t,label:t,tip:DESC[t],tipT:t,soft:full&&!val.includes(t)}))});
+}
+function counter(n,lim,txt){ return `<div class="count${n>=lim?' full':''}"><span class="pips">${Array.from({length:lim},(_,i)=>`<i class="${i<n?'on':''}"></i>`).join('')}</span><span>${n} of ${lim} chosen${txt?' — '+txt:''}</span></div>`; }
+function stepSoul(){
+  const p=W.p; let h=sec('Temperament');
+  const T=p.traits;
+  const mk=(k,g,val,lim)=>seg({k,multi:true,sm:true,val,opts:g.map(t=>({v:t,label:t,tip:DESC[t],tipT:t,soft:val.length>=lim&&!val.includes(t)}))});
+  h+=row('Your soul','Up to four traits colour how you act and how the court reads you.',
+    `<div class="tgrid">${TRAITS.groups.map(g=>mk('grp:traits',g,T,4)).join('')}</div>
+     <div class="cell"><div class="sub">Marks of fate — oddities that count against the same four</div>${mk('grp:traits',TRAITS.fate,T,4)}</div>`,
+    {extra:counter(T.length,4,T.length?'':'fate rolls three')});
+  h+=sec('Marks of birth');
+  const B=p.physical;
+  h+=row('What you were born with','Face, frame and afflictions of the cradle. Up to two.',
+    `<div class="tgrid">${TRAITS.physG.map(g=>mk('grp:physical',g,B,2)).join('')}</div>
+     ${seg({k:'grp:physical',multi:true,sm:true,cols:5,val:B,opts:TRAITS.physI.map(t=>({v:t,label:t,tip:DESC[t],tipT:t,soft:B.length>=2&&!B.includes(t)}))})}`,
+    {extra:counter(B.length,2,B.length?'':'fate decides')});
+  h+=sec('Buried truths &amp; your story');
+  h+=row('Your secrets','Shut, and fate buries one for you to discover.',
+    `<div class="line">${tog({k:'p.hiddenOpen',on:p.hiddenOpen,label:'I will choose my secrets',off:'Leave them to fate'})}</div>
+     ${p.hiddenOpen?`${seg({k:'grp:hidden',multi:true,sm:true,cols:5,val:p.hidden,opts:TRAITS.hidden.map(t=>({v:t,label:t,tip:DESC[t],tipT:t,soft:p.hidden.length>=2&&!p.hidden.includes(t)}))})}`:''}`,
+    {extra:p.hiddenOpen?counter(p.hidden.length,2,p.hidden.length?'':'fate buries one'):''});
+  h+=row('Whispered to the chroniclers','Shapes your secret, goals and first memories. Blank is pure dice.',
+    `<textarea class="inp" data-act="text" data-k="p.story" data-key="t:story" maxlength="300" placeholder="e.g. “an exiled second son, returned from crusade with a dead brother’s ring”">${esc(p.story)}</textarea>`);
+  return h;
+}
+
+/* ==========================================================================
+   Step V — Appearance
+   ========================================================================== */
+function lookState(){
+  const p=W.p, bad={}, locked={}, grey={};
+  for(const t of [...p.physical]) if(LOCKS[t]) for(const [ax,[val,why]] of Object.entries(LOCKS[t])) locked[ax]={val,why,by:t};
+  if(p.age<35) grey['skin:weathered']='weathering is decades of sun and work';
+  for(const [ax,v] of Object.entries(p.look)){ if(ax==='skin'&&v==='weathered'&&p.age<35) bad[ax]='weathered skin is decades of sun and work — you are '+p.age; if(locked[ax]&&locked[ax].val!==v) bad[ax]=`held at ${locked[ax].val} by ${locked[ax].by}`; }
+  return {bad,locked,grey};
+}
+function lookRows(g,ls){
+  const p=W.p;
+  return g.axes.filter(a=>!a[3]||a[3]===p.gender).map(a=>{
+    const [key,label,vals,,cols]=a; const cur=p.look[key]; let ctl, why='', whyBad=false, fate=fateBtn({k:'look:'+key,on:cur==null&&!ls.locked[key],act:'lookfate',label:false,tip:'Leave to fate'});
+    if(key==='height'){
+      ctl=`<div class="line" style="gap:10px">${(()=>{const v=cur; return `<div class="num sm"><button type="button" class="st" data-act="hstep" data-d="-1">${I.minus}</button><input class="val" data-act="hinput" data-key="h" value="${v??''}" placeholder="Random" inputmode="numeric" autocomplete="off" aria-label="Height"><button type="button" class="st" data-act="hstep" data-d="1">${I.plus}</button></div>`})()}<span class="unit">cm</span></div>`;
+    } else if(ls.locked[key]){
+      const L=ls.locked[key]; ctl=seg({k:'look:'+key,sm:true,cols:cols,val:L.val,opts:vals.map(v=>({v,label:v,dis:v!==L.val,lock:v===L.val}))}); fate='';
+      why=`Held at “${L.val}” by your mark of birth: ${L.by} — ${L.why}.`;
+    } else {
+      ctl=seg({k:'look:'+key,sm:true,cols:cols,val:cur,opts:vals.map(v=>{ const gk=key+':'+v; const gr=ls.grey[gk]; const isBad=ls.bad[key]&&cur===v; return {v,label:v,dis:!!gr&&cur!==v,bad:isBad}; })});
+      const greyed=vals.filter(v=>ls.grey[key+':'+v]&&cur!==v);
+      if(ls.bad[key]){ why='This look cannot stand: '+ls.bad[key]+'.'; whyBad=true; }
+      else if(greyed.length) why=`Greyed: ${greyed.join(', ')} — ${ls.grey[key+':'+greyed[0]]}.`;
+    }
+    return `<div class="lk"${ls.bad[key]?' data-bad="1"':''}><div class="lb">${label}</div><div>${ctl}</div><div>${fate}</div>${why?`<div class="why${whyBad?' bad':''}">${esc(why)}</div>`:''}</div>`;
+  }).join('');
+}
+const PHRASE={build:v=>v+' build',fat:v=>v+' body fat',shoulders:v=>v+' shoulders',chest:v=>v+' chest',arms:v=>v+' arms',waist:v=>v+' waist',hips:v=>v+' hips',legs:v=>v+' legs',feet:v=>v+' feet',buttocks:v=>v+' buttocks',bust:v=>v+' bust',
+  faceshape:v=>v+' face',eyeshape:v=>v+' eyes',eyecolour:v=>v+' eyes',nose:v=>v+' nose',mouth:v=>v+' mouth',jaw:v=>v+' jaw',skin:v=>v+' skin',haircolour:v=>v+' hair',hairlength:v=>['collar','shoulder','waist'].includes(v)?`hair to the ${v}`:v+' hair',hairtexture:v=>v+' hair',facialhair:v=>v};
+function likenessPanel(ls){
+  const p=W.p; const picks=[];
+  for(const g of LOOK) for(const a of g.axes){ if(a[3]&&a[3]!==p.gender) continue; const v=p.look[a[0]]; if(v!=null) picks.push(a[0]==='height'?`${v} cm tall`:PHRASE[a[0]](v)); }
+  for(const [ax,L] of Object.entries(ls.locked)) if(!p.look[ax]) picks.push(PHRASE[ax](L.val)+' (held by '+L.by+')');
+  const total=LOOK.flatMap(g=>g.axes).filter(a=>!a[3]||a[3]===p.gender).length;
+  const t=p.tastes; const tastes=[t.body,t.hair,t.from!=null?'age from '+t.from:null,t.to!=null?'age to '+t.to:null].filter(Boolean);
+  return `<div class="likeness"><div class="lkh"><span class="sub" style="margin:0">Your likeness</span><span class="pips">${Array.from({length:12},(_,i)=>`<i class="${i<Math.round(picks.length/total*12)?'on':''}"></i>`).join('')}</span><span class="lkc">${picks.length} of ${total} chosen — the rest are fate’s</span></div>
+    <p class="lkp">${picks.length?esc(capFirst(picks.join(' · '))):'Nothing chosen: fate will shape you as it shapes every soul.'}</p>
+    ${tastes.length?`<p class="lkt">Tastes: ${esc(tastes.join(', ').toLowerCase())}</p>`:''}</div>`;
+}
+function stepAppearance(){
+  const p=W.p; const ls=lookState();
+  let h=sec('Your likeness');
+  h+=row('Choose how you look','Shut, and fate shapes you as it shapes every soul.',
+    `<div class="line">${tog({k:'p.lookOpen',on:p.lookOpen,label:'I will choose my looks',off:'Leave it to fate'})}${p.lookOpen&&Object.keys(p.look).length?`<button type="button" class="fate" data-act="lookreset">${I.die}<span>Set every feature back to fate</span></button>`:''}</div>${p.lookOpen?likenessPanel(ls):''}`);
+  if(!p.lookOpen){ return h+`<div class="row"><div></div><div class="a"><p class="plain" style="font-size:20px;padding-top:6px">The painter will be told only what fate has dealt you. You may still return to this page and choose.</p></div></div>`; }
+  for(const g of LOOK){
+    const rows=lookRows(g,ls); if(!rows) continue;
+    h+=sec(g.g); h+=`<div class="row" style="padding-top:6px"><div class="lc"><p class="note" style="margin-top:0">${g.note}</p></div><div class="a" style="gap:0">${rows}</div></div>`;
+  }
+  h+=sec('Your tastes');
+  const t=p.tastes;
+  h+=row('Who catches your eye','When the forge finds you a lover, a wife or a concubine, it looks here first.',
+    `<div class="a" style="gap:0;width:100%">
+      <div class="lk"><div class="lb">Body type</div><div>${seg({k:'taste:body',sm:true,val:t.body,opts:BODIES.map(v=>({v,label:v}))})}</div><div>${fateBtn({k:'taste:body',on:t.body==null,act:'tastefate',label:false})}</div></div>
+      <div class="lk"><div class="lb">Hair</div><div>${seg({k:'taste:hair',sm:true,val:t.hair,opts:HAIRS.map(v=>({v,label:v}))})}</div><div>${fateBtn({k:'taste:hair',on:t.hair==null,act:'tastefate',label:false})}</div></div>
+      <div class="lk"><div class="lb">Age</div><div class="line" style="gap:10px"><span class="unit">from</span>${numctl({k:'taste:from',min:16,max:t.to??100,val:t.from??'',sm:true}).replace('class="val"','class="val" placeholder="Any"')}<span class="unit">to</span>${numctl({k:'taste:to',min:t.from??16,max:100,val:t.to??'',sm:true}).replace('class="val"','class="val" placeholder="Any"')}</div><div>${fateBtn({k:'taste:age',on:t.from==null&&t.to==null,act:'tastefate',label:false})}</div></div>
+    </div>`);
+  return h;
+}
+
+/* ==========================================================================
+   Step VI — The Review
+   ========================================================================== */
+const fateI = '<i>fate decides</i>';
+function agesLine(){
+  const p=W.p, fc=p.family_custom; if(p.family_preset!=='custom') return null;
+  const a=(n,lab,arr)=> n?`${n} ${lab}${n>1?'s':''}${arr.some(x=>x!=null)?' — '+arr.map(x=>x??'fate’s').join(', '):''}`:null;
+  const par=[];
+  par.push(`Father ${fc.father?'lives':'dead'}${fc.father_age!=null?(fc.father?', '+fc.father_age:', would be '+fc.father_age):''}`);
+  par.push(`Mother ${fc.mother?'lives':'dead'}${fc.mother_age!=null?(fc.mother?', '+fc.mother_age:', would be '+fc.mother_age):''}`);
+  const sib=[]; const b=a(fc.brothers,'brother',fc.brother_ages||[]); if(b)sib.push(b);
+  const s=a(fc.sisters,'sister',fc.sister_ages||[]); if(s)sib.push(s);
+  if(fc.twin!=='none') sib.push(`twin ${fc.twin}, born with you`);
+  const c=a(fc.children,'child',fc.child_ages||[]); if(c)sib.push(c.replace('childs','children'));
+  return par.join(' &middot; ')+(sib.length?'<br>'+sib.join(' &middot; '):'');
+}
+function stepReview(){
+  const w=W,p=W.p,f=faithOf(p.religion), fem=p.gender==='Female';
+  const tier=TIERS.find(t=>t.id===p.tier); const title=fem?tier.f:tier.m;
+  const block=(i,name,rows)=>row(`${ROMAN[i]} &middot; ${name}`,'',`<dl class="dl">${rows.filter(Boolean).map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`,{cls:'rv',extra:`<button type="button" class="lnk amend" data-act="goto" data-i="${i}">${I.back}Amend</button>`});
+  const mar={random:fateI,single:'Unwed',married:'Married',widowed:'Widowed'}[p.marital_status];
+  const hh=[]; if(p.household.extra_wives) hh.push(`${p.household.extra_wives} further wife${p.household.extra_wives>1?'s':''} (${p.household.wife_ages.map(x=>x??'fate’s').join(', ')})`);
+  if(p.household.concubines) hh.push(`${p.household.concubines} concubine${p.household.concubines>1?'s':''} (${p.household.concubine_ages.map(x=>x??'fate’s').join(', ')})`);
+  const lookN=Object.keys(p.look).length;
+  let h=sec('The charter as it stands');
+  h+=block(0,'The World',[['World',`${esc(w.name)||'<i>unnamed</i>'} — ${w.counties} counties &middot; ${w.duchies} duchies &middot; ${w.kingdoms} ${w.kingdoms===1?'kingdom':'kingdoms'}`],['Style',STYLES.find(s=>s.id===w.style).label]]);
+  h+=block(1,'The Ruler',[['Sovereign',`${esc(p.first_name)||'<i>unnamed</i>'}, ${p.age} — ${title}, ${p.gender.toLowerCase()}; ${p.sexuality==='random'?'inclination <i>fate decides</i>':p.sexuality.toLowerCase()}`],
+    ['Faith',`${f.name}; realm follows ${p.realm==='random'?fateI:faithOf(p.realm).name}; world faiths ${MIXES.find(m=>m.id===w.mix).label}`],
+    ['Household',`${mar}${p.marital_status==='married'?` — ${esc(p.spouse.first_name)||'<i>unnamed</i>'}, ${p.spouse.age??p.age+' (as yours)'}`:''}${hh.length?' &middot; '+hh.join(' &middot; '):''}`],
+    ['Fortune',`${WEALTH.find(x=>x.id===p.wealth).label} &middot; ${SCANDAL.find(x=>x.id===p.scandal).label} scandal`]]);
+  const preset=p.family_preset==='random'?fateI:PRESETS.find(x=>x.id===p.family_preset).label;
+  h+=block(2,'The House',[['House',`${p.dynasty?esc(p.dynasty):'<i>the capital’s name</i>'}, seated at ${esc(p.capital)||'<i>unnamed</i>'}`],['Kin',p.family_preset==='custom'?agesLine():preset]]);
+  h+=block(3,'The Soul',[['Soul',`${p.traits.length?p.traits.join(' &middot; '):fateI}; born ${p.physical.length?p.physical.join(' &middot; ').toLowerCase():'<i>as fate decides</i>'}`],['Secrets &amp; story',`${p.hidden.length?p.hidden.join(' &middot; '):'<i>fate buries one</i>'}; ${p.story?esc(p.story):'<i>pure dice</i>'}`]]);
+  h+=block(4,'Appearance',[['Likeness',lookN?`${lookN} features chosen; the rest are fate’s`:fateI],['Tastes',[p.tastes.body,p.tastes.hair,p.tastes.from!=null?'from '+p.tastes.from:null,p.tastes.to!=null?'to '+p.tastes.to:null].filter(Boolean).join(', ').toLowerCase()||fateI]]);
+  h+=sec('Before the hammer falls');
+  h+=row('Painted portraits','Souls you meet are painted — while you sleep, and only once you have met them.',`<div class="line">${tog({k:'portraits',on:w.portraits,label:'On'})}</div>`);
+  h+=row('Kin married at the start','Your grown brothers, sisters and children may already be wed into other houses — some leave for a spouse’s seat, some bring one home.',`<div class="line">${tog({k:'kinMarried',on:w.kinMarried,label:'On'})}</div>`);
+  h+=`<p class="closing">When the hammer falls the forge begins — it takes a while.</p>`;
+  return h;
+}
+
+/* ==========================================================================
+   Chrome: ribbon, rail, footer
+   ========================================================================== */
+function renderChrome(){
+  $('#ribbon').innerHTML=STEPS.map((n,i)=>{
+    const cur=i===S.step, lock=i>S.furthest, done=!cur&&!lock&&i<S.furthest;
+    return `<button type="button" class="chap${cur?' cur':''}${done?' done':''}${lock?' lock':''}" data-act="goto" data-i="${i}"${lock?' disabled':''} ${cur?'aria-current="step"':''} title="${lock?'Not yet — finish the chapters before it':n}"><span class="n">${ROMAN[i]}</span><span class="nm">${n}</span></button>`;
+  }).join('');
+  const cx=i=>`calc(44px + (100% - 88px) * ${(i+.5)/6})`;
+  $('#rail').innerHTML=`<div class="fill" style="width:calc((100% - 88px) * ${S.step/6})"></div>`+STEPS.map((_,i)=>{
+    const cur=i===S.step, lock=i>S.furthest, done=!cur&&!lock&&i<S.furthest;
+    return `<span class="mk${cur?' cur':''}" style="left:${cx(i)}">${cur?I.mkCur:done?I.mkDone:lock?I.mkLock:I.mkTodo}</span>`;
+  }).join('');
+  const last=S.step===5;
+  $('#bBack').disabled=S.step===0;
+  $('#bBack').innerHTML=`${I.back}Back`;
+  const roll=$('#bRoll'); roll.innerHTML=`${I.die}Roll the Dice`; roll.disabled=last;
+  roll.title = last?'Nothing left to roll':S.step===4?'Nothing to roll here — Random is already fate’s':'Fills only what is still empty on this page';
+  const nx=$('#bNext'); nx.textContent=last?'Forge the World':'Next';
+  const m=$('#msg'); m.className='msg'+(S.msgKind==='info'?' info':''); m.innerHTML=S.msg?(S.msgKind==='err'?I.warn:'')+`<span>${esc(S.msg)}</span>`:'';
+}
+function clearMsg(){ S.msg=''; S.msgKind=''; const m=$('#msg'); m.innerHTML=''; }
+
+/* ==========================================================================
+   Render
+   ========================================================================== */
+const RENDERERS=[stepWorld,stepRuler,stepHouse,stepSoul,stepAppearance,stepReview];
+function render(o={}){
+  const sc=$('#scroll'); const top=sc.scrollTop;
+  const a=document.activeElement; const keep=(!o.noFocus&&a&&a.dataset&&a.dataset.key&&a.tagName==='INPUT')?{key:a.dataset.key,s:a.selectionStart,e:a.selectionEnd}:null;
+  ISSUES=kinAgeIssues(W.p); FLAGS=new Set(ISSUES.flatMap(i=>i.flag));
+  renderChrome();
+  $('#body').innerHTML=RENDERERS[S.step]();
+  sc.scrollTop=o.top?0:top;
+  if(keep){ const el=$(`[data-key="${CSS.escape(keep.key)}"]`); if(el&&el.tagName==='INPUT'){ el.focus({preventScroll:true}); try{el.setSelectionRange(keep.s,keep.e)}catch(e){} } }
+  renderPops(); fades();
+}
+function fades(){
+  const sc=$('#scroll'); const up=sc.scrollTop>6, dn=sc.scrollTop+sc.clientHeight<sc.scrollHeight-6;
+  sc.style.setProperty('--fu',up?'20px':'0px'); sc.style.setProperty('--fd',dn?'40px':'0px');
+}
+$('#scroll').addEventListener('scroll',()=>{fades(); if(S.pop){S.pop=null;renderPops();}});
+
+/* ---------- popovers ---------- */
+function whereAmI(anchor,el){
+  const sh=$('#sheet').getBoundingClientRect(), ar=anchor.getBoundingClientRect();
+  const foot=$('.foot').getBoundingClientRect().height+12, headH=$('.head').getBoundingClientRect().height+14;
+  el.style.left=Math.max(14,Math.min(ar.left-sh.left-6, sh.width-el.offsetWidth-16))+'px';
+  let top=ar.bottom-sh.top+6; const h=el.offsetHeight;
+  if(top+h>sh.height-foot){ const above=ar.top-sh.top-6-h; top = above>headH ? above : Math.max(headH, sh.height-foot-h); }
+  el.style.top=top+'px';
+}
+function agePopHTML(f){
+  const p=W.p,[lo,hi]=rangeOf(f); const cur=getAge(p,f), w=windowOf(p,f);
+  let cells=''; for(let v=lo;v<=hi;v++){ const en=w.ok.includes(v); const on=cur===v; cells+=`<button type="button" data-act="apick" data-f="${f}" data-v="${v}" class="${on?'on':''}${on&&!en?' bad':''}"${en||on?'':' disabled'}>${v}</button>`; }
+  return `<div class="ph"><h4>${fieldLabel(f)} — age</h4><span class="pw">may be <b>${w.txt}</b></span></div><p class="why">${esc(FLAGS.has(f)?(reasonFor(f)||''):whyAge(f))}</p><div class="ag">${cells}</div>
+    <div class="pf"><span>Type an age, or pick one. Greyed ages break a rule of birth.</span>${fateBtn({k:f,on:cur==null,act:'afate',extra:` data-f="${f}"`})}</div>`;
+}
+function dynPopHTML(){ return `<div class="ph"><h4>The rolls of great houses</h4></div><div class="dg">${DYN.map(d=>`<button type="button" data-act="dpick" data-v="${esc(d)}" class="${W.p.dynasty===d?'on':''}">${esc(d)}</button>`).join('')}</div>`; }
+function renderPops(){
+  const host=$('#pops'); host.innerHTML='';
+  if(!S.pop) return;
+  const anchor=$(`[data-key="pop:${S.pop.f}"]`); if(!anchor){ S.pop=null; return; }
+  const el=document.createElement('div'); el.className='pop'; el.id='pop';
+  el.innerHTML = S.pop.f==='dyn' ? dynPopHTML() : agePopHTML(S.pop.f);
+  host.append(el); if(S.pop.f==='dyn') el.style.width='520px'; whereAmI(anchor,el);
+}
+function openPop(f){ if(S.pop&&S.pop.f===f) return; S.pop={f}; renderPops(); }
+
+/* ---------- tooltip ---------- */
+const tip=$('#tip');
+document.addEventListener('mouseover',e=>{
+  const t=e.target.closest('[data-tip]');
+  if(t){ const [ti,tx]=t.dataset.tip.split('|'); tip.innerHTML=`<b>${esc(ti)}</b>${esc(tx)}`; tip.classList.add('show'); const r=t.getBoundingClientRect(); const w=tip.offsetWidth,h=tip.offsetHeight;
+    let x=r.left+r.width/2-w/2; x=Math.max(8,Math.min(x,innerWidth-w-8)); let y=r.bottom+8; if(y+h>innerHeight-8) y=r.top-h-8; tip.style.left=x+'px'; tip.style.top=y+'px'; }
+  else tip.classList.remove('show');
+  const d=e.target.closest('.sg[data-desc]');
+  if(d){ const rd=d.closest('.a').querySelector(`[data-read="${d.dataset.k}"]`); if(rd) rd.textContent=d.dataset.desc; }
+  const rw=e.target.closest('.tr[data-f]'); if(!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('input[data-act=ainput]'))||rw) setHint(rw?rw.dataset.f:null);
+});
+document.addEventListener('mouseout',e=>{
+  const d=e.target.closest('.sg[data-desc]');
+  if(d){ const rd=d.closest('.a').querySelector(`[data-read="${d.dataset.k}"]`); if(rd) rd.innerHTML=rd.dataset.sel; }
+});
+
+/* ==========================================================================
+   Actions
+   ========================================================================== */
+function afterStructural(){ render(); }
+function commitNum(el){
+  const k=el.dataset.k, min=+el.dataset.min, max=+el.dataset.max; let v=parseInt(el.value,10);
+  if(k.startsWith('taste:')){ const key=k.slice(6); if(el.value.trim()===''||isNaN(v)) W.p.tastes[key]=null; else W.p.tastes[key]=clamp(v,min,max); return; }
+  if(isNaN(v)) return; setP(k,clamp(v,min,max));
+}
+function commitAge(el){
+  const f=el.dataset.f, p=W.p; const raw=el.value.trim();
+  if(raw===''){ setAge(p,f,null); return; }
+  const v=parseInt(raw,10); if(isNaN(v)) return; const [lo,hi]=rangeOf(f);
+  setAge(p,f,clamp(v,Math.min(lo,0),Math.max(hi,115)));
+  S.err={}; if(S.msgKind==='err') clearMsg();
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]'); const inPop=e.target.closest('#pop');
+  if(!t){ if(S.pop&&!inPop&&!e.target.closest('[data-key^="pop:"]')){ S.pop=null; renderPops(); } return; }
+  const act=t.dataset.act, p=W.p;
+  switch(act){
+    case 'seg': {
+      const k=t.dataset.k; let v=t.dataset.v;
+      if(k.startsWith('look:')){ const ax=k.slice(5); if(p.look[ax]===v) delete p.look[ax]; else p.look[ax]=v; S.err={}; clearMsg(); render(); return; }
+      if(k.startsWith('taste:')){ const ax=k.slice(6); p.tastes[ax]=(p.tastes[ax]===v?null:v); render(); return; }
+      setP(k,v); render(); if(k==='p.family_preset'&&v==='custom') focusKin(); return; }
+    case 'multi': {
+      const k=t.dataset.k, v=t.dataset.v; const map={'grp:traits':['traits',4],'grp:physical':['physical',2],'grp:hidden':['hidden',2]}; const [key,lim]=map[k]; const arr=p[key];
+      const i=arr.indexOf(v); if(i>=0) arr.splice(i,1);
+      else { const groups=[...TRAITS.groups,...TRAITS.physG].find(g=>g.includes(v)&&((key==='traits'&&TRAITS.groups.includes(g))||(key==='physical'&&TRAITS.physG.includes(g)))); if(groups) groups.forEach(s=>{const j=arr.indexOf(s); if(j>=0)arr.splice(j,1)});
+        if(arr.length>=lim){ S.msg=`only ${lim} may be chosen here — unpick one first.`; S.msgKind='info'; renderChrome(); return; } arr.push(v); }
+      clearMsg(); render(); return; }
+    case 'tog': { const k=t.dataset.k; setP(k,!getP(k)); render(); return; }
+    case 'nstep': { const k=t.dataset.k; const cur=k.startsWith('taste:')?(p.tastes[k.slice(6)]??(k==='taste:from'?18:30)):getP(k); const v=clamp(cur+ +t.dataset.d*+t.dataset.step,+t.dataset.min,+t.dataset.max);
+      if(k.startsWith('taste:')) p.tastes[k.slice(6)]=v; else setP(k,v); render(); return; }
+    case 'astep': { const f=t.dataset.f; const nv=nextEnabled(p,f,+t.dataset.d); if(nv!=null){ setAge(p,f,nv); S.err={}; clearMsg(); render({noFocus:true}); } return; }
+    case 'afate': { setAge(p,t.dataset.f,null); S.pop=null; S.err={}; if(S.msgKind==='err') clearMsg(); render({noFocus:true}); return; }
+    case 'apick': { setAge(p,t.dataset.f,+t.dataset.v); S.pop=null; S.err={}; clearMsg(); render({noFocus:true}); return; }
+    case 'dyn': { if(S.pop&&S.pop.f==='dyn'){S.pop=null;renderPops();} else {S.pop={f:'dyn'};renderPops();} return; }
+    case 'dpick': { p.dynasty=t.dataset.v; S.pop=null; render({noFocus:true}); return; }
+    case 'fate': { const k=t.dataset.k; setP(k,'random'); render(); return; }
+    case 'fate-text': { const k=t.dataset.k; const pools={'name':REALMS,'p.first_name':p.gender==='Female'?FEMALE:MALE,'p.spouse.first_name':p.gender==='Female'?MALE:FEMALE,'p.capital':CASTLES}; setP(k,pick(pools[k])); render(); return; }
+    case 'lookreset': { p.look={}; render(); return; }
+    case 'lookfate': { delete p.look[t.dataset.k.slice(5)]; render(); return; }
+    case 'tastefate': { const k=t.dataset.k.slice(6); if(k==='age'){p.tastes.from=null;p.tastes.to=null;} else p.tastes[k]=null; render(); return; }
+    case 'hstep': { const cur=p.look.height??(p.gender==='Female'?166:178); p.look.height=clamp(cur+ +t.dataset.d,140,210); render(); return; }
+    case 'goto': { go(+t.dataset.i); return; }
+  }
+});
+document.addEventListener('focusin',e=>{
+  const el=e.target;
+  if(el.matches&&el.matches('input[data-act=ainput]')){ openPop(el.dataset.f); setHint(el.dataset.f); }
+  else if(S.pop&&!e.target.closest('#pop')&&!e.target.closest('[data-key^="pop:"]')){ S.pop=null; renderPops(); }
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.matches('input[data-act=ninput]')){ commitNum(el); setTimeout(()=>render(),140); }
+  else if(el.matches('input[data-act=ainput]')){ commitAge(el); setTimeout(()=>render({noFocus:true}),140); }
+  else if(el.matches('input[data-act=hinput]')){ const v=parseInt(el.value,10); if(isNaN(v)) delete W.p.look.height; else W.p.look.height=clamp(v,140,210); setTimeout(()=>render(),140); }
+});
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.matches('input[data-act=text],textarea[data-act=text]')){ const k=el.dataset.k; const [o,key]=walk(k); o[key]=el.value; if(S.err.name&&k==='name'||S.err.first&&k==='p.first_name'||S.err.capital&&k==='p.capital'){ S.err={}; clearMsg(); const a=el.closest('.a'); el.classList.remove('bad'); const er=a&&a.querySelector('.err'); if(er)er.remove(); } }
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){ if(S.pop){ S.pop=null; renderPops(); } return; }
+  if(e.key==='Enter'&&e.target.matches('input[data-act=ainput],input[data-act=ninput],input[data-act=hinput]')){ e.preventDefault(); e.target.blur(); }
+});
+
+/* ---------- navigation, validation, dice ---------- */
+function focusKin(){ requestAnimationFrame(()=>{ const sc=$('#scroll'), a=$('#kin-anchor'); if(a){ const h=a.nextElementSibling||a; sc.scrollTop=h.getBoundingClientRect().top-sc.getBoundingClientRect().top+sc.scrollTop-12; } fades(); }); }
+function go(i){ if(i>S.furthest||i===S.step) return; S.step=i; S.pop=null; S.err={}; clearMsg(); render({top:true}); }
+function validate(step){
+  const p=W.p; const bad=[];
+  if(step===0 && !W.name.trim()){ S.err.name='a world must bear a name'; return 'The page wants more ink — see the marked fields.'; }
+  if(step===1){ if(!p.first_name.trim()){ S.err.first='your sovereign needs a name'; return 'The page wants more ink — see the marked fields.'; }
+    const iss=ISSUES.filter(i=>i.step==='ruler'); if(iss.length){ const l=[...new Set(iss.flatMap(i=>i.flag).map(fieldLabel))]; return `These ages cannot stand: ${l.join(', ')} — see the marked rows.`; } }
+  if(step===2){ if(!p.capital.trim()){ S.err.capital='the capital needs a name'; return 'The page wants more ink — see the marked fields.'; }
+    const iss=ISSUES.filter(i=>i.step==='house'); if(iss.length){ const l=[...new Set(iss.flatMap(i=>i.flag).map(fieldLabel))]; return `These ages cannot stand: ${l.join(', ')} — see the marked rows.`; } }
+  if(step===4){ const ls=lookState(); const b=Object.keys(ls.bad); if(b.length && p.lookOpen){ const lab=b.map(k=>LOOK.flatMap(g=>g.axes).find(a=>a[0]===k)[1]); return `These looks cannot stand: ${lab.join(', ')} — see the marked rows.`; } }
+  return null;
+}
+function next(){
+  if(S.step===5){ S.msg='This is a mockup — the forge is not lit.'; S.msgKind='info'; renderChrome(); return; }
+  S.err={}; const m=validate(S.step);
+  if(m){ S.msg=m; S.msgKind='err'; render(); requestAnimationFrame(()=>{ const b=$('[data-bad]'); if(b) b.scrollIntoView({block:'center',behavior:'smooth'}); }); return; }
+  S.step++; S.furthest=Math.max(S.furthest,S.step); S.pop=null; clearMsg(); render({top:true});
+}
+function roll(){
+  const p=W.p;
+  if(S.step===0){ if(!W.name.trim()) W.name=pick(REALMS); }
+  if(S.step===1){ if(!p.first_name.trim()) p.first_name=pick(p.gender==='Female'?FEMALE:MALE); if(p.marital_status==='married'&&!p.spouse.first_name.trim()) p.spouse.first_name=pick(p.gender==='Female'?MALE:FEMALE); }
+  if(S.step===2){ if(!p.capital.trim()) p.capital=pick(CASTLES); if(!p.dynasty.trim()) p.dynasty=pick(DYN); }
+  if(S.step===3){ if(!p.traits.length){ const gs=TRAITS.groups.slice().sort(()=>Math.random()-.5).slice(0,3); p.traits=gs.map(pick); } }
+  S.err={}; clearMsg(); render();
+}
+$('#bBack').addEventListener('click',()=>{ if(S.step>0) go(S.step-1); });
+$('#bNext').addEventListener('click',next);
+$('#bRoll').addEventListener('click',roll);
+$('.leave').addEventListener('click',()=>{ S.msg='Escape returns to the main menu without forging (not wired in the mockup).'; S.msgKind='info'; renderChrome(); });
+
+/* ---------- the mockup dock ---------- */
+$('#dock').innerHTML=`<span>Mockup states</span>
+  <button data-s="wilfred">Wilfred, filled</button><button data-s="wives">Married, wives</button><button data-s="triplets">Triplets</button><button data-s="stale">Stale pick</button><button data-s="fresh">Fresh start</button>`;
+$('#dock').addEventListener('click',e=>{ const b=e.target.closest('button[data-s]'); if(b) load(b.dataset.s); });
+const qs=new URLSearchParams(location.search);
+if(qs.get('ui')) document.documentElement.style.setProperty('--ui',qs.get('ui'));
+if(qs.get('shot')) document.body.classList.add('shot');
+window.mock={load,go:i=>{S.furthest=Math.max(S.furthest,i);go(i)},next,state:()=>({W,S}),render,focusKin,setAge:(f,v)=>{setAge(W.p,f,v);render()},scrollTo:y=>{$('#scroll').scrollTop=y;fades()},openPop:f=>{S.pop={f};render()},setMsg:(m,k)=>{S.msg=m;S.msgKind=k||'err';renderChrome()}};
+load(qs.get('state')||'wilfred');
+if(qs.get('step')){ window.mock.go(+qs.get('step')); }
+</script>
+</body>
+</html>

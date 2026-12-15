@@ -1,0 +1,2451 @@
+{
+ "format": "sovereign-clip-1",
+ "clips": [
+  {
+   "name": "Add_Bristle",
+   "loop": false,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.3,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: bristling: drawn up, the shoulders raised and set back, the chin down, the arms off the body",
+   "file": "Add_Bristle.json"
+  },
+  {
+   "name": "Add_Caress",
+   "loop": false,
+   "frames": 79,
+   "fps": 30.0,
+   "duration": 2.6,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a caress: the right hand up to a partner's cheek before the face, the head tilted",
+   "file": "Add_Caress.json"
+  },
+  {
+   "name": "Add_Chuckle",
+   "loop": false,
+   "frames": 34,
+   "fps": 30.0,
+   "duration": 1.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a chuckle: the head a little down, the shoulders bouncing small",
+   "file": "Add_Chuckle.json"
+  },
+  {
+   "name": "Add_Duck",
+   "loop": false,
+   "frames": 46,
+   "fps": 30.0,
+   "duration": 1.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a shy duck: the head down and turned aside, the shoulders in",
+   "file": "Add_Duck.json"
+  },
+  {
+   "name": "Add_Fidget",
+   "loop": false,
+   "frames": 58,
+   "fps": 30.0,
+   "duration": 1.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "small",
+   "note": "additive beat: fidgeting: the hands worrying at each other, the head glancing aside, the weight shifting",
+   "file": "Add_Fidget.json"
+  },
+  {
+   "name": "Add_Flinch",
+   "loop": false,
+   "frames": 27,
+   "fps": 30.0,
+   "duration": 0.86667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a flinch: the head turned off and down, the shoulders up, the trunk pulled back, the forearms coming up",
+   "file": "Add_Flinch.json"
+  },
+  {
+   "name": "Add_Gasp",
+   "loop": false,
+   "frames": 29,
+   "fps": 30.0,
+   "duration": 0.93333,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a gasp: the chest and shoulders lifted sharply, the head back",
+   "file": "Add_Gasp.json"
+  },
+  {
+   "name": "Add_Giggle",
+   "loop": false,
+   "frames": 39,
+   "fps": 30.0,
+   "duration": 1.26667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a giggle: the head tilted and ducked, the shoulders quick, the right hand to the mouth",
+   "file": "Add_Giggle.json"
+  },
+  {
+   "name": "Add_Guard",
+   "loop": false,
+   "frames": 37,
+   "fps": 30.0,
+   "duration": 1.2,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a guard: both forearms up before the face, the palms out, hunched behind them",
+   "file": "Add_Guard.json"
+  },
+  {
+   "name": "Add_Hug",
+   "loop": false,
+   "frames": 55,
+   "fps": 30.0,
+   "duration": 1.8,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a hug laid over a hold: the shoulders and arms drawn in, the cheek to the partner",
+   "file": "Add_Hug.json"
+  },
+  {
+   "name": "Add_Incline",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a bow or a curtsey made WITHOUT the feet (seated, kneeling, abed): the trunk and head inclined",
+   "file": "Add_Incline.json"
+  },
+  {
+   "name": "Add_Laugh",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a laugh: the head back, the chest lifted, the shoulders bouncing",
+   "file": "Add_Laugh.json"
+  },
+  {
+   "name": "Add_Look",
+   "loop": false,
+   "frames": 61,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a held look: a small lean toward what is looked at, the head level and still (the game turns the head)",
+   "file": "Add_Look.json"
+  },
+  {
+   "name": "Add_Nod",
+   "loop": false,
+   "frames": 28,
+   "fps": 30.0,
+   "duration": 0.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "additive": true,
+   "note": "additive beat: a nod, twice",
+   "file": "Add_Nod.json"
+  },
+  {
+   "name": "Add_Peck",
+   "loop": false,
+   "frames": 37,
+   "fps": 30.0,
+   "duration": 1.2,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a peck laid over a hold (seated, abed, already held): the head in and tilted, and back",
+   "file": "Add_Peck.json"
+  },
+  {
+   "name": "Add_Perk",
+   "loop": false,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.3,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: drawing up: the chest and the head lifted, the shoulders back",
+   "file": "Add_Perk.json"
+  },
+  {
+   "name": "Add_Punch",
+   "loop": false,
+   "frames": 28,
+   "fps": 30.0,
+   "duration": 0.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a punch: the right fist drawn back by the chest and driven straight out at a face's height",
+   "file": "Add_Punch.json"
+  },
+  {
+   "name": "Add_Shake",
+   "loop": false,
+   "frames": 34,
+   "fps": 30.0,
+   "duration": 1.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: the head shaken: no",
+   "file": "Add_Shake.json"
+  },
+  {
+   "name": "Add_Shiver",
+   "loop": false,
+   "frames": 46,
+   "fps": 30.0,
+   "duration": 1.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a shiver: drawn in, the shoulders up and forward, shaking",
+   "file": "Add_Shiver.json"
+  },
+  {
+   "name": "Add_Shove",
+   "loop": false,
+   "frames": 31,
+   "fps": 30.0,
+   "duration": 1.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a shove: both hands drawn in and driven out at a chest's height, the trunk leaning into it",
+   "file": "Add_Shove.json"
+  },
+  {
+   "name": "Add_Shrug",
+   "loop": false,
+   "frames": 33,
+   "fps": 30.0,
+   "duration": 1.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "additive": true,
+   "note": "additive beat: a shrug (shoulders up, palms turning out, head tilted)",
+   "file": "Add_Shrug.json"
+  },
+  {
+   "name": "Add_Sigh",
+   "loop": false,
+   "frames": 58,
+   "fps": 30.0,
+   "duration": 1.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a sigh: the breath drawn, then let go and the chest and head falling",
+   "file": "Add_Sigh.json"
+  },
+  {
+   "name": "Add_Slap",
+   "loop": false,
+   "frames": 31,
+   "fps": 30.0,
+   "duration": 1.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a slap: the right hand drawn back high, swung across at a face's height, the trunk turning into it",
+   "file": "Add_Slap.json"
+  },
+  {
+   "name": "Add_Slump",
+   "loop": false,
+   "frames": 64,
+   "fps": 30.0,
+   "duration": 2.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a slump: the whole trunk rounding and the head hanging",
+   "file": "Add_Slump.json"
+  },
+  {
+   "name": "Add_Sniff",
+   "loop": false,
+   "frames": 28,
+   "fps": 30.0,
+   "duration": 0.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a sniff: two small quick lifts of the head and shoulders",
+   "file": "Add_Sniff.json"
+  },
+  {
+   "name": "Add_Sob",
+   "loop": false,
+   "frames": 91,
+   "fps": 30.0,
+   "duration": 3.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: sobbing: the face in both hands, the trunk folded, the shoulders jolting",
+   "file": "Add_Sob.json"
+  },
+  {
+   "name": "Add_Startle",
+   "loop": false,
+   "frames": 27,
+   "fps": 30.0,
+   "duration": 0.86667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a start: the shoulders and arms jump, the head snaps back",
+   "file": "Add_Startle.json"
+  },
+  {
+   "name": "Add_Strain",
+   "loop": false,
+   "frames": 73,
+   "fps": 30.0,
+   "duration": 2.4,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: the arm-wrestle: the right forearm up before the body at a table's height, leaning in, shaking with the effort",
+   "file": "Add_Strain.json"
+  },
+  {
+   "name": "Add_Stretch",
+   "loop": false,
+   "frames": 85,
+   "fps": 30.0,
+   "duration": 2.8,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a stretch: both arms up and out overhead, the back arched, the head back",
+   "file": "Add_Stretch.json"
+  },
+  {
+   "name": "Add_Stroke",
+   "loop": false,
+   "frames": 73,
+   "fps": 30.0,
+   "duration": 2.4,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a stroke: the right hand on a partner before the body, drawn down and up again",
+   "file": "Add_Stroke.json"
+  },
+  {
+   "name": "Add_Talk",
+   "loop": false,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.3,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a speaking gesture: the right forearm lifted, the palm turning up",
+   "file": "Add_Talk.json"
+  },
+  {
+   "name": "Add_Touch",
+   "loop": false,
+   "frames": 49,
+   "fps": 30.0,
+   "duration": 1.6,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: a touch: the right hand out to a partner before the body (an arm, a shoulder), and back",
+   "file": "Add_Touch.json"
+  },
+  {
+   "name": "Add_Tremble",
+   "loop": false,
+   "frames": 46,
+   "fps": 30.0,
+   "duration": 1.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "small",
+   "note": "additive beat: trembling: a small fast shake of the head, shoulders and hands",
+   "file": "Add_Tremble.json"
+  },
+  {
+   "name": "Add_Weep",
+   "loop": false,
+   "frames": 88,
+   "fps": 30.0,
+   "duration": 2.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive beat: weeping: the head bowed, the right hand over the eyes, the shoulders shaking a little",
+   "file": "Add_Weep.json"
+  },
+  {
+   "name": "Add_Wince",
+   "loop": false,
+   "frames": 23,
+   "fps": 30.0,
+   "duration": 0.73333,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive beat: a wince: the head ducked and tilted, one shoulder up",
+   "file": "Add_Wince.json"
+  },
+  {
+   "name": "Aloof_Stand_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `aloof`: standing, the arms closed across the chest, the head turned off (the tier turns the body away)",
+   "file": "Aloof_Stand_Loop.json"
+  },
+  {
+   "name": "Astride_Loop",
+   "loop": true,
+   "frames": 90,
+   "fps": 30.0,
+   "duration": 3.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `astride`: sitting astride a lying partner, facing their head; the root is the TOP of their hips (the sit bones on it), the knees and shins on the mattress 0.26 m below, the hands on their chest",
+   "file": "Astride_Loop.json"
+  },
+  {
+   "name": "Bow",
+   "loop": false,
+   "frames": 79,
+   "fps": 30.0,
+   "duration": 2.6,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "note": "a courtly bow from the waist, hand to the breast",
+   "file": "Bow.json"
+  },
+  {
+   "name": "Clergy_Sit_Down",
+   "loop": false,
+   "frames": 67,
+   "fps": 30.0,
+   "duration": 2.2,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Clergy",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "Clergy_Sit_Down.json"
+  },
+  {
+   "name": "Clergy_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Clergy",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: priests, monks, nuns: slow, the hands folded at the waist, the head a little inclined",
+   "file": "Clergy_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "Clergy_Sit_Rise",
+   "loop": false,
+   "frames": 67,
+   "fps": 30.0,
+   "duration": 2.2,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Clergy",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "Clergy_Sit_Rise.json"
+  },
+  {
+   "name": "Clergy_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 240,
+   "fps": 30.0,
+   "duration": 8.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Clergy",
+    "arms_free": 0
+   },
+   "note": "carriage standing idle: priests, monks, nuns: slow, the hands folded at the waist, the head a little inclined",
+   "file": "Clergy_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "Clergy_Walk_Loop",
+   "loop": true,
+   "frames": 47,
+   "fps": 30.0,
+   "duration": 1.56667,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    0.8439
+   ],
+   "carriage": {
+    "profile": "Clergy",
+    "arms_free": 0.0
+   },
+   "note": "carriage walk: priests, monks, nuns: slow, the hands folded at the waist, the head a little inclined",
+   "file": "Clergy_Walk_Loop.json"
+  },
+  {
+   "name": "CommonMan_Sit_Down",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonMan",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "CommonMan_Sit_Down.json"
+  },
+  {
+   "name": "CommonMan_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonMan",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: townsmen, peasants: plain and relaxed, the weight on one leg, the arms loose",
+   "file": "CommonMan_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "CommonMan_Sit_Rise",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonMan",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "CommonMan_Sit_Rise.json"
+  },
+  {
+   "name": "CommonMan_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 150,
+   "fps": 30.0,
+   "duration": 5.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonMan",
+    "arms_free": 1
+   },
+   "note": "carriage standing idle: townsmen, peasants: plain and relaxed, the weight on one leg, the arms loose",
+   "file": "CommonMan_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "CommonMan_Walk_Loop",
+   "loop": true,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.33333,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.2659
+   ],
+   "carriage": {
+    "profile": "CommonMan",
+    "arms_free": 0.4
+   },
+   "note": "carriage walk: townsmen, peasants: plain and relaxed, the weight on one leg, the arms loose",
+   "file": "CommonMan_Walk_Loop.json"
+  },
+  {
+   "name": "CommonWoman_Sit_Down",
+   "loop": false,
+   "frames": 55,
+   "fps": 30.0,
+   "duration": 1.8,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonWoman",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "CommonWoman_Sit_Down.json"
+  },
+  {
+   "name": "CommonWoman_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonWoman",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: townswomen, peasant women: plain and relaxed, shorter-stepped than the man",
+   "file": "CommonWoman_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "CommonWoman_Sit_Rise",
+   "loop": false,
+   "frames": 55,
+   "fps": 30.0,
+   "duration": 1.8,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonWoman",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "CommonWoman_Sit_Rise.json"
+  },
+  {
+   "name": "CommonWoman_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 165,
+   "fps": 30.0,
+   "duration": 5.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "CommonWoman",
+    "arms_free": 1
+   },
+   "note": "carriage standing idle: townswomen, peasant women: plain and relaxed, shorter-stepped than the man",
+   "file": "CommonWoman_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "CommonWoman_Walk_Loop",
+   "loop": true,
+   "frames": 38,
+   "fps": 30.0,
+   "duration": 1.26667,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    0.9564
+   ],
+   "carriage": {
+    "profile": "CommonWoman",
+    "arms_free": 0.4
+   },
+   "note": "carriage walk: townswomen, peasant women: plain and relaxed, shorter-stepped than the man",
+   "file": "CommonWoman_Walk_Loop.json"
+  },
+  {
+   "name": "Consume",
+   "loop": false,
+   "frames": 41,
+   "fps": 30.0,
+   "duration": 1.33333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Consume",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "eating and drinking",
+   "file": "Consume.json"
+  },
+  {
+   "name": "Curtsey",
+   "loop": false,
+   "frames": 82,
+   "fps": 30.0,
+   "duration": 2.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "note": "a curtsey: one foot drawn back, both knees bend, head inclined",
+   "file": "Curtsey.json"
+  },
+  {
+   "name": "Death01",
+   "loop": false,
+   "frames": 73,
+   "fps": 30.0,
+   "duration": 2.4,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Death01",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    -0.6963
+   ],
+   "note": "a death: the game kills people",
+   "file": "Death01.json"
+  },
+  {
+   "name": "Drink",
+   "loop": false,
+   "frames": 88,
+   "fps": 30.0,
+   "duration": 2.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "note": "raising a cup to the mouth (right hand)",
+   "file": "Drink.json"
+  },
+  {
+   "name": "Farm_Harvest",
+   "loop": false,
+   "frames": 76,
+   "fps": 30.0,
+   "duration": 2.5,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Farm_Harvest",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "labour: harvesting",
+   "file": "Farm_Harvest.json"
+  },
+  {
+   "name": "Fixing_Kneeling",
+   "loop": false,
+   "frames": 157,
+   "fps": 30.0,
+   "duration": 5.2,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Fixing_Kneeling",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "candidate kneel (down on a knee, working, up again)",
+   "file": "Fixing_Kneeling.json"
+  },
+  {
+   "name": "Gaze_Loop",
+   "loop": true,
+   "frames": 300,
+   "fps": 30.0,
+   "duration": 10.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `gaze`: standing at a window or outlook, still, the hands joined behind the back",
+   "file": "Gaze_Loop.json"
+  },
+  {
+   "name": "Gaze_Sill_Loop",
+   "loop": true,
+   "frames": 270,
+   "fps": 30.0,
+   "duration": 9.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `gaze`: standing at a window, the hands resting on the sill (0.97 m on the neutral, 0.2-0.4 m before the root)",
+   "file": "Gaze_Sill_Loop.json"
+  },
+  {
+   "name": "Idle_FoldArms_Loop",
+   "loop": true,
+   "frames": 75,
+   "fps": 30.0,
+   "duration": 2.5,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Idle_FoldArms_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "standing with folded arms",
+   "file": "Idle_FoldArms_Loop.json"
+  },
+  {
+   "name": "Idle_Loop",
+   "loop": true,
+   "frames": 75,
+   "fps": 30.0,
+   "duration": 2.5,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Idle_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "standing",
+   "file": "Idle_Loop.json"
+  },
+  {
+   "name": "Idle_No_Loop",
+   "loop": true,
+   "frames": 75,
+   "fps": 30.0,
+   "duration": 2.5,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Idle_No_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "a shake of the head",
+   "file": "Idle_No_Loop.json"
+  },
+  {
+   "name": "Idle_Talking_Loop",
+   "loop": true,
+   "frames": 88,
+   "fps": 30.0,
+   "duration": 2.93333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Idle_Talking_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "standing, talking with the hands",
+   "file": "Idle_Talking_Loop.json"
+  },
+  {
+   "name": "Interact",
+   "loop": false,
+   "frames": 61,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Interact",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "reach out and handle something: a door, a hand-over",
+   "file": "Interact.json"
+  },
+  {
+   "name": "Kick",
+   "loop": false,
+   "frames": 37,
+   "fps": 30.0,
+   "duration": 1.2,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "note": "a kick: the right foot drawn back and swung forward at a shin's height, the trunk thrown back; then home",
+   "file": "Kick.json"
+  },
+  {
+   "name": "Kneel_Down",
+   "loop": false,
+   "frames": 61,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "the plain kneel: from standing down onto both knees, the hands to the thighs",
+   "file": "Kneel_Down.json"
+  },
+  {
+   "name": "Kneel_Forward_Loop",
+   "loop": true,
+   "frames": 90,
+   "fps": 30.0,
+   "duration": 3.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `all_fours`: on hands and knees, the trunk near level, the head lifted; the root where the knees rest",
+   "file": "Kneel_Forward_Loop.json"
+  },
+  {
+   "name": "Kneel_Hold_Loop",
+   "loop": true,
+   "frames": 90,
+   "fps": 30.0,
+   "duration": 3.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "held on both knees, trunk upright, the hands resting on the thighs, breathing",
+   "file": "Kneel_Hold_Loop.json"
+  },
+  {
+   "name": "Kneel_Oath_Down",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "ceremony (oath, knighting, homage): from standing down onto the right knee",
+   "file": "Kneel_Oath_Down.json"
+  },
+  {
+   "name": "Kneel_Oath_Hold_Loop",
+   "loop": true,
+   "frames": 60,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "ceremony: held on one knee, trunk erect, hand on the heart",
+   "file": "Kneel_Oath_Hold_Loop.json"
+  },
+  {
+   "name": "Kneel_Oath_Rise",
+   "loop": false,
+   "frames": 49,
+   "fps": 30.0,
+   "duration": 1.6,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "ceremony: rising from the knee",
+   "file": "Kneel_Oath_Rise.json"
+  },
+  {
+   "name": "Kneel_Oath_Swear",
+   "loop": false,
+   "frames": 85,
+   "fps": 30.0,
+   "duration": 2.8,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "ceremony: on the knee, the right hand raised, held, and laid back on the heart",
+   "file": "Kneel_Oath_Swear.json"
+  },
+  {
+   "name": "Kneel_Prayer_Down",
+   "loop": false,
+   "frames": 61,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "THE everyday kneel: from standing down onto both knees, hands coming together",
+   "file": "Kneel_Prayer_Down.json"
+  },
+  {
+   "name": "Kneel_Prayer_Hold_Loop",
+   "loop": true,
+   "frames": 60,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "held on both knees, trunk upright, hands together before the chest",
+   "file": "Kneel_Prayer_Hold_Loop.json"
+  },
+  {
+   "name": "Kneel_Prayer_Rise",
+   "loop": false,
+   "frames": 58,
+   "fps": 30.0,
+   "duration": 1.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "rising from both knees",
+   "file": "Kneel_Prayer_Rise.json"
+  },
+  {
+   "name": "Kneel_Rise",
+   "loop": false,
+   "frames": 58,
+   "fps": 30.0,
+   "duration": 1.9,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "arms_free": 0,
+   "note": "rising from the plain kneel",
+   "file": "Kneel_Rise.json"
+  },
+  {
+   "name": "Lap_Face_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `lap_face`: on a seated partner's lap facing him, the knees wide about his hips, the arms about his neck (the carriage seat's place)",
+   "file": "Lap_Face_Loop.json"
+  },
+  {
+   "name": "Lap_Side_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `lap_side`: sitting across a seated partner's lap (he at her right), the chest turned to him, the right arm round his shoulders, the left hand on his chest (the carriage seat's place)",
+   "file": "Lap_Side_Loop.json"
+  },
+  {
+   "name": "LayToIdle",
+   "loop": false,
+   "frames": 47,
+   "fps": 30.0,
+   "duration": 1.53333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "LayToIdle",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "rising from a bed",
+   "file": "LayToIdle.json"
+  },
+  {
+   "name": "Listen_Clap",
+   "loop": true,
+   "frames": 72,
+   "fps": 30.0,
+   "duration": 2.4,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: a listener clapping in time: the hands before the chest, two claps a loop, a nod on each (additive loop, placed arms)",
+   "file": "Listen_Clap.json"
+  },
+  {
+   "name": "Listen_Sway",
+   "loop": true,
+   "frames": 171,
+   "fps": 30.0,
+   "duration": 5.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "free",
+   "note": "additive loop: a listener keeping time: a slow sway of the chest and head (additive loop)",
+   "file": "Listen_Sway.json"
+  },
+  {
+   "name": "Martial_Sit_Down",
+   "loop": false,
+   "frames": 49,
+   "fps": 30.0,
+   "duration": 1.6,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Martial",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "Martial_Sit_Down.json"
+  },
+  {
+   "name": "Martial_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Martial",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: soldiers, knights: the pack's own walk, tidied (less stoop, arms a little in, no toe under the floor)",
+   "file": "Martial_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "Martial_Sit_Rise",
+   "loop": false,
+   "frames": 49,
+   "fps": 30.0,
+   "duration": 1.6,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Martial",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "Martial_Sit_Rise.json"
+  },
+  {
+   "name": "Martial_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 180,
+   "fps": 30.0,
+   "duration": 6.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Martial",
+    "arms_free": 1
+   },
+   "note": "carriage standing idle: soldiers, knights: the pack's own walk, tidied (less stoop, arms a little in, no toe under the floor)",
+   "file": "Martial_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "Martial_Walk_Loop",
+   "loop": true,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.33333,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.3926
+   ],
+   "carriage": {
+    "profile": "Martial",
+    "arms_free": 0.4
+   },
+   "note": "carriage walk: soldiers, knights: the pack's own walk, tidied (less stoop, arms a little in, no toe under the floor)",
+   "file": "Martial_Walk_Loop.json"
+  },
+  {
+   "name": "Mood_afraid",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 1.25,
+    "breath": 1.6,
+    "breath_rate": 1.6,
+    "tremble": 0.022
+   },
+   "arms": "free",
+   "note": "mood posture (afraid): small and drawn in: hunched, the shoulders up and forward, the head pulled down between them, the hands drawn up before the body; it shakes",
+   "file": "Mood_afraid.json"
+  },
+  {
+   "name": "Mood_angry",
+   "loop": true,
+   "frames": 30,
+   "fps": 30.0,
+   "duration": 1.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 1.35,
+    "breath": 1.5,
+    "breath_rate": 1.4,
+    "tremble": 0.012
+   },
+   "note": "additive posture + tempo for a TENSE mood, laid over an idle",
+   "file": "Mood_angry.json"
+  },
+  {
+   "name": "Mood_dead",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 0.0,
+    "breath": 0.0,
+    "breath_rate": 0.0,
+    "tremble": 0.0
+   },
+   "arms": "free",
+   "note": "mood posture (dead): the dead: no tempo, no breath, no tremble; the head fallen a little to one side",
+   "file": "Mood_dead.json"
+  },
+  {
+   "name": "Mood_disgust",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 0.95,
+    "breath": 1.0,
+    "breath_rate": 1.0,
+    "tremble": 0.006
+   },
+   "arms": "free",
+   "note": "mood posture (disgust): drawn back and turned away: the trunk leaning back and twisted off, the head pulled back and aside, the shoulders up",
+   "file": "Mood_disgust.json"
+  },
+  {
+   "name": "Mood_flirty",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 1.05,
+    "breath": 1.1,
+    "breath_rate": 1.05,
+    "tremble": 0.0
+   },
+   "arms": "free",
+   "note": "mood posture (flirty): a curve through the body: the hip out, the trunk leaning back over it, a shoulder forward, the head tilted and the chin down",
+   "file": "Mood_flirty.json"
+  },
+  {
+   "name": "Mood_happy",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 1.2,
+    "breath": 1.3,
+    "breath_rate": 1.15,
+    "tremble": 0.0
+   },
+   "arms": "free",
+   "note": "mood posture (happy): buoyant: the chest open and lifted, the head up and a little tilted, the arms easy and a little off the body",
+   "file": "Mood_happy.json"
+  },
+  {
+   "name": "Mood_proud",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 0.8,
+    "breath": 0.9,
+    "breath_rate": 0.9,
+    "tremble": 0.0
+   },
+   "arms": "free",
+   "note": "mood posture (proud): still and tall: the chest out, the shoulders back and down, the chin up",
+   "file": "Mood_proud.json"
+  },
+  {
+   "name": "Mood_sad",
+   "loop": true,
+   "frames": 30,
+   "fps": 30.0,
+   "duration": 1.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 0.6,
+    "breath": 0.7,
+    "breath_rate": 0.7,
+    "tremble": 0.0
+   },
+   "note": "additive posture + tempo for a LOW mood, laid over an idle",
+   "file": "Mood_sad.json"
+  },
+  {
+   "name": "Mood_shy",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 0.9,
+    "breath": 1.05,
+    "breath_rate": 1.05,
+    "tremble": 0.005
+   },
+   "arms": "free",
+   "note": "mood posture (shy): the head down and turned aside, the shoulders in, the trunk turned a little away",
+   "file": "Mood_shy.json"
+  },
+  {
+   "name": "Mood_uneasy",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "mood": {
+    "rate": 1.2,
+    "breath": 1.25,
+    "breath_rate": 1.25,
+    "tremble": 0.01
+   },
+   "arms": "free",
+   "note": "mood posture (uneasy): on edge: the shoulders raised, the head level and turned well to one side (a look over the shoulder), the trunk turned a little the other way, the hands toward each other",
+   "file": "Mood_uneasy.json"
+  },
+  {
+   "name": "NobleMan_Sit_Down",
+   "loop": false,
+   "frames": 64,
+   "fps": 30.0,
+   "duration": 2.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleMan",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "NobleMan_Sit_Down.json"
+  },
+  {
+   "name": "NobleMan_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleMan",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: lords, kings: upright, unhurried, chest open, head level, hands quiet",
+   "file": "NobleMan_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "NobleMan_Sit_Rise",
+   "loop": false,
+   "frames": 64,
+   "fps": 30.0,
+   "duration": 2.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleMan",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "NobleMan_Sit_Rise.json"
+  },
+  {
+   "name": "NobleMan_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleMan",
+    "arms_free": 1
+   },
+   "note": "carriage standing idle: lords, kings: upright, unhurried, chest open, head level, hands quiet",
+   "file": "NobleMan_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "NobleMan_Walk_Loop",
+   "loop": true,
+   "frames": 45,
+   "fps": 30.0,
+   "duration": 1.5,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.1252
+   ],
+   "carriage": {
+    "profile": "NobleMan",
+    "arms_free": 0.4
+   },
+   "note": "carriage walk: lords, kings: upright, unhurried, chest open, head level, hands quiet",
+   "file": "NobleMan_Walk_Loop.json"
+  },
+  {
+   "name": "NobleWoman_Sit_Down",
+   "loop": false,
+   "frames": 64,
+   "fps": 30.0,
+   "duration": 2.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleWoman",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "NobleWoman_Sit_Down.json"
+  },
+  {
+   "name": "NobleWoman_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleWoman",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: ladies, queens: upright, composed, short smooth steps, the hands joined low in front",
+   "file": "NobleWoman_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "NobleWoman_Sit_Rise",
+   "loop": false,
+   "frames": 64,
+   "fps": 30.0,
+   "duration": 2.1,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleWoman",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "NobleWoman_Sit_Rise.json"
+  },
+  {
+   "name": "NobleWoman_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 240,
+   "fps": 30.0,
+   "duration": 8.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "NobleWoman",
+    "arms_free": 0
+   },
+   "note": "carriage standing idle: ladies, queens: upright, composed, short smooth steps, the hands joined low in front",
+   "file": "NobleWoman_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "NobleWoman_Walk_Loop",
+   "loop": true,
+   "frames": 33,
+   "fps": 30.0,
+   "duration": 1.1,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    0.5907
+   ],
+   "carriage": {
+    "profile": "NobleWoman",
+    "arms_free": 0.0
+   },
+   "note": "carriage walk: ladies, queens: upright, composed, short smooth steps, the hands joined low in front",
+   "file": "NobleWoman_Walk_Loop.json"
+  },
+  {
+   "name": "Pair_Dance",
+   "loop": true,
+   "frames": 180,
+   "fps": 30.0,
+   "duration": 6.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: a slow sway, the left hand out and raised (the joined hands), the right forward at a partner's waist",
+   "file": "Pair_Dance.json"
+  },
+  {
+   "name": "Pair_Dance_Mirror",
+   "loop": true,
+   "frames": 180,
+   "fps": 30.0,
+   "duration": 6.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: a slow sway, the left hand out and raised (the joined hands), the right forward at a partner's waist -- MIRRORED (left and right exchanged)",
+   "file": "Pair_Dance_Mirror.json"
+  },
+  {
+   "name": "Pair_Embrace",
+   "loop": true,
+   "frames": 120,
+   "fps": 30.0,
+   "duration": 4.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: both arms forward and round, the head to one side (no partner is reached)",
+   "file": "Pair_Embrace.json"
+  },
+  {
+   "name": "Pair_Handhold_L",
+   "loop": true,
+   "frames": 150,
+   "fps": 30.0,
+   "duration": 5.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: the LEFT hand out low to a partner at that side",
+   "file": "Pair_Handhold_L.json"
+  },
+  {
+   "name": "Pair_Handhold_R",
+   "loop": true,
+   "frames": 150,
+   "fps": 30.0,
+   "duration": 5.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: the LEFT hand out low to a partner at that side -- MIRRORED (left and right exchanged)",
+   "file": "Pair_Handhold_R.json"
+  },
+  {
+   "name": "Pair_Kiss",
+   "loop": true,
+   "frames": 120,
+   "fps": 30.0,
+   "duration": 4.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: leaning in, the head tilted and lifted, the hands forward at a partner's arms",
+   "file": "Pair_Kiss.json"
+  },
+  {
+   "name": "Pair_Kneel_Hands",
+   "loop": true,
+   "frames": 135,
+   "fps": 30.0,
+   "duration": 4.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: kneeling before a standing partner, the hands low on the front of his hips (kneel_up)",
+   "file": "Pair_Kneel_Hands.json"
+  },
+  {
+   "name": "Pair_Kneel_Waist",
+   "loop": true,
+   "frames": 135,
+   "fps": 30.0,
+   "duration": 4.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, upper body only: kneeling close before a standing partner, the hands on the sides of his hips (kneel_waist)",
+   "file": "Pair_Kneel_Waist.json"
+  },
+  {
+   "name": "Pair_Lie_Embrace_L",
+   "loop": true,
+   "frames": 135,
+   "fps": 30.0,
+   "duration": 4.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, lying on the RIGHT side (over Rest_Side_R_Loop): the upper arm over the partner -- MIRRORED (left and right exchanged)",
+   "file": "Pair_Lie_Embrace_L.json"
+  },
+  {
+   "name": "Pair_Lie_Embrace_R",
+   "loop": true,
+   "frames": 135,
+   "fps": 30.0,
+   "duration": 4.5,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, lying on the RIGHT side (over Rest_Side_R_Loop): the upper arm over the partner",
+   "file": "Pair_Lie_Embrace_R.json"
+  },
+  {
+   "name": "Pair_Lie_Kiss_L",
+   "loop": true,
+   "frames": 120,
+   "fps": 30.0,
+   "duration": 4.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, lying on the RIGHT side (over Rest_Side_R_Loop): the head in, the upper hand at the partner's shoulder -- MIRRORED (left and right exchanged)",
+   "file": "Pair_Lie_Kiss_L.json"
+  },
+  {
+   "name": "Pair_Lie_Kiss_R",
+   "loop": true,
+   "frames": 120,
+   "fps": 30.0,
+   "duration": 4.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, lying on the RIGHT side (over Rest_Side_R_Loop): the head in, the upper hand at the partner's shoulder",
+   "file": "Pair_Lie_Kiss_R.json"
+  },
+  {
+   "name": "Pair_Spoon_Back_L",
+   "loop": true,
+   "frames": 150,
+   "fps": 30.0,
+   "duration": 5.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, lying on the RIGHT side behind a partner (over Rest_Side_R_Loop): the upper arm over their waist -- MIRRORED (left and right exchanged)",
+   "file": "Pair_Spoon_Back_L.json"
+  },
+  {
+   "name": "Pair_Spoon_Back_R",
+   "loop": true,
+   "frames": 150,
+   "fps": 30.0,
+   "duration": 5.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "additive": true,
+   "arms": "placed",
+   "note": "additive loop: paired, lying on the RIGHT side behind a partner (over Rest_Side_R_Loop): the upper arm over their waist",
+   "file": "Pair_Spoon_Back_R.json"
+  },
+  {
+   "name": "PickUp_Table",
+   "loop": false,
+   "frames": 26,
+   "fps": 30.0,
+   "duration": 0.83333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "PickUp_Table",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "take a cup or a letter from a table",
+   "file": "PickUp_Table.json"
+  },
+  {
+   "name": "Push_Loop",
+   "loop": true,
+   "frames": 80,
+   "fps": 30.0,
+   "duration": 2.66667,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Push_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    0.857
+   ],
+   "note": "pushing a cart, a door, a plough",
+   "file": "Push_Loop.json"
+  },
+  {
+   "name": "Recoil",
+   "loop": false,
+   "frames": 45,
+   "fps": 30.0,
+   "duration": 1.46667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "note": "a recoil: a half step back, the trunk leaning away, the hands up open; then home",
+   "file": "Recoil.json"
+  },
+  {
+   "name": "Rest_Lie_Down",
+   "loop": false,
+   "frames": 61,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0.5,
+   "note": "pose `rest`: from sitting up IN the bed, down onto the back",
+   "file": "Rest_Lie_Down.json"
+  },
+  {
+   "name": "Rest_Loop",
+   "loop": true,
+   "frames": 60,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0.5,
+   "note": "pose `rest`: lying abed on the back, the arms at the sides",
+   "file": "Rest_Loop.json"
+  },
+  {
+   "name": "Rest_Prone_Loop",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `prone`: lying FACE DOWN on a partner (on_top), the head to -z as Rest_Loop, the chest raised, the forearms on their shoulders",
+   "file": "Rest_Prone_Loop.json"
+  },
+  {
+   "name": "Rest_Rise",
+   "loop": false,
+   "frames": 55,
+   "fps": 30.0,
+   "duration": 1.8,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0.5,
+   "note": "pose `rest`: from lying on the back, up to sitting in the bed",
+   "file": "Rest_Rise.json"
+  },
+  {
+   "name": "Rest_Side_L_Loop",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `side_l`: lying abed on the LEFT side, the knees drawn up, the upper arm down before the chest (Rest_Side_R_Loop mirrored)",
+   "file": "Rest_Side_L_Loop.json"
+  },
+  {
+   "name": "Rest_Side_R_Loop",
+   "loop": true,
+   "frames": 2,
+   "fps": 30.0,
+   "duration": 0.06667,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `side_r`: lying abed on the RIGHT side, the knees drawn up, the upper arm down before the chest",
+   "file": "Rest_Side_R_Loop.json"
+  },
+  {
+   "name": "Ride_Loop",
+   "loop": true,
+   "frames": 72,
+   "fps": 30.0,
+   "duration": 2.4,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0.2,
+   "note": "pose `ride`: straddled horseback seat (hips centred on saddle top at 0.65 leg lengths, thighs clear of the barrel, knees flexed into stirrups, reins posture, gentle trot bob)",
+   "file": "Ride_Loop.json"
+  },
+  {
+   "name": "Servant_Sit_Down",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Servant",
+    "arms_free": 0
+   },
+   "note": "carriage: sitting down onto the seat",
+   "file": "Servant_Sit_Down.json"
+  },
+  {
+   "name": "Servant_Sit_Idle_Loop",
+   "loop": true,
+   "frames": 210,
+   "fps": 30.0,
+   "duration": 7.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Servant",
+    "arms_free": 0
+   },
+   "note": "carriage seated idle: household servants, attendants: the head a little bowed, the hands together at the waist, quick small steps",
+   "file": "Servant_Sit_Idle_Loop.json"
+  },
+  {
+   "name": "Servant_Sit_Rise",
+   "loop": false,
+   "frames": 52,
+   "fps": 30.0,
+   "duration": 1.7,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Servant",
+    "arms_free": 0
+   },
+   "note": "carriage: rising from the seat",
+   "file": "Servant_Sit_Rise.json"
+  },
+  {
+   "name": "Servant_Stand_Idle_Loop",
+   "loop": true,
+   "frames": 180,
+   "fps": 30.0,
+   "duration": 6.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/carriage.py"
+   },
+   "carriage": {
+    "profile": "Servant",
+    "arms_free": 0
+   },
+   "note": "carriage standing idle: household servants, attendants: the head a little bowed, the hands together at the waist, quick small steps",
+   "file": "Servant_Stand_Idle_Loop.json"
+  },
+  {
+   "name": "Servant_Walk_Loop",
+   "loop": true,
+   "frames": 35,
+   "fps": 30.0,
+   "duration": 1.16667,
+   "source": {
+    "kind": "derived",
+    "tool": "spikes/mannequin/anim/carriage.py",
+    "base": "Walk_Loop",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    0.872
+   ],
+   "carriage": {
+    "profile": "Servant",
+    "arms_free": 0.0
+   },
+   "note": "carriage walk: household servants, attendants: the head a little bowed, the hands together at the waist, quick small steps",
+   "file": "Servant_Walk_Loop.json"
+  },
+  {
+   "name": "Sitting_Enter",
+   "loop": false,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.3,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Sitting_Enter",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "sitting down",
+   "file": "Sitting_Enter.json"
+  },
+  {
+   "name": "Sitting_Exit",
+   "loop": false,
+   "frames": 32,
+   "fps": 30.0,
+   "duration": 1.03333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Sitting_Exit",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "standing up",
+   "file": "Sitting_Exit.json"
+  },
+  {
+   "name": "Sitting_Idle_Loop",
+   "loop": true,
+   "frames": 50,
+   "fps": 30.0,
+   "duration": 1.66667,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Sitting_Idle_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "seated",
+   "file": "Sitting_Idle_Loop.json"
+  },
+  {
+   "name": "Sitting_Talking_Loop",
+   "loop": true,
+   "frames": 88,
+   "fps": 30.0,
+   "duration": 2.93333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Sitting_Talking_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "seated, talking",
+   "file": "Sitting_Talking_Loop.json"
+  },
+  {
+   "name": "Stand_Idle_Loop",
+   "loop": true,
+   "frames": 180,
+   "fps": 30.0,
+   "duration": 6.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/handmade.py"
+   },
+   "note": "quiet standing: the weight drifting side to side",
+   "file": "Stand_Idle_Loop.json"
+  },
+  {
+   "name": "Stomp",
+   "loop": false,
+   "frames": 43,
+   "fps": 30.0,
+   "duration": 1.4,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "note": "a stomp: the right foot lifted and driven down, the trunk thrown forward",
+   "file": "Stomp.json"
+  },
+  {
+   "name": "Sword_Attack",
+   "loop": false,
+   "frames": 47,
+   "fps": 30.0,
+   "duration": 1.53333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Sword_Attack",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.6074
+   ],
+   "note": "a blow: duels, executions, the yard",
+   "file": "Sword_Attack.json"
+  },
+  {
+   "name": "Sword_Block",
+   "loop": false,
+   "frames": 38,
+   "fps": 30.0,
+   "duration": 1.23333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Sword_Block",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "a parry",
+   "file": "Sword_Block.json"
+  },
+  {
+   "name": "TreeChopping_Loop",
+   "loop": true,
+   "frames": 29,
+   "fps": 30.0,
+   "duration": 0.96667,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "TreeChopping_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "labour: felling, chopping wood",
+   "file": "TreeChopping_Loop.json"
+  },
+  {
+   "name": "Walk_Carry_Loop",
+   "loop": true,
+   "frames": 60,
+   "fps": 30.0,
+   "duration": 2.0,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Walk_Carry_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.3926
+   ],
+   "note": "walking with a load in both arms",
+   "file": "Walk_Carry_Loop.json"
+  },
+  {
+   "name": "Walk_Formal_Loop",
+   "loop": true,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.33333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Walk_Formal_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.3926
+   ],
+   "note": "a slower, upright walk: court, procession",
+   "file": "Walk_Formal_Loop.json"
+  },
+  {
+   "name": "Walk_Loop",
+   "loop": true,
+   "frames": 40,
+   "fps": 30.0,
+   "duration": 1.33333,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL1",
+    "clip": "Walk_Loop",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "travel": [
+    0.0,
+    1.3926
+   ],
+   "note": "the walk",
+   "file": "Walk_Loop.json"
+  },
+  {
+   "name": "Warm_Stand_Loop",
+   "loop": true,
+   "frames": 180,
+   "fps": 30.0,
+   "duration": 6.0,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `warm`: standing at a hearth, the hands held open toward the fire",
+   "file": "Warm_Stand_Loop.json"
+  },
+  {
+   "name": "Work_Stand_Loop",
+   "loop": true,
+   "frames": 96,
+   "fps": 30.0,
+   "duration": 3.2,
+   "source": {
+    "kind": "hand-made",
+    "tool": "spikes/mannequin/anim/p35.py"
+   },
+   "arms_free": 0,
+   "note": "pose `work`: standing work, the hands busy at bench height (0.93 m on the neutral)",
+   "file": "Work_Stand_Loop.json"
+  },
+  {
+   "name": "Yes",
+   "loop": false,
+   "frames": 76,
+   "fps": 30.0,
+   "duration": 2.5,
+   "source": {
+    "kind": "borrowed",
+    "pack": "UAL2",
+    "clip": "Yes",
+    "licence": "CC0 (Quaternius, Universal Animation Library)"
+   },
+   "note": "a nod",
+   "file": "Yes.json"
+  }
+ ]
+}

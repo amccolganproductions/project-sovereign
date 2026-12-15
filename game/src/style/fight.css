@@ -1,0 +1,315 @@
+/* ========================================================================== */
+/* THE FIGHT (Epic B) — the fight strip, searching the dead, a day abed.      */
+/*                                                                            */
+/* The strip is a folio frame in the rubric's red, above the errand strip, so */
+/* it reads as the game's own page and never as a debug panel. Everything     */
+/* here mounts in #ui and is zoomed by the UI scale; widths ride var(--vw).   */
+/* ========================================================================== */
+
+.fight-strip {
+  --fo-tint: var(--fo-rubric);
+  --fo-tint-in: #5a2a20;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--cm-gap) + var(--cm-tab-h) + 64px);
+  transform: translateX(-50%);
+  width: min(560px, calc(94 * var(--vw)));
+  padding: 12px 20px 14px;
+  pointer-events: auto;
+  z-index: 47; /* fallback; the float band owns it */
+  transition: opacity 0.7s ease;
+}
+.fight-strip.fs-fading { opacity: 0; }
+
+.fight-strip .fs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.fight-strip .fs-ico {
+  width: 16px;
+  height: 16px;
+  color: var(--fo-rubric);
+  align-self: center;
+}
+.fight-strip .fs-ico svg { width: 100%; height: 100%; }
+.fight-strip .fs-kicker {
+  font-family: var(--fo-sc);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.12em;
+  color: var(--fo-gold);
+}
+.fight-strip .fs-exch {
+  margin-left: auto;
+  font-family: var(--fo-serif);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--fo-muted);
+}
+.fight-strip > .fo-div { margin: 6px 0 8px; }
+
+/* The two sides: the lord's on the left, theirs on the right. */
+.fight-strip .fs-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 12px;
+}
+.fight-strip .fs-vs {
+  align-self: center;
+  font-family: var(--fo-serif);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--fo-dim);
+}
+.fight-strip .fs-theirs { text-align: right; }
+.fight-strip .fs-fighter {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+.fight-strip .fs-name {
+  font-family: var(--fo-sans);
+  font-weight: 600;
+  font-size: 14.5px;
+  color: var(--fo-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fight-strip .fs-yours .fs-fighter:first-child .fs-name { color: var(--fo-you); }
+/* Several foes: each is a choice of whom to strike at. */
+.fight-strip .fs-fighter.fs-pick {
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border: 1px solid transparent;
+}
+.fight-strip .fs-fighter.fs-pick:hover,
+.fight-strip .fs-fighter.fs-pick:focus-visible {
+  border-color: color-mix(in srgb, var(--fo-beat) 45%, transparent);
+  outline: none;
+}
+.fight-strip .fs-fighter.fs-aimed {
+  border-color: var(--fo-beat);
+  background: color-mix(in srgb, var(--fo-beat) 10%, transparent);
+}
+.fight-strip .fs-word {
+  font-family: var(--fo-serif);
+  font-style: italic;
+  font-size: 13.5px;
+  color: var(--fo-beat);
+}
+.fight-strip .fs-arm {
+  font-family: var(--fo-sans);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--fo-dim);
+}
+.fight-strip .fs-out .fs-name { color: var(--fo-muted); }
+.fight-strip .fs-dead .fs-name {
+  color: var(--fo-dim);
+  text-decoration: line-through;
+  text-decoration-color: var(--fo-rubric);
+}
+.fight-strip .fs-dead .fs-word { color: var(--fo-rubric); }
+
+/* What the dice said: the server's fixed narration, the last exchange bright,
+   the one before it dimmed. */
+.fight-strip .fs-lines {
+  margin-top: 8px;
+  padding: 6px 10px;
+  max-height: 120px;
+  overflow-y: auto;
+  background: var(--fo-well);
+  border: 1px solid var(--fo-rule);
+  border-radius: 4px;
+}
+.fight-strip .fs-lines:empty { display: none; }
+.fight-strip .fs-line {
+  font-family: var(--fo-serif);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--fo-ink);
+}
+.fight-strip .fs-line + .fs-line { margin-top: 2px; }
+.fight-strip .fs-line.fs-old { color: var(--fo-dim); font-size: 13.5px; }
+.fight-strip .fs-line-open { font-style: italic; color: var(--fo-beat); }
+.fight-strip .fs-line-death { color: var(--fo-rubric); }
+/* The taunted foe's answer (B8): the one voiced line a fight carries. */
+.fight-strip .fs-say {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding-left: 10px;
+  border-left: 2px solid var(--fo-gilt);
+}
+.fight-strip .fs-say-who {
+  flex: none;
+  font-family: var(--fo-sc);
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  color: var(--fo-gold);
+}
+.fight-strip .fs-say-q { font-style: italic; }
+.fight-strip .fs-line.fs-old.fs-say { border-left-color: var(--fo-rule); }
+
+/* A Taunt waits on the foe's answer: the chips breathe, not freeze. */
+.fight-strip.fs-waiting .fs-chips { animation: fs-wait 1.2s ease-in-out infinite; }
+@keyframes fs-wait {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fight-strip.fs-waiting .fs-chips { animation: none; opacity: 0.7; }
+}
+
+.fight-strip .fs-outcome {
+  margin-top: 8px;
+  font-family: var(--fo-sc);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: var(--fo-gold);
+}
+.fight-strip .fs-outcome:empty { display: none; }
+
+/* The five choices (two when a foe yields). */
+.fight-strip .fs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.fight-strip .fs-chips:empty { display: none; }
+.fs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 12px 5px 9px;
+  font-family: var(--fo-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--fo-ink);
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.fs-chip .fo-ico {
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  color: var(--fo-gold);
+}
+.fs-chip .fo-ico svg { width: 100%; height: 100%; }
+.fs-chip:hover:not(:disabled) {
+  background: var(--fo-tile-on);
+  border-color: var(--fo-gilt);
+}
+.fs-chip.fs-chip-red .fo-ico { color: var(--fo-rubric); }
+.fs-chip.fs-chip-red:hover:not(:disabled) { border-color: var(--fo-rubric); }
+.fs-chip:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+.fs-chip .fs-chip-at {
+  font-family: var(--fo-serif);
+  font-style: italic;
+  font-size: 12.5px;
+  color: var(--fo-muted);
+}
+
+/* ---- searching the dead ------------------------------------------------ */
+
+.body-search {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(400px, calc(90 * var(--vw)));
+  max-height: calc(70 * var(--vh));
+  display: flex;
+  flex-direction: column;
+  padding: 14px 20px 16px;
+  pointer-events: auto;
+  z-index: 47; /* fallback; the float band owns it */
+}
+.body-search .bs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.body-search .bs-ico {
+  width: 16px;
+  height: 16px;
+  color: var(--fo-gold);
+}
+.body-search .bs-ico svg { width: 100%; height: 100%; }
+.body-search .bs-title {
+  font-family: var(--fo-sc);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.1em;
+  color: var(--fo-gold);
+}
+.body-search > .fo-div { margin: 6px 0 8px; }
+.body-search .bs-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+.body-search .bs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--fo-rule);
+}
+.body-search .bs-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--fo-serif);
+  font-size: 15.5px;
+  color: var(--fo-ink);
+}
+.body-search .bs-meta {
+  font-family: var(--fo-serif);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--fo-dim);
+}
+.body-search .bs-note {
+  margin-top: 8px;
+  font-family: var(--fo-serif);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--fo-beat);
+}
+.body-search .bs-note:empty { display: none; }
+.body-search .bs-close {
+  align-self: flex-end;
+  margin-top: 12px;
+}
+
+/* ---- the rest popup's day abed ----------------------------------------- */
+
+.rest-pop .rp-abed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fo-rule);
+}
+.rest-pop .rp-abed-why {
+  font-style: italic;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fo-rubric);
+}

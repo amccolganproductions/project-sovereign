@@ -1,0 +1,1465 @@
+/* ------------------------------------------------------------------ */
+/* Project Sovereign — menu system (menus epic)                        */
+/* The layer + shared primitives only; screens arrive in later stages. */
+/* Tokens (colors, faces) come from theme.css.                         */
+/* ------------------------------------------------------------------ */
+
+/* The stage every menu screen plays on. Full-cover like the veil, but
+   interactive; z-index 100 puts it above the HUD (30/40) and popups (60/70). */
+.menu-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, #241a12 0%, #150e08 100%);
+  font-family: var(--font-body);
+  color: var(--ivory);
+  pointer-events: auto;
+}
+
+.menu-layer[hidden] {
+  display: none;
+}
+
+/* The pause variant: a dim scrim — the world stays visible behind it. */
+.menu-layer.mm-dim {
+  background: rgba(10, 7, 4, 0.72);
+}
+
+/* --- shared text primitives ---------------------------------------- */
+
+.mm-title {
+  font-family: var(--font-display);
+  font-size: 34px;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: var(--gold);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+.mm-sub {
+  font-size: 12px;
+  font-style: italic;
+  color: var(--parchment);
+  opacity: 0.7;
+}
+
+.mm-rule {
+  width: 220px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  opacity: 0.7;
+}
+
+/* --- buttons -------------------------------------------------------- */
+
+.mm-nav {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  gap: 10px;
+}
+
+.mm-btn {
+  padding: 11px 18px;
+  background: rgba(30, 21, 14, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ivory);
+}
+
+/* A button the screen hides (the start menu's Tutorial Worlds, with an empty shelf). */
+.mm-btn[hidden] {
+  display: none;
+}
+
+.mm-btn:hover:not(:disabled) {
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+  box-shadow: 0 0 14px rgba(232, 201, 92, 0.25);
+}
+
+.mm-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The primary: filled gold, like the trip planner's Depart. */
+.mm-btn-gold {
+  background: linear-gradient(180deg, rgba(201, 162, 39, 0.34), rgba(201, 162, 39, 0.12));
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+/* The quiet secondary: bare border, no fill. */
+.mm-btn-ghost {
+  background: none;
+  border-color: rgba(201, 162, 39, 0.35);
+  color: var(--parchment);
+}
+
+/* --- status line (pulsing, veil-style) ------------------------------- */
+
+.mm-status {
+  min-height: 18px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: #b9a883;
+  animation: veil-pulse 1.4s ease-in-out infinite; /* keyframes: theme.css */
+}
+
+/* --- list rows (worlds, saves) --------------------------------------- */
+
+.mm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* A save's name is player-typed and its date is long; when the two plus
+     their buttons cannot share a line, the row grows DOWNWARD. It used to
+     overflow sideways instead, which put a horizontal scrollbar under the
+     archive and pushed Delete off the end of the card. */
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  background: rgba(30, 21, 14, 0.75);
+  border: 1px solid rgba(201, 162, 39, 0.25);
+  border-radius: 4px;
+}
+
+/* The name/date column may shrink; without min-width:0 a long unbroken save
+   name sets the row's floor and nothing else fits beside it. */
+.mm-row > .mm-set-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mm-row:hover {
+  border-color: var(--gold);
+  background: rgba(201, 162, 39, 0.08);
+}
+
+.mm-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 1 auto;
+}
+
+/* Armed for something irreversible — "Delete?" needs a second click. */
+.mm-confirm {
+  border-color: var(--danger);
+}
+
+/* The way out of an armed confirm. Nothing expires any more, so there has to
+   be a way back that is not "click the dangerous button again". */
+.mm-confirm-back {
+  border-color: rgba(201, 162, 39, 0.35);
+  opacity: 0.85;
+}
+
+/* --- screen scaffolds ------------------------------------------------ */
+
+/* The centered column every simple screen (start, pause, quit) uses. */
+.mm-home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.mm-title-small {
+  font-size: 20px;
+  letter-spacing: 0.3em;
+}
+
+/* Buttons carry a Cinzel label plus an optional small italic sub-line. */
+.mm-btn-label {
+  display: block;
+}
+
+.mm-btn-sub {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: none;
+  color: var(--parchment);
+  opacity: 0.65;
+}
+
+/* A damaged world (the backend's boot scan): a standing warning under the
+   buttons, in the danger red of the game's other refusals. Never blocks. */
+.mm-warn {
+  width: 320px;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  background: rgba(60, 22, 14, 0.82);
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  text-align: center;
+  cursor: help;
+}
+
+.mm-warn[hidden] {
+  display: none;
+}
+
+/* ...and the same warning as the corner notice once the world is entered
+   (MenuManager.noteDamage; a sticky prompt, keyed). */
+.event-prompt[data-prompt-key='world-damaged'] {
+  border-color: var(--danger);
+}
+
+.mm-warn-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--danger);
+}
+
+.mm-warn-text {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.45;
+  color: var(--parchment);
+}
+
+/* The status line only pulses while something is genuinely in motion. */
+.mm-status {
+  animation: none;
+}
+
+.mm-status-live {
+  animation: veil-pulse 1.4s ease-in-out infinite; /* keyframes: theme.css */
+}
+
+/* The one action a fresh install should take. */
+.mm-glow {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 18px rgba(232, 201, 92, 0.3);
+}
+
+/* --- settings & saves rows ------------------------------------------- */
+
+.mm-set-row {
+  cursor: default;
+}
+
+.mm-set-text {
+  min-width: 0;
+  text-align: left;
+}
+
+.mm-set-label {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ivory);
+}
+
+.mm-set-value,
+.mm-set-step {
+  padding: 5px 12px;
+  font-size: 11px;
+}
+
+/* The performance-mode dropdown wears the value-button look but stays a
+   native <select> so the whole ladder shows at a glance. Strip the OS chrome,
+   hang our own gold chevron, and force the popup list dark so the options are
+   legible on every platform theme. */
+.mm-set-select {
+  cursor: pointer;
+  color: var(--ivory);
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath fill='%23c9a227' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 10px;
+}
+.mm-set-select:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.mm-set-select option {
+  background: #1a1410;
+  color: var(--ivory);
+}
+
+/* Settings tabs. The chip look is the wizard's own .wz-step — uppercase,
+   gold when active — laid in a ROW rather than the wizard's 190px sidebar,
+   because the settings screen is a centred column and not a two-pane frame. */
+.mm-set-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  width: 420px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(201, 162, 39, 0.22);
+}
+.mm-set-tabs .wz-step {
+  padding: 8px 20px;
+}
+
+/* The brightness slider. There is no other type=range anywhere in the game,
+   so all of this is new: strip the OS chrome and rebuild the track and thumb
+   in the menu's own vocabulary (the .gen-bar / .gen-fill pair is the donor).
+   Kept off stepperRow deliberately — that one rounds to 0.1 (:132), which
+   would make every sub-0.1 drag a silent no-op. */
+.mm-set-slider {
+  width: 132px;
+  height: 18px;
+  cursor: pointer;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.mm-set-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(201, 162, 39, 0.22);
+}
+.mm-set-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(201, 162, 39, 0.22);
+}
+.mm-set-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: none;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.mm-set-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.mm-settings-list,
+.mm-saves-list {
+  /* 420px was too narrow for a save row (a typed name, a real-world stamp AND
+     a game date, plus two buttons) and the card burst. Wide enough to hold
+     one, still capped so it never spans a 4K screen. */
+  width: min(620px, calc(92 * var(--vw)));
+  max-height: calc(46 * var(--vh));
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Text entry (save names, wizard fields share the look). */
+.mm-input {
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  border-radius: 4px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ivory);
+}
+
+.mm-input:focus {
+  outline: none;
+  border-color: var(--gold-bright);
+}
+
+/* ------------------------------------------------------------------ */
+/* The old wizard's step chip and pill, kept because other screens     */
+/* wear them: .wz-step is the Settings tab (SettingsScreen.ts), and     */
+/* .wz-chip the world list's status badge (LoadWorldScreen.ts). The     */
+/* wizard itself is the book now — style/wizard-book.css (bk-*).        */
+/* ------------------------------------------------------------------ */
+
+.wz-step {
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--parchment);
+  opacity: 0.6;
+}
+
+.wz-step:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.wz-step.wz-active {
+  color: var(--gold);
+  opacity: 1;
+}
+
+.wz-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.wz-chip {
+  display: inline-block;
+  padding: 6px 12px;
+  background: rgba(30, 21, 14, 0.85);
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  border-radius: 12px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--parchment);
+}
+
+.wz-chip:hover {
+  border-color: var(--gold-bright);
+}
+
+.wz-chip.active {
+  background: linear-gradient(180deg, rgba(201, 162, 39, 0.34), rgba(201, 162, 39, 0.12));
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+/* Chips double as read-only status badges on the world list. */
+span.wz-chip {
+  cursor: default;
+}
+
+/* --- forge whispers (loading-screen hints) ---------------------------- */
+
+.gen-hint {
+  position: relative;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 16px 10px;
+  text-align: center;
+  border-top: 1px solid rgba(201, 162, 39, 0.22);
+  border-bottom: 1px solid rgba(201, 162, 39, 0.22);
+  background: linear-gradient(180deg, rgba(201, 162, 39, 0.05), transparent 70%);
+}
+
+.gen-hint-label {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--gold);
+  opacity: 0.7;
+}
+
+/* A small quill mark, so the plaque reads as an aside and not as another
+   stage of the forge. */
+.gen-hint-label::before {
+  content: '❧ ';
+  opacity: 0.8;
+}
+
+.gen-hint-line {
+  min-height: 36px;
+  margin-top: 6px;
+  font-size: 13.5px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-style: italic;
+  color: var(--parchment);
+  opacity: 0;
+}
+
+.gen-hint-live {
+  animation: gen-hint-fade 8s ease-in-out forwards;
+}
+
+@keyframes gen-hint-fade {
+  0% { opacity: 0; }
+  8% { opacity: 0.9; }
+  88% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+/* --- generation progress (the forge) ---------------------------------
+   A forge is ~3 minutes of staring, so the screen has to carry weight the
+   old flat bar could not. Everything below serves one of three readings:
+   WHERE (the stage ledger), HOW FAR (the bar), HOW LONG (the clock).      */
+
+.gen-wrap {
+  width: min(620px, calc(88 * var(--vw)));
+}
+
+/* The plaque the whole forge sits on — an inset panel rather than text
+   floating on the menu's flat brown. */
+.gen-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 20px 22px 18px;
+  border: 1px solid rgba(201, 162, 39, 0.38);
+  border-radius: 6px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(201, 162, 39, 0.08), transparent 70%),
+    rgba(18, 12, 7, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(232, 201, 92, 0.12),
+    inset 0 0 40px rgba(0, 0, 0, 0.45),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.gen-phase {
+  min-height: 18px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--parchment);
+  text-shadow: 0 0 16px rgba(201, 162, 39, 0.25);
+  animation: veil-pulse 1.4s ease-in-out infinite; /* keyframes: theme.css */
+}
+
+/* --- the ledger of great stages -------------------------------------- */
+
+.gen-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 0;
+  width: 100%;
+}
+
+.gen-step {
+  position: relative;
+  padding: 0 10px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--parchment);
+  opacity: 0.28;
+  transition: opacity 0.5s ease, color 0.5s ease;
+}
+
+/* Hairline separators, but never a leading one. */
+.gen-step + .gen-step::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20%;
+  height: 60%;
+  border-left: 1px solid rgba(201, 162, 39, 0.22);
+}
+
+.gen-step-done {
+  color: var(--gold);
+  opacity: 0.5;
+}
+
+.gen-step-live {
+  color: var(--gold-bright);
+  opacity: 1;
+  text-shadow: 0 0 12px rgba(232, 201, 92, 0.45);
+}
+
+/* --- the bar ---------------------------------------------------------- */
+
+.gen-barwrap {
+  width: 100%;
+}
+
+.gen-bar {
+  position: relative;
+  width: 100%;
+  height: 13px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.3));
+  border: 1px solid rgba(201, 162, 39, 0.65);
+  border-radius: 7px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+}
+
+/* 1.5 s LINEAR is not a taste call: it is exactly the poll interval in
+   GenerationScreen, so each step glides into the next and the bar reads as
+   continuous motion instead of a twice-a-second lurch. */
+.gen-fill {
+  position: relative;
+  width: 0%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--gold-bright), var(--gold) 55%, #a8871d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 200, 0.55),
+    0 0 14px rgba(201, 162, 39, 0.5);
+  transition: width 1.5s linear;
+}
+
+/* A travelling highlight, so a long stage still looks like work in hand. */
+.gen-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(255, 248, 214, 0.55) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: gen-sheen-run 2.6s ease-in-out infinite;
+}
+
+@keyframes gen-sheen-run {
+  0%   { transform: translateX(-100%); }
+  60%  { transform: translateX(100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Done: the shimmer stops. Nothing is in hand any more. */
+.gen-fill-done .gen-sheen {
+  animation: none;
+  opacity: 0;
+}
+
+.gen-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 7px;
+}
+
+.gen-pct {
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-bright);
+}
+
+.gen-clock {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+  color: var(--parchment);
+  opacity: 0.45;
+}
+
+/* --- the running log --------------------------------------------------- */
+
+.gen-log {
+  width: 100%;
+  max-height: 176px;
+  padding-right: 8px;
+  overflow-y: auto;
+  font-size: 12px;
+  font-style: italic;
+  text-align: left;
+  color: var(--parchment);
+  scrollbar-width: thin;                        /* Firefox */
+  scrollbar-color: rgba(201, 162, 39, 0.4) transparent;
+}
+
+/* The default Windows scrollbar was a grey plastic slab in the middle of a
+   gilt screen. */
+.gen-log::-webkit-scrollbar {
+  width: 6px;
+}
+
+.gen-log::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+}
+
+.gen-log::-webkit-scrollbar-thumb {
+  background: rgba(201, 162, 39, 0.45);
+  border-radius: 3px;
+}
+
+.gen-log::-webkit-scrollbar-thumb:hover {
+  background: rgba(232, 201, 92, 0.65);
+}
+
+/* Spent stages recede so the eye lands on the newest line without hunting. */
+.gen-log-line {
+  padding: 1px 0 1px 14px;
+  position: relative;
+  opacity: 0.46;
+  transition: opacity 0.6s ease, color 0.6s ease;
+}
+
+.gen-log-line::before {
+  content: '·';
+  position: absolute;
+  left: 3px;
+  color: var(--gold);
+  opacity: 0.6;
+}
+
+.gen-log-live {
+  opacity: 0.95;
+  color: var(--ivory);
+  animation: gen-log-in 0.5s ease-out;
+}
+
+.gen-log-live::before {
+  content: '✦';
+  font-size: 9px;
+  left: 2px;
+  opacity: 1;
+  color: var(--gold-bright);
+}
+
+@keyframes gen-log-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to   { opacity: 0.95; transform: none; }
+}
+
+.gen-error {
+  max-width: min(560px, calc(84 * var(--vw)));
+  font-size: 13px;
+  font-style: italic;
+  color: var(--danger);
+}
+
+/* A failed forge stops pulsing — nothing is in motion any more. */
+.gen-phase.gen-error {
+  animation: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* New-game chronicle (intro slideshow) — parchment over the dimmed    */
+/* world, which sits framed on the player's home county behind it.     */
+/* ------------------------------------------------------------------ */
+.intro-layer {
+  /* This layer hangs off document.body, so core/settings.ts registers it and
+     zooms it by hand (registerZoomedLayer) -- and a zoomed box needs its
+     viewport units divided back out exactly like #ui does. See the --vh/--vw
+     note at the top of theme.css. --ui-scale is written onto this element
+     inline; the 1 inherited from :root is the fallback before that happens. */
+  --vh: calc(1vh / var(--ui-scale));
+  --vw: calc(1vw / var(--ui-scale));
+
+  position: absolute;
+  inset: 0;
+  z-index: 120; /* above HUD (30/40), popups (60/70), the menu layer (100) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(20, 14, 8, 0.72) 0%, rgba(10, 7, 4, 0.92) 100%);
+  font-family: var(--font-body);
+  color: var(--ivory);
+  pointer-events: auto;
+}
+
+.intro-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  /* clamp, NOT min: `min(940px, 94vw)` means the px cap wins on every screen
+     above ~1000px, so a 5120 monitor got exactly the same 940px card as a
+     laptop and the rest of the desk stayed empty. The upper bound is still
+     there -- prose past ~1400px is a worse read, not a better one.
+     The height cap is the half that mattered most: a bare 88vh on a 2160-tall
+     screen made this a 1900px slab, and it was the slab that stretched the
+     portrait plate into a sliver (see .intro-plate). */
+  width: clamp(940px, calc(60 * var(--vw)), 1400px);
+  max-height: min(calc(92 * var(--vh)), 1000px);
+  /* The frame itself does NOT scroll — the chronicle column inside does, so the
+     heading, footer buttons, and the portrait beside it all hold still. */
+  overflow: hidden;
+  padding: 34px 40px 26px;
+  background: linear-gradient(180deg, rgba(36, 26, 18, 0.96) 0%, rgba(21, 14, 8, 0.96) 100%);
+  border: 1px solid rgba(200, 168, 92, 0.42);
+  border-radius: 3px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+}
+
+.intro-scroll {
+  align-self: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-right: 8px;
+}
+
+/* Beneath the heading: portrait on the left, chronicle (and dossier detail) on
+   the right — the dossier's own split, carried into the opening pages. */
+.intro-cols {
+  align-self: stretch;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch; /* both columns span the scroll region's height */
+  gap: 28px;
+  flex: 0 0 auto;
+  min-height: 100%;
+}
+
+.intro-portrait-col {
+  flex: 0 0 auto;
+  width: 312px;
+  display: flex;
+  /* was `stretch` -- which is precisely what the plate must no longer do. A
+     plate shorter than the column now sits centred against the prose. */
+  align-items: center;
+}
+
+.intro-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* The page scrolls now (.intro-scroll), not this column. */
+}
+
+/* The scroll column's children must NOT compress. Default flex-shrink squeezed
+   .intro-body down to its min-height and let the chronicle POUR OVER the
+   dossier section beneath it (the name/age caption showing through the prose)
+   instead of engaging the scroll. Rigid children = honest scrolling. */
+.intro-main > * {
+  flex-shrink: 0;
+}
+
+/* The painted plate — pinned like the character card's: it STRETCHES to the
+   column (bottom just above the footer buttons) while the chronicle scrolls
+   past it; the image is cropped to the frame, never the frame to the image. */
+.intro-plate {
+  position: relative;
+  width: 312px;
+  /* THE RENDER'S TRUE SHAPE. Every portrait is 1024x1408 (backend/db/portrait.py),
+     and this box had no aspect at all -- its height came from the COLUMN, via
+     .intro-portrait-col's `align-items: stretch`. On a tall screen that meant
+     220px wide by ~1200 tall, an aspect of 0.18 against the render's 0.727, and
+     `cover` answered by throwing away three quarters of the image width. It
+     never squashed anyone; it cropped them to a vertical sliver, which looks
+     much the same from the outside.
+     So the height is the plate's own business now: the aspect sets it, the
+     column centres what is left over (see align-items there), and max-height
+     keeps a tall plate inside a short column -- where the ratio yields, the box
+     gets shorter, and `cover` crops the difference exactly as it used to.
+     max-height: calc(72 * var(--vh)) replaces 100%, because 100% was a circular
+     reference back to a column whose height now depends on the plate itself.
+     flex-grow goes to 0 for the main axis, which in this ROW container is the
+     WIDTH: nothing should widen the plate past the column it sits in.
+     .cc-choose-pane img (theme.css) pins the same ratio for the same reason. */
+  aspect-ratio: 1024 / 1408;
+  flex: 0 1 auto;
+  max-height: calc(72 * var(--vh));
+  min-height: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid rgba(200, 168, 92, 0.4);
+  background: linear-gradient(160deg, #3a2a1a, #1a1108);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.intro-plate-noble {
+  border-color: rgba(200, 168, 92, 0.72);
+}
+
+.intro-plate img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* `cover` + a top-weighted origin (the dossier plate's own rule): when the
+     frame is taller than the render, crop the hem, never the head. */
+  object-fit: cover;
+  object-position: 50% 18%;
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+
+.intro-plate.has-face img {
+  opacity: 1;
+}
+
+.intro-plate-ini {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 56px;
+  letter-spacing: 0.06em;
+  color: rgba(230, 214, 180, 0.5);
+}
+
+/* The Faith slide: a faith sigil in place of a portrait. */
+.intro-plate-faith {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(58, 42, 26, 0.92), rgba(20, 14, 8, 0.96));
+}
+
+.intro-faith-sigil {
+  font-size: 104px;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 4px 26px rgba(0, 0, 0, 0.6);
+  opacity: 0.92;
+}
+
+/* Narrow screens: make .intro-frame the single scroller and .intro-scroll visible
+   to avoid nested vertical scrollers. The portrait stacks above the text, and
+   the whole card scrolls as one again. */
+@media (max-width: 680px) {
+  .intro-frame {
+    overflow-y: auto;
+  }
+  .intro-scroll {
+    overflow: visible;
+    padding-right: 0;
+  }
+  .intro-cols {
+    flex-direction: column;
+    align-items: center;
+    flex: 0 0 auto;
+    min-height: auto;
+  }
+  .intro-main {
+    overflow: visible;
+    padding-right: 0;
+  }
+  .intro-portrait-col {
+    display: block;
+  }
+  .intro-portrait-col,
+  .intro-plate {
+    width: min(248px, calc(66 * var(--vw)));
+  }
+  .intro-plate {
+    aspect-ratio: 1024 / 1408; /* the render's shape, same as the desktop rule */
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+}
+
+.intro-heading {
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--gold);
+  text-align: center;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
+.intro-body {
+  min-height: 8.5em;
+  align-self: stretch;
+  font-size: 16px;
+  line-height: 1.72;
+  text-align: left;
+  color: var(--parchment);
+  white-space: pre-wrap;
+}
+
+.intro-foot {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.intro-nav {
+  display: flex;
+  gap: 10px;
+}
+
+.intro-skip {
+  opacity: 0.7;
+}
+
+/* Each slide fades and rises a touch as it arrives. */
+.intro-fade {
+  animation: intro-fade-in 420ms ease-out;
+}
+
+@keyframes intro-fade-in {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.intro-loading {
+  gap: 14px;
+}
+
+/* Background memory generation pass indicator */
+.intro-writing-popup {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px 5px 10px;
+  background: linear-gradient(180deg, rgba(38, 28, 18, 0.94) 0%, rgba(20, 14, 8, 0.96) 100%);
+  border: 1px solid rgba(200, 168, 92, 0.35);
+  border-radius: 3px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 10;
+  animation: intro-fade-in 300ms ease-out;
+}
+
+.intro-writing-spinner {
+  width: 11px;
+  height: 11px;
+  border: 2px solid rgba(200, 168, 92, 0.22);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: intro-spin 1s linear infinite;
+  flex-shrink: 0;
+}
+
+.intro-writing-text {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  color: var(--parchment);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+@keyframes intro-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* Spotlight slides step aside: the scrim lifts so the 3D scene (camera locked
+   on the character in their room) shows, and the parchment docks to one side. */
+.intro-layer.intro-layer-spot {
+  background: none;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* Docked spotlight parchment frame: wide enough so chronicle text, dossier cards,
+   and family trees format comfortably at any UI scale -- which it now honours:
+   the layer is body-mounted, so it is zoomed explicitly rather than by sitting
+   inside #ui. It used to be the one surface uiScale never reached, and at 200%
+   that showed: a small card of tiny text in the middle of a doubled world.
+   clamp rather than min, for the reason given on .intro-frame above -- the old
+   780px cap was reached at 1445px wide and never moved again, which is how an
+   ultrawide ended up reading its family chronicle through a letterbox. */
+.intro-layer-spot .intro-frame {
+  /* 38, not 46: the vw term is the one that binds at a high UI scale (the px
+     ceiling is in box units, so it stops biting once the box is zoomed), and
+     at 200% a 46% panel left the spotlight barely half a screen to stand in.
+     Below ~2700px wide the ceiling or the floor wins and this changes nothing. */
+  width: clamp(780px, calc(38 * var(--vw)), 1240px);
+  max-height: min(calc(88 * var(--vh)), 1000px);
+  /* A bare 3vw is 154px of margin on a 5120 screen and 38px on a laptop; the
+     panel wants roughly the same breathing room from the bezel either way. */
+  margin-right: clamp(16px, calc(3 * var(--vw)), 96px);
+}
+
+.intro-layer-spot .intro-portrait-col,
+.intro-layer-spot .intro-plate {
+  width: clamp(248px, calc(22 * var(--vw)), 360px);
+}
+
+/* Spotlight slides: the person drawn in detail beneath the narration. The
+   family tree used to share this row; it has its own full-width band under
+   both columns now (.intro-house), so the dossier has the row to itself. */
+.intro-spot {
+  align-self: stretch;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(200, 168, 92, 0.22);
+}
+
+/* A soul's own page has no prose above the dossier: no empty block, no rule. */
+.intro-no-prose .intro-body {
+  display: none;
+}
+.intro-no-prose .intro-spot {
+  border-top: none;
+  padding-top: 0;
+}
+
+.intro-dossier {
+  flex: 1 1 240px;
+  /* min-width 0 stays: it kept a long regard caption ("Has taken no measure of
+     you yet") from setting this column's min-content width. Nothing shares the
+     row now, but a min-content floor here would still burst the right column
+     of a narrow frame. */
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.intro-dossier-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.intro-dossier-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.intro-dossier-name {
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+}
+
+.intro-dossier-where {
+  font-size: 12px;
+  font-style: italic;
+  color: var(--parchment);
+  opacity: 0.75;
+}
+
+/* The house block INSIDE the band: heading over chart, both full width. The
+   old `flex: 1 1 260px` seated it beside the dossier — see .intro-house. The
+   old `overflow-x: auto` is gone with it: `.intro-chart .hud-chart-scroll`
+   (theme.css) is the chart's own sideways scroller, and two nested ones meant
+   whichever bit first. */
+.intro-tree {
+  min-width: 0;
+  min-height: 0;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The regard bars borrow the character card's classes, but that card is light
+   parchment and this panel is dark — its ink colours vanish here. Lift the
+   labels and the reading words to parchment/gold. */
+.intro-dossier .regard-label {
+  color: var(--gold);
+  opacity: 0.85;
+}
+
+.intro-dossier .regard-word {
+  color: var(--parchment);
+  opacity: 0.9;
+}
+
+.intro-dossier .regard-stranger .regard-label,
+.intro-dossier .regard-stranger .regard-word {
+  opacity: 0.45;
+}
+
+/* --- the house band ---------------------------------------------------
+   The pedigree spans the frame's whole inner width, BELOW both columns and
+   above the footer, inside the .intro-scroll page scroller. It sits below the
+   fold after .intro-cols (which has min-height: 100%).
+
+   It is a natural-height block inside the page scroller: instead of eating 44vh
+   of every slide and squeezing the prose and portrait above it, the chart takes
+   its natural height below the fold. The reader scrolls down to reach it.
+   fitChartToWidth scales width-only (with a 0.8 floor), while .hud-chart-scroll
+   handles horizontal panning if the chart is wider than the frame.
+
+   `align-self: stretch` because .intro-frame centres its children. The chart
+   itself centres inside the band on its own -- FamilyTree gives `.hud-chart`
+   an explicit px width and `margin: 0 auto` -- while the section heading over
+   it stays hard left, like every other one. */
+.intro-house {
+  align-self: stretch;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  border-top: 1px solid rgba(200, 168, 92, 0.22);
+}
+
+/* The height chain the chart's own scroller needs to bite: every box between
+   the band and `.hud-chart-scroll` must be allowed to be shorter than its
+   content. Width is theme.css's business (`.intro-chart`). */
+.intro-house .intro-chart {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.intro-house .hud-chart-scroll {
+  overflow: auto;
+}
+
+/* The character card's section titles are inked for PARCHMENT (#8a5a20 on
+   theme.css:1907). On this dark panel that reads as a smudge -- "Your house"
+   and "What you recall of them" both. Lift them to the panel's gold, the same
+   correction .intro-dossier already makes for the regard bars. */
+.intro-frame .cc-section-title {
+  color: var(--gold);
+  border-bottom-color: rgba(200, 168, 92, 0.34);
+}
+
+/* Save and Load while a span is open (PauseMenu): greyed like :disabled, but
+   still hoverable, so the tooltip can say why ("The days are turning"). */
+.mm-btn.mm-btn-held {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mm-btn.mm-btn-held:hover {
+  border-color: rgba(201, 162, 39, 0.55);
+  color: var(--ivory);
+  box-shadow: none;
+}
+
+/* --- Settings > Model (ModelTab.ts): where the voices come from ------------ */
+.mt-root {
+  gap: 8px;
+}
+.mt-lead {
+  font-size: 11px;
+  font-style: normal;
+  margin-bottom: 4px;
+}
+.mt-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mt-card {
+  position: relative;
+  padding: 10px 10px 12px;
+  text-align: left;
+  white-space: normal;
+  opacity: 0.78;
+}
+.mt-card .mm-btn-label {
+  font-size: 12px;
+}
+.mt-card .mm-btn-sub {
+  font-size: 10px;
+  line-height: 1.35;
+}
+.mt-card-on {
+  opacity: 1;
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 14px rgba(232, 201, 92, 0.22);
+}
+.mt-card:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.mt-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-family: var(--font-body);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+.mt-key-box {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mt-key-input {
+  width: min(230px, calc(40 * var(--vw)));
+  padding: 5px 10px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--ivory);
+  cursor: text;
+}
+.mt-key-input::placeholder {
+  color: var(--parchment);
+  opacity: 0.55;
+}
+.mt-adv-panel {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* The display above beats the UA [hidden] rule: Advanced never closed (11-22). */
+.mt-adv-panel[hidden] {
+  display: none;
+}
+/* Room for the "in use" badge above the title: on the longest title it sat over
+   the words (11-22). Every card, so the three titles stay level. */
+.mt-cards .mt-card {
+  padding-top: 22px;
+}
+.mt-adv-toggle, .mt-local-adv-toggle { align-self: flex-start; }
+.mt-local-sec, .mt-local-adv { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.mt-section-h {
+  font-family: var(--font-display); font-size: 11px; letter-spacing: 0.16em;
+  text-transform: uppercase; color: var(--gold); text-align: left; margin-top: 4px;
+}
+.mt-installed {
+  font-family: var(--font-display); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--gold-bright); padding: 4px 10px; border: 1px solid rgba(201, 162, 39, 0.45);
+  border-radius: 3px; background: rgba(201, 162, 39, 0.12);
+}
+.mt-dl-box, .mt-local-adv-panel {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; text-align: left;
+  background: rgba(18, 12, 7, 0.6); border: 1px solid rgba(201, 162, 39, 0.35); border-radius: 4px;
+}
+.mt-local-adv-panel[hidden] { display: none; }
+.mt-dl-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mt-dl-title { font-size: 11px; color: var(--ivory); word-break: break-word; }
+.mt-dl-bar {
+  width: 100%; height: 9px; overflow: hidden; background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(201, 162, 39, 0.55); border-radius: 5px;
+}
+.mt-dl-fill { width: 0%; height: 100%; background: linear-gradient(180deg, var(--gold-bright), var(--gold)); transition: width 0.4s linear; }
+.mt-dl-meta { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--parchment); opacity: 0.85; }
+.mt-dl-err { color: var(--danger); opacity: 0.95; font-style: normal; }
+.mt-local-warn {
+  padding: 7px 10px; background: rgba(176, 118, 28, 0.16); border: 1px solid rgba(218, 160, 56, 0.48);
+  border-radius: 3px; font-size: 11px; line-height: 1.4; color: #f0d7a0;
+}
+.mt-gguf-select { width: 100%; max-width: 100%; text-transform: none; letter-spacing: 0.02em; font-family: var(--font-body); }
+.mt-gguf-input { flex: 1 1 200px; min-width: 0; width: auto; }
+.mt-cost {
+  font-style: normal;
+}
+.mt-guide-btn {
+  align-self: flex-start;
+  padding: 7px 14px;
+  font-size: 11px;
+}
+.mt-apply {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(201, 162, 39, 0.22);
+}
+.mt-apply-btn {
+  align-self: flex-start;
+}
+.mt-status {
+  font-size: 11px;
+}
+.mt-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+.mt-guide > .mm-btn:first-child {
+  align-self: flex-start;
+}
+.mt-guide-h {
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.mt-guide-p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--parchment);
+}
+.mt-step {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.mt-step-n {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 11px;
+  color: var(--gold-bright);
+}
+.mt-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mt-link {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mt-link-url {
+  margin-top: 0;
+  word-break: break-all;
+}
+
+/* The quiet out-of-world line when the cloud model stops answering (LlmNotice.ts). */
+.llm-notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(80 * var(--vw)));
+  padding: 7px 14px;
+  background: rgba(20, 14, 9, 0.86);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  border-radius: 4px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-style: italic;
+  color: var(--parchment);
+  text-align: center;
+  pointer-events: none;
+  z-index: 45;
+}
+.llm-notice[hidden] {
+  display: none;
+}

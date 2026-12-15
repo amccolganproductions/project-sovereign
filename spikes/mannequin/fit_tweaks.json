@@ -1,0 +1,44 @@
+{
+ "tweaks": {
+  "*": {
+   "*": {
+    "belt.blouse": 0.3,
+    "belt.cinch": 1.0,
+    "belt.gap": 0.001,
+    "belt.height": 0.6,
+    "ease.all": 0.2,
+    "ease.chest": 0.55,
+    "ease.collar": 0.4,
+    "ease.cuff": 1.6,
+    "ease.hips": 0.0,
+    "ease.waist": 0.0,
+    "full.skirt": 0.66,
+    "gap.layer": 0.004,
+    "hang.bridge": 0.02,
+    "hang.calm": 7.0,
+    "hang.max_lift": 0.034,
+    "hang.side_cap": 0.016,
+    "hang.strength": 0.05,
+    "rest.amount": 0.0,
+    "rest.gap": 0.001,
+    "rest.slope": 0.2
+   },
+   "slim": {
+    "armpit.seam": 0.01,
+    "armpit.wall": 0.03,
+    "shoulder.point_radius": 0.005,
+    "shoulder.rest": 0.001
+   }
+  },
+  "gown": {
+   "*": {
+    "belt.cinch": 0.25,
+    "ease.all": 0.1,
+    "ease.shoulders": 0.15,
+    "ease.waist": 1.2,
+    "hang.strength": 0.05
+   }
+  }
+ },
+ "version": 1
+}

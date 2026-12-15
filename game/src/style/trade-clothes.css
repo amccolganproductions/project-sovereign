@@ -1,0 +1,405 @@
+/* THE SHOP & COUNTER FOLIOS: TradePanel, TownServicePanel, RoomBookingPanel, DicePanel and
+   MarketBoardPanel, all in the folio windows' language (.fo-frame, .fo-kicker, .fo-div, .fo-btn). */
+
+.trade-panel .tp-frame.sp {
+  position: relative;
+  box-sizing: border-box;
+  width: min(720px, calc(94 * var(--vw)));
+  height: auto;
+  max-height: min(760px, calc(88 * var(--vh)));
+  display: flex;
+  flex-direction: column;
+  padding: 20px 0 0;
+  background: var(--fo-bg);
+  border: 1px solid var(--fo-tint);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 5px var(--fo-bg), inset 0 0 0 6px var(--fo-tint-in),
+    0 10px 44px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  outline: none;
+  color: var(--fo-ink);
+  font-family: var(--fo-sans);
+}
+.sp .fo-corner { width: 30px; height: 30px; }
+.sp .sp-close { top: 14px; right: 46px; }
+
+/* ---- the head: the sign, the rule, who keeps it ---------------------------- */
+
+.sp-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 70px 12px;
+  text-align: center;
+}
+.sp-head .fo-kicker { font-size: 22px; }
+.sp-head .fo-div { width: 34%; }
+.sp-head .fo-div .fo-ico { width: 13px; height: 13px; }
+.sp-head .fo-sub { font-size: 15px; }
+.sp-head .fo-sub em { color: var(--fo-gold); }
+
+/* ---- the tabs, only those that apply ---------------------------------------- */
+
+.sp-tabs {
+  flex: none;
+  margin: 0 22px;
+}
+.sp-tabs .ew-tab { padding: 7px 6px 6px; }
+
+/* ---- the leaf --------------------------------------------------------------- */
+
+.sp-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 28px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fo-gilt-in) transparent;
+}
+.sp-intro {
+  margin: 0 0 12px;
+  font: italic 15px/1.4 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sp-filter { margin: 0 0 10px; }
+.sp-empty { padding: 14px 4px; }
+
+/* the ruled rows: a name, its price, its one button */
+.sp-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--fo-rule);
+}
+.sp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 16px;
+  min-height: 40px;
+  padding: 5px 6px 5px 8px;
+  border-bottom: 1px solid var(--fo-rule);
+}
+.sp-row:hover { background: var(--fo-tile); }
+.sp-row.sp-order { grid-template-columns: minmax(0, 1fr) auto; }
+.sp-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 17px/1.3 var(--fo-serif);
+  color: var(--fo-ink);
+}
+.sp-qty {
+  margin-left: 8px;
+  font: 13px/1 var(--fo-sans);
+  color: var(--fo-dim);
+}
+.sp-price {
+  min-width: 52px;
+  text-align: right;
+  font: 600 15px/1 var(--fo-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--fo-gold);
+  white-space: nowrap;
+}
+.sp-owed { font-weight: 500; color: var(--fo-muted); }
+.sp .sp-buy {
+  min-width: 70px;
+  padding: 4px 12px;
+  font-size: 13.5px;
+}
+.sp-off .sp-name { color: var(--fo-dim); }
+.sp-off .sp-price { color: var(--fo-dim); font-weight: 500; }
+.sp-off[data-tip] { cursor: help; }
+.sp-two {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sp-two > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-when {
+  font: italic 14px/1.25 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sp-ready .sp-two > span:first-child { color: var(--fo-gold); }
+.sp-notice {
+  margin: 10px 0 0;
+  font: italic 14.5px/1.4 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sp-blank { padding: 30px 20px; }
+.sp-blank .fo-ico { width: 30px; height: 30px; }
+
+/* ---- made to measure: the steps --------------------------------------------- */
+
+.sp-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0 0 14px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--fo-rule);
+}
+.sp-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: 700 14px/1 var(--fo-sc);
+  letter-spacing: 0.04em;
+  color: var(--fo-dim);
+  cursor: pointer;
+}
+.sp-step:hover { color: var(--fo-ink); }
+.sp-stepn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--fo-edge);
+  border-radius: 50%;
+  font: 700 11px/1 var(--fo-sans);
+}
+.sp-step.done { color: var(--fo-muted); }
+.sp-step.done .sp-stepn { border-color: var(--fo-gilt-in); color: var(--fo-gilt); }
+.sp-step.on { color: var(--fo-gold); }
+.sp-step.on .sp-stepn { background: var(--fo-gold); border-color: var(--fo-gold); color: var(--fo-bg); }
+.sp-stepsep {
+  flex: 0 0 12px;
+  height: 1px;
+  background: var(--fo-line);
+}
+
+.sp-group { margin: 0 0 13px; }
+.sp-gh {
+  margin: 0 0 7px;
+  font: 700 14px/1.2 var(--fo-sc);
+  letter-spacing: 0.07em;
+  color: var(--fo-gilt);
+}
+.sp-opts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 5px;
+}
+.sp-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 11px;
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  border-radius: 5px;
+  font: 500 15px/1.25 var(--fo-sans);
+  color: var(--fo-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.sp-opt:hover { border-color: var(--fo-gilt); }
+.sp-opt.on {
+  background: var(--fo-tile-on);
+  border-color: var(--fo-gold);
+  box-shadow: inset 2px 0 0 var(--fo-gold);
+  color: var(--fo-gold);
+}
+/* a rung the law or the bench bars (the jeweller's metals and stones): shown, greyed, with why */
+.sp-opt:disabled {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--fo-line);
+  color: var(--fo-dim);
+  cursor: default;
+}
+.sp-opt:disabled .sp-optl { text-decoration: line-through; text-decoration-color: var(--fo-edge); }
+.sp-opt:disabled .sp-opts { color: var(--fo-dim); white-space: normal; }
+.sp-more {
+  margin: 6px 0 0;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  font: italic 14.5px/1.3 var(--fo-serif);
+  color: var(--fo-muted);
+  cursor: pointer;
+}
+.sp-more:hover { color: var(--fo-ink); }
+.sp-optl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-opts {
+  font: italic 14px/1.2 var(--fo-serif);
+  color: var(--fo-muted);
+}
+
+/* what is not to be had here: one quiet line, opened on a click */
+.sp-barred { margin: 2px 0 0; }
+.sp-barred-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  font: italic 14.5px/1.3 var(--fo-serif);
+  color: var(--fo-dim);
+  cursor: pointer;
+}
+.sp-barred-t:hover { color: var(--fo-muted); }
+.sp-barred-t .fo-ico { width: 12px; height: 12px; }
+.sp-barred-b {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0 18px;
+}
+.sp-barred-k {
+  display: block;
+  font: 14px/1.35 var(--fo-sans);
+  color: var(--fo-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--fo-edge);
+}
+.sp-barred-w {
+  display: block;
+  font: italic 13.5px/1.3 var(--fo-serif);
+  color: var(--fo-dim);
+}
+
+/* confirm: what was chosen, set out as the books set out figures */
+.sp-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 24px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  background: var(--fo-well);
+  border: 1px solid var(--fo-line);
+  border-radius: 3px;
+}
+.sp-facts dt {
+  font: 700 13.5px/1.3 var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-gilt);
+}
+.sp-facts dd {
+  margin: 0;
+  font: 16px/1.3 var(--fo-serif);
+  color: var(--fo-ink);
+}
+.sp-terms {
+  margin: 0;
+  font: 15.5px/1.45 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sp-terms b { color: var(--fo-gold); font-weight: 700; }
+.sp-warn { color: var(--fo-rubric); font-style: italic; }
+
+/* ---- the price, always in view; then the foot ----------------------------- */
+
+.sp-quote {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 7px;
+  padding: 10px 26px;
+  background: var(--fo-well);
+  border-top: 1px solid var(--fo-rule);
+}
+.sp-quote[hidden] { display: none; }
+.sp-qprice {
+  font: 700 21px/1 var(--fo-serif);
+  color: var(--fo-gold);
+}
+.sp-qwhen {
+  min-width: 0;
+  font: italic 15px/1.3 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sp-dim { color: var(--fo-dim); }
+
+.sp-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+  margin: 0 7px 7px;
+  padding: 9px 20px 10px;
+  background: var(--fo-band);
+  border-top: 1px solid var(--fo-rule);
+}
+.sp-purse {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 15px/1 var(--fo-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--fo-ink);
+  white-space: nowrap;
+}
+.sp-purse .fo-ico { width: 17px; height: 17px; color: var(--fo-gold); }
+.sp-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font: italic 14.5px/1.3 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.sp-note.bad { color: var(--fo-rubric); }
+.sp-acts {
+  display: flex;
+  gap: 8px;
+}
+
+/* the hover card: a garment's whole phrase, and why a piece is barred */
+.fo-tip.sp-tip { width: 320px; z-index: 2; }
+.fo-tip.sp-tip p + p { margin-top: 6px; }
+.fo-tip.sp-tip .sp-tip-why { color: var(--fo-rubric); font-style: italic; }
+
+/* visiting trader county heraldry + inline inspection banner */
+.sp-origin { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; font: 600 13.5px/1.2 var(--fo-sc); letter-spacing: 0.05em; color: var(--fo-gilt); }
+.sp-shield { display: inline-flex; align-items: center; min-width: 26px; min-height: 32px; }
+.sp-inspect { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 8px 12px; background: var(--fo-well); border: 1px solid var(--fo-gilt-in); border-radius: 3px; font: italic 14.5px/1.35 var(--fo-serif); color: var(--fo-ink); }
+.sp-inspect.bad { border-color: rgba(217, 114, 90, 0.55); color: var(--fo-rubric); }
+.sp-inspect .fo-ico { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.sp-acts .fo-btn { display: inline-flex; align-items: center; gap: 6px; }
+.sp-acts .fo-btn .fo-ico { width: 14px; height: 14px; }
+
+/* shared folio controls for service, lodging, dice & market board panels */
+.sp-field { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 15px/1.3 var(--fo-sans); color: var(--fo-ink); }
+.sp-field-lbl { font: 700 13px/1 var(--fo-sc); letter-spacing: 0.06em; color: var(--fo-gilt); }
+.sp-select, .sp-input { background: var(--fo-well); color: var(--fo-ink); border: 1px solid var(--fo-line); border-radius: 4px; padding: 5px 8px; font: 14.5px/1.2 var(--fo-sans); }
+.sp-select:focus, .sp-input:focus { outline: none; border-color: var(--fo-gold); }
+.sp-select { max-width: 58%; }
+.sp-input-sm { width: 88px; font-variant-numeric: tabular-nums; }
+.sp-check { display: flex; align-items: flex-start; gap: 8px; font: 14px/1.35 var(--fo-sans); color: var(--fo-ink); cursor: pointer; }
+.sp-check input { margin-top: 3px; accent-color: var(--fo-gold); }
+.sp-muted { color: var(--fo-muted); font-style: italic; font-family: var(--fo-serif); }
+.sp-dice-box { margin-top: 12px; padding: 10px 12px; background: var(--fo-well); border: 1px solid var(--fo-line); border-radius: 3px; }
+.sp-dice-tbl { width: 100%; border-collapse: collapse; font: 14px/1.3 var(--fo-sans); }
+.sp-dice-tbl th { text-align: left; padding: 0 6px 5px; font: 700 12px/1 var(--fo-sc); letter-spacing: 0.08em; color: var(--fo-gilt); }
+.sp-dice-tbl td { padding: 3px 6px; }
+.sp-dice-tbl tr.sp-dice-tot td { border-top: 1px solid var(--fo-rule); padding-top: 6px; font-weight: 700; }
+.sp-dice-lit { color: var(--fo-gold); }
+.sp-die { display: inline-grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 1px; width: 20px; height: 20px; padding: 3px; box-sizing: border-box; background: #e8dcc0; border: 1px solid rgba(0, 0, 0, 0.4); border-radius: 3px; margin-right: 3px; vertical-align: middle; }
+.sp-die i { border-radius: 50%; }
+.sp-die i.on { background: #2a1d12; }
+.sp-dice-out { margin-top: 8px; font: 600 15px/1.3 var(--fo-serif); color: var(--fo-gold); }
+.sp-dice-out.bad { color: var(--fo-rubric); }
+.mb-sec { margin: 0 0 16px; }
+.mb-sec:last-child { margin-bottom: 0; }
+.mb-h { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font: 700 14px/1.2 var(--fo-sc); letter-spacing: 0.07em; color: var(--fo-gilt); }
+.mb-h .fo-ico { width: 15px; height: 15px; }
+.mb-notices { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--fo-rule); }
+.mb-notices li { padding: 7px 6px; border-bottom: 1px solid var(--fo-rule); font: 15.5px/1.4 var(--fo-serif); color: var(--fo-ink); }
+.mb-notices b { font: 700 13px/1 var(--fo-sc); letter-spacing: 0.05em; color: var(--fo-gilt); margin-right: 6px; }

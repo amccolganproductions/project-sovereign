@@ -1,0 +1,799 @@
+{
+ "joints": [
+  {
+   "joint": "root",
+   "parent": null,
+   "measured_on": "facing (+Z)",
+   "rest_local_quat_neutral": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "plus30": "down+back"
+    },
+    "Y": {
+     "body_dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "plus30": "left+back"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "plus30": "twist"
+    }
+   }
+  },
+  {
+   "joint": "hips",
+   "parent": "root",
+   "measured_on": "hips->chest",
+   "rest_local_quat_neutral": [
+    -0.70711,
+    0.0,
+    0.0,
+    0.70711
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "plus30": "forward"
+    },
+    "Y": {
+     "body_dir": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "plus30": "left+down"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "plus30": "twist"
+    }
+   }
+  },
+  {
+   "joint": "spine_lower",
+   "parent": "hips",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.5376,
+    0.0,
+    0.0,
+    0.8432
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.0,
+      -0.0
+     ],
+     "plus30": "forward"
+    },
+    "Y": {
+     "body_dir": [
+      -0.0,
+      0.91,
+      -0.42
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      0.42,
+      0.91
+     ],
+     "plus30": "right"
+    }
+   }
+  },
+  {
+   "joint": "spine_mid",
+   "parent": "spine_lower",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.22386,
+    0.0,
+    0.0,
+    0.97462
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.0,
+      -0.0
+     ],
+     "plus30": "forward"
+    },
+    "Y": {
+     "body_dir": [
+      -0.0,
+      1.0,
+      0.02
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      -0.02,
+      1.0
+     ],
+     "plus30": "right+down"
+    }
+   }
+  },
+  {
+   "joint": "chest",
+   "parent": "spine_mid",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.06988,
+    -0.0,
+    -0.0,
+    0.99756
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      -0.0,
+      0.0
+     ],
+     "plus30": "forward+down"
+    },
+    "Y": {
+     "body_dir": [
+      0.0,
+      0.99,
+      0.16
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.0,
+      -0.16,
+      0.99
+     ],
+     "plus30": "right+down"
+    }
+   }
+  },
+  {
+   "joint": "neck",
+   "parent": "chest",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.09475,
+    -0.00375,
+    -0.00321,
+    0.99549
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      -0.01,
+      0.01
+     ],
+     "plus30": "forward+down"
+    },
+    "Y": {
+     "body_dir": [
+      0.01,
+      0.94,
+      0.34
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.01,
+      -0.34,
+      0.94
+     ],
+     "plus30": "right"
+    }
+   }
+  },
+  {
+   "joint": "head",
+   "parent": "neck",
+   "measured_on": "face (+Z)",
+   "rest_local_quat_neutral": [
+    -0.19168,
+    0.00342,
+    0.00356,
+    0.98144
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      -0.0,
+      0.0
+     ],
+     "plus30": "down+back"
+    },
+    "Y": {
+     "body_dir": [
+      -0.0,
+      1.0,
+      -0.04
+     ],
+     "plus30": "left+back"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      0.04,
+      1.0
+     ],
+     "plus30": "twist"
+    }
+   }
+  },
+  {
+   "joint": "clavicle.L",
+   "parent": "chest",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    -0.07462,
+    -0.09304,
+    -0.62373,
+    0.77249
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      0.2,
+      -0.98,
+      0.09
+     ],
+     "plus30": "forward"
+    },
+    "Y": {
+     "body_dir": [
+      0.98,
+      0.21,
+      0.03
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.05,
+      0.08,
+      1.0
+     ],
+     "plus30": "up"
+    }
+   }
+  },
+  {
+   "joint": "upperarm.L",
+   "parent": "clavicle.L",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    -0.0394,
+    -0.00423,
+    -0.51273,
+    0.85763
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      -0.76,
+      -0.64,
+      0.06
+     ],
+     "plus30": "forward+up"
+    },
+    "Y": {
+     "body_dir": [
+      0.64,
+      -0.76,
+      0.03
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.03,
+      0.06,
+      1.0
+     ],
+     "plus30": "up+left"
+    }
+   }
+  },
+  {
+   "joint": "forearm.L",
+   "parent": "upperarm.L",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.35288,
+    0.00677,
+    0.00746,
+    0.93561
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      -0.75,
+      -0.66,
+      0.05
+     ],
+     "plus30": "up+forward+right"
+    },
+    "Y": {
+     "body_dir": [
+      0.51,
+      -0.53,
+      0.68
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.42,
+      0.54,
+      0.73
+     ],
+     "plus30": "up+left+back"
+    }
+   }
+  },
+  {
+   "joint": "hand.L",
+   "parent": "forearm.L",
+   "measured_on": "centroid of its skin",
+   "rest_local_quat_neutral": [
+    0.09559,
+    -0.01292,
+    -0.0684,
+    0.99298
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      -0.82,
+      -0.57,
+      -0.03
+     ],
+     "plus30": "up+right+forward"
+    },
+    "Y": {
+     "body_dir": [
+      0.31,
+      -0.5,
+      0.81
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.48,
+      0.65,
+      0.59
+     ],
+     "plus30": "left+up"
+    }
+   }
+  },
+  {
+   "joint": "clavicle.R",
+   "parent": "chest",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    -0.07462,
+    0.09304,
+    0.62373,
+    0.77249
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      0.2,
+      0.98,
+      -0.09
+     ],
+     "plus30": "forward"
+    },
+    "Y": {
+     "body_dir": [
+      -0.98,
+      0.21,
+      0.03
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.05,
+      0.08,
+      1.0
+     ],
+     "plus30": "down+left"
+    }
+   }
+  },
+  {
+   "joint": "upperarm.R",
+   "parent": "clavicle.R",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    -0.0394,
+    0.00423,
+    0.51273,
+    0.85763
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      -0.76,
+      0.64,
+      -0.06
+     ],
+     "plus30": "forward+up"
+    },
+    "Y": {
+     "body_dir": [
+      -0.64,
+      -0.76,
+      0.03
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.03,
+      0.06,
+      1.0
+     ],
+     "plus30": "left+down"
+    }
+   }
+  },
+  {
+   "joint": "forearm.R",
+   "parent": "upperarm.R",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.35288,
+    -0.00677,
+    -0.00746,
+    0.93561
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      -0.75,
+      0.66,
+      -0.05
+     ],
+     "plus30": "up+forward+left"
+    },
+    "Y": {
+     "body_dir": [
+      -0.51,
+      -0.53,
+      0.68
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.42,
+      0.54,
+      0.73
+     ],
+     "plus30": "left+down"
+    }
+   }
+  },
+  {
+   "joint": "hand.R",
+   "parent": "forearm.R",
+   "measured_on": "centroid of its skin",
+   "rest_local_quat_neutral": [
+    0.09559,
+    0.01292,
+    0.0684,
+    0.99298
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      -0.82,
+      0.57,
+      0.03
+     ],
+     "plus30": "up+left+forward"
+    },
+    "Y": {
+     "body_dir": [
+      -0.31,
+      -0.5,
+      0.81
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.48,
+      0.65,
+      0.59
+     ],
+     "plus30": "left+down+back"
+    }
+   }
+  },
+  {
+   "joint": "thigh.L",
+   "parent": "hips",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    -0.79548,
+    0.00501,
+    -0.00466,
+    0.60595
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.0,
+      0.01
+     ],
+     "plus30": "back"
+    },
+    "Y": {
+     "body_dir": [
+      -0.0,
+      -0.96,
+      0.27
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.01,
+      -0.27,
+      -0.96
+     ],
+     "plus30": "right"
+    }
+   }
+  },
+  {
+   "joint": "shin.L",
+   "parent": "thigh.L",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.16606,
+    -0.00041,
+    -0.04713,
+    0.98499
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.09,
+      0.0
+     ],
+     "plus30": "back+up"
+    },
+    "Y": {
+     "body_dir": [
+      0.09,
+      -0.99,
+      -0.06
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.0,
+      0.06,
+      -1.0
+     ],
+     "plus30": "right"
+    }
+   }
+  },
+  {
+   "joint": "foot.L",
+   "parent": "shin.L",
+   "measured_on": "centroid of its skin",
+   "rest_local_quat_neutral": [
+    -0.54505,
+    -0.02885,
+    0.0299,
+    0.83737
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      0.01,
+      -0.02
+     ],
+     "plus30": "down+back"
+    },
+    "Y": {
+     "body_dir": [
+      0.02,
+      -0.46,
+      0.89
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      -0.89,
+      -0.46
+     ],
+     "plus30": "right"
+    }
+   }
+  },
+  {
+   "joint": "thigh.R",
+   "parent": "hips",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    -0.79548,
+    -0.00501,
+    0.00466,
+    0.60595
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      -0.0,
+      -0.01
+     ],
+     "plus30": "back"
+    },
+    "Y": {
+     "body_dir": [
+      0.0,
+      -0.96,
+      0.27
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.01,
+      -0.27,
+      -0.96
+     ],
+     "plus30": "right+up"
+    }
+   }
+  },
+  {
+   "joint": "shin.R",
+   "parent": "thigh.R",
+   "measured_on": "limb",
+   "rest_local_quat_neutral": [
+    0.16606,
+    0.00041,
+    0.04713,
+    0.98499
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      -0.09,
+      -0.0
+     ],
+     "plus30": "back+up"
+    },
+    "Y": {
+     "body_dir": [
+      -0.09,
+      -0.99,
+      -0.06
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      0.0,
+      0.06,
+      -1.0
+     ],
+     "plus30": "right+up"
+    }
+   }
+  },
+  {
+   "joint": "foot.R",
+   "parent": "shin.R",
+   "measured_on": "centroid of its skin",
+   "rest_local_quat_neutral": [
+    -0.54505,
+    0.02885,
+    -0.0299,
+    0.83737
+   ],
+   "axes": {
+    "X": {
+     "body_dir": [
+      1.0,
+      -0.01,
+      0.02
+     ],
+     "plus30": "down+back"
+    },
+    "Y": {
+     "body_dir": [
+      -0.02,
+      -0.46,
+      0.89
+     ],
+     "plus30": "twist"
+    },
+    "Z": {
+     "body_dir": [
+      -0.0,
+      -0.89,
+      -0.46
+     ],
+     "plus30": "right+back"
+    }
+   }
+  }
+ ],
+ "pose_spread_deg": {
+  "arms_down": {
+   "upperarm.L": 4.5,
+   "forearm.L": 7.7,
+   "upperarm.R": 4.5,
+   "forearm.R": 7.7
+  },
+  "seated": {
+   "upperarm.L": 4.5,
+   "forearm.L": 7.7,
+   "upperarm.R": 4.5,
+   "forearm.R": 7.7,
+   "thigh.L": 4.5,
+   "shin.L": 4.9,
+   "thigh.R": 4.5,
+   "shin.R": 4.9
+  }
+ }
+}

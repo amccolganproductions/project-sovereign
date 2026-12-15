@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Street Bodies Stills</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #ffffff; --ink: #221f1a; --muted: #6b6457; --line: #ddd6c8;
+    --tag-before: #8a6d3b; --tag-after: #2f6b4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17161a; --panel: #212026; --ink: #ece8df; --muted: #a39d90; --line: #34323a;
+      --tag-before: #d0a864; --tag-after: #7cc7a0;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17161a; --panel: #212026; --ink: #ece8df; --muted: #a39d90; --line: #34323a;
+    --tag-before: #d0a864; --tag-after: #7cc7a0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p.lede { color: var(--muted); margin: 0 0 20px; max-width: 900px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 24px; font-size: 13px; }
+  nav a { color: var(--muted); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+            padding: 16px; margin-bottom: 20px; }
+  h2 { font-size: 18px; margin: 0 0 4px; font-family: ui-monospace, Consolas, monospace; }
+  .how { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid var(--line); }
+  figcaption { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+               margin-top: 4px; }
+  .b { color: var(--tag-before); } .a { color: var(--tag-after); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Street bodies: before and after</h1>
+  <p class="lede">A body on the bare floor or ground, staged in real places of the testbed world (Count
+    Ketil's wife Fiona, in his solar and at the roadside camp), shot twice with the same camera.
+    <b>Before</b> is the branch base (commit 57d885c) plus only the staging hook; <b>after</b> is the
+    street-bodies branch. Each shot hands the interior tier one parley turn carrying only her
+    <code>pose</code>, exactly what a structured act on the new ground/floor station (or a bare kneel)
+    sends, through the tier's own turn staging (<code>window.__sovereignBinds.turnPose</code>).
+    Bystanders and name plates are hidden; the lord stands where he entered.</p>
+  <p class="lede"><b>What to judge.</b> Sitting and lying on the floor or ground are the gain: before, a
+    turn that sat her on the floor left her standing (the client had no way to draw it); after, she is
+    folded on the boards or the earth, set down at floor height. <b>floor_lie</b> reads as a laid-out
+    cloak, the same limit the bind rigs' bed poses have (the figure has no limbs). <b>bare_kneel</b> and
+    <b>ground_kneel</b> look the same before and after: a turn's kneel was already drawn; what is new for
+    a kneel is on the server (it is offered everywhere, and on the ground it is booked and worded).
+    The street (SettlementTier) is not shot: street figures float by design, so a street sitter folds in
+    the air as the lord's own street act already does. Nothing here is merged.</p>
+  <nav id="toc"></nav>
+  <div id="list"></div>
+</main>
+<script>
+  const V = [
+    ['floor_sit', '(a) Sitting on the floor of a room: the pose a sit on the "floor" station sends (indoors it is offered only when no seat is free). Solar, the open floor by the door.'],
+    ['floor_lie', 'Lying on the floor of the same room (the station also serves lie).'],
+    ['bare_kneel', '(b) A bare kneel in a room: a kneel with no target, where she stands.'],
+    ['ground_sit', '(c) Sitting on the ground at the roadside camp (outdoors: the "ground" station is always offered). The camp is drawn by the interior tier, so the body is grounded at the height of the earth.'],
+    ['ground_kneel', '(c) Kneeling on the ground at the camp.'],
+  ];
+  const toc = document.getElementById('toc');
+  const list = document.getElementById('list');
+  for (const [name, how] of V) {
+    const a = document.createElement('a');
+    a.href = '#' + name; a.textContent = name;
+    toc.appendChild(a);
+    const s = document.createElement('section');
+    s.id = name;
+    s.innerHTML = `<h2>${name}</h2><p class="how">${how}</p>
+      <div class="pair">
+        <figure><img loading="lazy" src="${name}-before.png" alt="${name} before">
+          <figcaption class="b">Before</figcaption></figure>
+        <figure><img loading="lazy" src="${name}-after.png" alt="${name} after">
+          <figcaption class="a">After</figcaption></figure>
+      </div>`;
+    list.appendChild(s);
+  }
+</script>
+</body>
+</html>

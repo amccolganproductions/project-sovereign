@@ -1,0 +1,288 @@
+{
+ "vertices": 4346,
+ "triangles": 8688,
+ "per_region": {
+  "head": {
+   "vertices": 1124,
+   "triangles": 2246
+  },
+  "neck": {
+   "vertices": 134,
+   "triangles": 268
+  },
+  "torso": {
+   "vertices": 1070,
+   "triangles": 2146
+  },
+  "arm": {
+   "vertices": 420,
+   "triangles": 840
+  },
+  "hand": {
+   "vertices": 462,
+   "triangles": 920
+  },
+  "leg": {
+   "vertices": 654,
+   "triangles": 1308
+  },
+  "foot": {
+   "vertices": 482,
+   "triangles": 960
+  }
+ },
+ "skin": {
+  "components": [
+   26692,
+   448,
+   140,
+   140
+  ],
+  "dropped_pieces": "two eyeballs (140 t each) and the tongue (448 t); eye-socket and mouth pockets (segmentation labels) cut off the skin",
+  "skin_faces_before_zip": 24724,
+  "holes_zipped": [
+   38,
+   28,
+   28
+  ]
+ },
+ "skin_compact": {
+  "vertices": 12408,
+  "triangles": 24812
+ },
+ "face_operator": {
+  "eyes_v": 572,
+  "inner_lip_v": 152,
+  "inner_lip_rings": 4,
+  "ear_v": 940,
+  "toe_smooth_v": 1696,
+  "nnz": 1224076
+ },
+ "landmarks": {
+  "eye": [
+   0.03198,
+   -0.13333,
+   0.79976
+  ],
+  "mouth": [
+   0.0,
+   -0.14567,
+   0.73167
+  ],
+  "nose_tip": [
+   0.0,
+   -0.16723,
+   0.76327
+  ],
+  "subnasale": [
+   -0.00394,
+   -0.15615,
+   0.74897
+  ],
+  "sulcus": [
+   0.0,
+   -0.14874,
+   0.71221
+  ],
+  "mouth_half_width": 0.02342
+ },
+ "decimation": [
+  {
+   "class": "shin",
+   "edge_mm": 40.0,
+   "area_cm2": 2170.0,
+   "full_v": 376,
+   "target_v": 157,
+   "got_v": 190,
+   "total_v": 12188,
+   "total_t": 24372
+  },
+  {
+   "class": "back",
+   "edge_mm": 36.0,
+   "area_cm2": 1488.7,
+   "full_v": 435,
+   "target_v": 133,
+   "got_v": 171,
+   "total_v": 11885,
+   "total_t": 23766
+  },
+  {
+   "class": "thigh",
+   "edge_mm": 34.0,
+   "area_cm2": 3743.9,
+   "full_v": 662,
+   "target_v": 374,
+   "got_v": 392,
+   "total_v": 11607,
+   "total_t": 23210
+  },
+  {
+   "class": "forearm",
+   "edge_mm": 30.0,
+   "area_cm2": 969.4,
+   "full_v": 404,
+   "target_v": 124,
+   "got_v": 174,
+   "total_v": 11327,
+   "total_t": 22650
+  },
+  {
+   "class": "upperarm",
+   "edge_mm": 29.0,
+   "area_cm2": 1655.5,
+   "full_v": 614,
+   "target_v": 227,
+   "got_v": 256,
+   "total_v": 10961,
+   "total_t": 21918
+  },
+  {
+   "class": "foot",
+   "edge_mm": 28.0,
+   "area_cm2": 786.9,
+   "full_v": 414,
+   "target_v": 116,
+   "got_v": 162,
+   "total_v": 10687,
+   "total_t": 21370
+  },
+  {
+   "class": "hips",
+   "edge_mm": 24.0,
+   "area_cm2": 482.6,
+   "full_v": 86,
+   "target_v": 97,
+   "got_v": 76,
+   "total_v": 10687,
+   "total_t": 21370
+  },
+  {
+   "class": "belly",
+   "edge_mm": 21.0,
+   "area_cm2": 857.1,
+   "full_v": 190,
+   "target_v": 224,
+   "got_v": 178,
+   "total_v": 10687,
+   "total_t": 21370
+  },
+  {
+   "class": "shoulder",
+   "edge_mm": 21.0,
+   "area_cm2": 388.5,
+   "full_v": 110,
+   "target_v": 102,
+   "got_v": 100,
+   "total_v": 10687,
+   "total_t": 21370
+  },
+  {
+   "class": "neck",
+   "edge_mm": 21.0,
+   "area_cm2": 236.0,
+   "full_v": 177,
+   "target_v": 62,
+   "got_v": 94,
+   "total_v": 10578,
+   "total_t": 21152
+  },
+  {
+   "class": "chest",
+   "edge_mm": 19.0,
+   "area_cm2": 1810.0,
+   "full_v": 673,
+   "target_v": 579,
+   "got_v": 581,
+   "total_v": 10512,
+   "total_t": 21020
+  },
+  {
+   "class": "ears",
+   "edge_mm": 17.0,
+   "area_cm2": 261.3,
+   "full_v": 844,
+   "target_v": 104,
+   "got_v": 154,
+   "total_v": 9774,
+   "total_t": 19544
+  },
+  {
+   "class": "skull",
+   "edge_mm": 17.0,
+   "area_cm2": 489.9,
+   "full_v": 268,
+   "target_v": 196,
+   "got_v": 203,
+   "total_v": 9718,
+   "total_t": 19432
+  },
+  {
+   "class": "hand",
+   "edge_mm": 15.0,
+   "area_cm2": 871.8,
+   "full_v": 3238,
+   "target_v": 447,
+   "got_v": 474,
+   "total_v": 6956,
+   "total_t": 13908
+  },
+  {
+   "class": "toes",
+   "edge_mm": 14.0,
+   "area_cm2": 568.4,
+   "full_v": 1760,
+   "target_v": 335,
+   "got_v": 346,
+   "total_v": 5564,
+   "total_t": 11124
+  },
+  {
+   "class": "crotch",
+   "edge_mm": 14.0,
+   "area_cm2": 304.1,
+   "full_v": 87,
+   "target_v": 179,
+   "got_v": 79,
+   "total_v": 5564,
+   "total_t": 11124
+  },
+  {
+   "class": "face",
+   "edge_mm": 9.5,
+   "area_cm2": 253.3,
+   "full_v": 860,
+   "target_v": 324,
+   "got_v": 361,
+   "total_v": 5072,
+   "total_t": 10140
+  },
+  {
+   "class": "features",
+   "edge_mm": 7.2,
+   "area_cm2": 193.3,
+   "full_v": 1210,
+   "target_v": 431,
+   "got_v": 475,
+   "total_v": 4346,
+   "total_t": 8688
+  }
+ ],
+ "projection_mm": {
+  "max": 1.73,
+  "p99": 0.909
+ },
+ "M_nnz": 268820,
+ "M_row_nnz_max": 825,
+ "M_has_negative": true,
+ "M_min": -0.35891494711902855,
+ "manifold": {
+  "edge_use_hist": [
+   0,
+   0,
+   13032
+  ],
+  "directed_duplicates": 0
+ },
+ "build_seconds": 21.3
+}

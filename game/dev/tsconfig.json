@@ -1,0 +1,5 @@
+{
+  "//": "Typecheck the dev sandbox (not part of the game's own typecheck). In a worktree: python game/gen_worktree_tsconfig.py, then tsc --project game/dev/tsconfig.json",
+  "extends": "../tsconfig.worktree.json",
+  "include": ["./*.ts", "../src"]
+}

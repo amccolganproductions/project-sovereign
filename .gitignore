@@ -1,0 +1,87 @@
+# IDE / editor caches
+.vs/
+
+# Claude Code worktrees (session-local checkouts)
+.claude/worktrees/
+
+# --- runtime / generated (consolidation baseline 2026-07-12) ---
+__pycache__/
+*.pyc
+*.exe
+backend/models/
+backend/worlds/
+backend/tutorials/
+backend/.venv/
+backend/ai/
+backend/ai-vulkan/
+backend/ai_arm64_bak/
+backend/test_kuzu/
+backend/test_outputs/
+backend/db/*_tmp/
+# Live-smoke world copies. `*_tmp/` above misses them because the smoke names
+# its own staging dir, and a staged world.kuzu is ~250 MB of scratch save —
+# one `git add -A` from entering history forever.
+backend/db/smoke_world_*/
+backend/db/kuzu_data*
+backend/*.prof
+backend/profile*.txt
+backend/llama_server_log.txt
+backend/llama_test_log.txt
+backend/comfy_log.txt
+backend/last_big_prompt.txt
+backend/time_log.txt
+node_modules/
+game/dist/
+game/test/out/
+game/test-results/
+game/playwright-report/
+*.local
+
+# Generated per-worktree TypeScript config (holds absolute machine paths)
+game/tsconfig.worktree.json
+
+# root debris: big binaries stay out of history (moved to _archive/ on disk;
+# the Godot remnants were deleted outright 2026-07-12)
+/test_db
+/db_data/
+/test_outputs/
+/scratch/
+/_archive/
+backend/db/perf_snapshot_latest.json
+
+# Runtime logs from Start Game.bat (hidden consoles write here)
+logs/
+
+# Probe runner scratch: one world copy per probe, deleted at the end of a run.
+backend/db/sovereign_probe_run_*/
+backend/db/.probe_cache/
+backend/db/.probe_timings.json
+
+# The dialogue prompt ring buffer (backend/main.py:5850) — 16 slots of the
+# last live prompts, rewritten every run. Forensics, not source.
+backend/prompt_ring/
+
+# Probe-written timing samples (boot_perf_probe / clock_perf_bench rewrite them
+# on every run). Measurements, not source.
+backend/db/boot_perf_latest.json
+backend/db/clock_perf_latest.json
+
+# The in-game bug inbox (F8; backend/bug_report.py): screenshots and log
+# tails of the player's sessions. Triaged with the bug-inbox skill, never committed.
+/bugs/
+
+# The API edition's key file (claude_bridge.py) - never committed.
+CLAUDE_API_KEY.txt
+!tools/dist_template/CLAUDE_API_KEY.txt
+
+# Cloud provider keys (Settings > Model), never committed
+API_KEYS.json
+API_KEYS.json.tmp
+
+# Private Cloudflare R2 bug drop-box pull secret (tools/pull_bugs.py) — never committed.
+# (bug_dropbox.json only holds the public write-only Worker URL if configured.)
+tools/.bug_pull_secrets.json
+tools/bug_dropbox_worker/.wrangler/
+
+# Dev-only local adult-mode prompt block (never committed or shipped in dists)
+backend/adult_mode.local.txt

@@ -1,0 +1,17 @@
+{
+ "note": "A starting point proposed by Claude on 2026-11-11, loaded by the studio's 'Suggested start' button into the WORKING set. It is not the saved fit: nothing here reaches the bake until the user saves it.",
+ "tweaks": {
+  "*": {
+   "*": {
+    "ease.all": 0.45,
+    "hang.strength": 0.2,
+    "hang.max_lift": 0.02,
+    "belt.cinch": 1.0,
+    "rest.amount": 1.0,
+    "rest.slope": 0.8,
+    "gap.layer": 0.005,
+    "sleeve.fall": 0.006
+   }
+  }
+ }
+}

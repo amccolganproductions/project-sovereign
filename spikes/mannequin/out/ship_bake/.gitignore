@@ -1,0 +1,4 @@
+# the ship-mesh bake (ship/bake_ship.py): all generated, rebuild with
+#   python ship/bake_ship.py && python ship/render_ship.py
+*
+!.gitignore

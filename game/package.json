@@ -1,0 +1,30 @@
+{
+  "name": "project-sovereign",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Project Sovereign — Babylon.js client (world shell)",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "electron": "electron .",
+    "typecheck": "tsc --noEmit",
+    "see": "playwright test --reporter=list",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.14.0",
+    "@babylonjs/gui": "^9.14.0",
+    "@babylonjs/loaders": "^9.14.0"
+  },
+  "devDependencies": {
+    "@babylonjs/inspector": "^9.14.0",
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^26.1.0",
+    "electron": "^43.0.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.1.2"
+  }
+}

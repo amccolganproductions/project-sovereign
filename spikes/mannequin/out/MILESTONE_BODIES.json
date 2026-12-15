@@ -1,0 +1,29 @@
+{
+ "ready": true,
+ "souls": [
+  "bf53633f-171a-48bf-963e-856dd23dcf43",
+  "31f098a4-269c-496b-8a90-ea18bff4f2a8",
+  "ch_719b2718915a",
+  "b518042f-2cc0-479c-a071-71c32aadd365",
+  "ch_4ae3ba0e1cd1",
+  "5311d672-37d7-4bb0-a703-c2061b09a2ff",
+  "0258c2c6-0dd7-4962-9c0f-303286ccf585",
+  "5ab027e4-b878-4a8d-a848-b4589f6df64c"
+ ],
+ "neutral": "neutral",
+ "glb": {
+  "bf53633f-171a-48bf-963e-856dd23dcf43": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_bf53633f-171a-48bf-963e-856dd23dcf43.glb",
+  "31f098a4-269c-496b-8a90-ea18bff4f2a8": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_31f098a4-269c-496b-8a90-ea18bff4f2a8.glb",
+  "ch_719b2718915a": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_ch_719b2718915a.glb",
+  "b518042f-2cc0-479c-a071-71c32aadd365": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_b518042f-2cc0-479c-a071-71c32aadd365.glb",
+  "ch_4ae3ba0e1cd1": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_ch_4ae3ba0e1cd1.glb",
+  "5311d672-37d7-4bb0-a703-c2061b09a2ff": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_5311d672-37d7-4bb0-a703-c2061b09a2ff.glb",
+  "0258c2c6-0dd7-4962-9c0f-303286ccf585": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_0258c2c6-0dd7-4962-9c0f-303286ccf585.glb",
+  "5ab027e4-b878-4a8d-a848-b4589f6df64c": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_5ab027e4-b878-4a8d-a848-b4589f6df64c.glb",
+  "neutral": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\body_neutral.glb"
+ },
+ "contract": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\CONTRACT.md",
+ "poses": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out\\poses.json",
+ "notes": "21 joints (root at the floor + 20 Anny bones), <=4 influences, 1305 v / 2606 t per body, faceless egg head. Joint frames are Anny's SHARED reference orientation, so every body's rest LOCAL rotations are identical: one pose table (absolute or rest*delta) poses all of them; poses.json has rest, arms_down, seated. COLOR_0 = (leg fade, AO, 0 body/1 garment, 1) -- data, disable vertex colour in stock materials. Heights/masses hit the sheets exactly (child's mass capped on the growth curve, see souls.json fit.mass_note). Garments (dressed_<cid>.glb) follow in M2 with the same skeleton and attribute layout. GLBs/PNGs are gitignored: read them from out_dir (this worktree).",
+ "out_dir": "C:\\Users\\afoot\\Documents\\Project Sovereign\\.claude\\worktrees\\mannequin-bake\\spikes\\mannequin\\out"
+}

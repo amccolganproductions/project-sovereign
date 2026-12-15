@@ -1,0 +1,1400 @@
+[
+ {
+  "cid": "bf53633f-171a-48bf-963e-856dd23dcf43",
+  "category": "lord",
+  "why": "noble man, the liege; heaviest real lord, so the stout end of the male range",
+  "name": "King Harald de Valerius",
+  "age": 50,
+  "gender": "Male",
+  "is_noble": true,
+  "is_placeholder": false,
+  "roles": [
+   "Liege"
+  ],
+  "titles": [
+   {
+    "name": "Kingdom of Valerius",
+    "tier": "King"
+   }
+  ],
+  "gold": 4662,
+  "religion_id": "rel_norse",
+  "physical_traits": [
+   "Homely"
+  ],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 170,
+   "weight_kg": 93,
+   "body_fat": "stout-fat",
+   "body_shape": "stout",
+   "shoulders": "average",
+   "chest": "barrel",
+   "arms": "average",
+   "waist": "heavy",
+   "hips": "average",
+   "legs": "proportionate",
+   "feet": "large",
+   "bust": null,
+   "hair_length": "shorn",
+   "hair_colour": "flaxen",
+   "hair_texture": "curling",
+   "eye_shape": "deep-set",
+   "eye_colour": "hazel",
+   "face_shape": "long",
+   "complexion": "weathered",
+   "nose": "thick",
+   "mouth": "full",
+   "jaw": "narrow"
+  },
+  "clothing": "A close-bodied doublet of russet and gold shot taffeta with puffed and paned upper sleeves, a gold crown, and a silver hammer amulet on a chain, immaculately kept, richly trimmed to the limit of their station.",
+  "physical_description": "He is a stout man, standing short with a heavy waist and thick arms. His face is long and weathered, marked by a heavy, overhanging brow and deep-set hazel eyes that dart frequently. He has a plain face with a weak, receding chin, and his flaxen hair is shorn short and curls tightly against his scalp.",
+  "fit": {
+   "target_cm": 170,
+   "got_cm": 169.01,
+   "d_cm": -0.991,
+   "target_kg": 93.0,
+   "got_kg": 95.575,
+   "d_kg": 2.575,
+   "bmi": 33.46,
+   "h_param": 0.295,
+   "w_param": 0.671,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 13.74
+  },
+  "glb": "out/body_bf53633f-171a-48bf-963e-856dd23dcf43.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 1337,
+    "triangles_dropped_by_hide_mask": 1269
+   },
+   "garment:hose": {
+    "vertices": 586,
+    "triangles": 356
+   },
+   "garment:boots": {
+    "vertices": 286,
+    "triangles": 526
+   },
+   "garment:cotehardie": {
+    "vertices": 716,
+    "triangles": 1336
+   },
+   "garment:hip_belt": {
+    "vertices": 192,
+    "triangles": 336
+   },
+   "garment:chaperon": {
+    "vertices": 757,
+    "triangles": 1318
+   }
+  },
+  "head_plan": {
+   "hair_colour": "flaxen",
+   "hair_style": "shorn",
+   "beard": "full beard",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "noble",
+   "layers": [
+    {
+     "g": "cotehardie",
+     "slot": "body",
+     "dye": "slate blue",
+     "fabric": "silk",
+     "len": "knee",
+     "sleeve": "tight",
+     "trim": "gilt_buttons",
+     "pattern": "mi_parti",
+     "dye2": "kermes scarlet"
+    }
+   ],
+   "head": {
+    "g": "chaperon",
+    "wear": "down",
+    "dye": "royal purple",
+    "fabric": "fine wool"
+   },
+   "legs": {
+    "g": "hose",
+    "dye": "cloth-of-gold",
+    "fabric": "fine wool"
+   },
+   "feet": {
+    "g": "boots",
+    "dye": "sanguine",
+    "fabric": "fine wool"
+   },
+   "belt": {
+    "g": "hip_belt",
+    "dye": "azure",
+    "fabric": "fine wool",
+    "trim": null
+   },
+   "hair": "shorn"
+  },
+  "outfit_sentence": "A knee-length mi-parti slate blue and kermes scarlet silk cotehardie with tight sleeves and gilt buttons, with cloth-of-gold fine wool hose, a low hip-belt, a fine wool chaperon worn down, and boots.",
+  "built": [
+   {
+    "garment": "cotehardie",
+    "params": {
+     "len": "knee",
+     "sleeve": "tight"
+    },
+    "dye": "slate blue",
+    "hex": "#435d75",
+    "fabric": "silk"
+   },
+   {
+    "garment": "hose",
+    "params": {},
+    "dye": "cloth-of-gold",
+    "hex": "#d4af37",
+    "fabric": "fine wool"
+   },
+   {
+    "garment": "boots",
+    "params": {
+     "len": "calf"
+    },
+    "dye": "sanguine",
+    "hex": "#882d2d",
+    "fabric": "fine wool"
+   },
+   {
+    "garment": "hip_belt",
+    "params": {},
+    "dye": "azure",
+    "hex": "#1c528a",
+    "fabric": "fine wool"
+   },
+   {
+    "garment": "chaperon",
+    "params": {
+     "wear": "down"
+    },
+    "dye": "royal purple",
+    "hex": "#4b1e4a",
+    "fabric": "fine wool"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_bf53633f-171a-48bf-963e-856dd23dcf43.glb"
+ },
+ {
+  "cid": "31f098a4-269c-496b-8a90-ea18bff4f2a8",
+  "category": "lady",
+  "why": "noble woman with prose, the richest real lady in the castle",
+  "name": "Bethoc of Crowsnest",
+  "age": 39,
+  "gender": "Female",
+  "is_noble": true,
+  "is_placeholder": false,
+  "roles": [],
+  "titles": [],
+  "gold": 918,
+  "religion_id": "rel_slavic",
+  "physical_traits": [],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 161,
+   "weight_kg": 60,
+   "body_fat": "average",
+   "body_shape": "average",
+   "shoulders": "broad",
+   "chest": "deep",
+   "arms": "brawny",
+   "waist": "average",
+   "hips": "wide",
+   "legs": "proportionate",
+   "feet": "average",
+   "bust": "full",
+   "hair_length": "cropped",
+   "hair_colour": "dark-brown",
+   "hair_texture": "fine",
+   "eye_shape": "wide-set",
+   "eye_colour": "grey",
+   "face_shape": "oval",
+   "complexion": "tanned",
+   "nose": "snub",
+   "mouth": "narrow",
+   "jaw": "strong"
+  },
+  "clothing": "A gown of forest green brocade with a tight-laced corseted bodice and a wide lace ruff, and long fitted sleeves, the shoulders covered by a linen chemise, gold-embroidered undersleeves, and a silver axe-amulet of the Thunderer.",
+  "physical_description": "She is of average build, standing five feet three inches with broad shoulders and brawny arms. Her face is oval and tanned by the sun, featuring a strong jaw, a snub nose, and a narrow mouth. Her hair is dark-brown and kept short in a practical crop, and her wide-set grey eyes sit beneath a steady brow. Her waist is average, and her bust is full.",
+  "fit": {
+   "target_cm": 161,
+   "got_cm": 160.16,
+   "d_cm": -0.845,
+   "target_kg": 60.0,
+   "got_kg": 61.203,
+   "d_kg": 1.203,
+   "bmi": 23.86,
+   "h_param": 0.349,
+   "w_param": 0.5,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 6.16
+  },
+  "glb": "out/body_31f098a4-269c-496b-8a90-ea18bff4f2a8.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 739,
+    "triangles_dropped_by_hide_mask": 1867
+   },
+   "garment:shoes": {
+    "vertices": 244,
+    "triangles": 446
+   },
+   "garment:kirtle": {
+    "vertices": 736,
+    "triangles": 431
+   },
+   "garment:cotehardie": {
+    "vertices": 786,
+    "triangles": 1466
+   },
+   "garment:girdle": {
+    "vertices": 208,
+    "triangles": 358
+   },
+   "garment:veil_wimple": {
+    "vertices": 757,
+    "triangles": 1424
+   }
+  },
+  "head_plan": {
+   "hair_colour": "dark-brown",
+   "hair_style": "cropped",
+   "hair_hidden_by": "veil_wimple",
+   "beard": "not rolled",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "noble",
+   "layers": [
+    {
+     "g": "kirtle",
+     "slot": "body",
+     "dye": "sanguine",
+     "fabric": "silk",
+     "len": "floor",
+     "sleeve": "tight",
+     "pattern": "plain"
+    },
+    {
+     "g": "cotehardie",
+     "slot": "over",
+     "dye": "royal purple",
+     "fabric": "silk",
+     "len": "floor",
+     "sleeve": "tight",
+     "trim": "ermine",
+     "pattern": "plain"
+    }
+   ],
+   "head": {
+    "g": "veil_wimple",
+    "dye": "bleached linen",
+    "fabric": "linen"
+   },
+   "legs": null,
+   "feet": {
+    "g": "shoes",
+    "dye": "black",
+    "fabric": "fine wool"
+   },
+   "belt": {
+    "g": "girdle",
+    "dye": "murrey",
+    "fabric": "silk"
+   },
+   "hair": "cropped"
+  },
+  "outfit_sentence": "A floor-length royal purple silk cotehardie with tight sleeves, trimmed with ermine over a sanguine silk kirtle with tight sleeves, with a girdle, a linen veil and wimple, and black leather shoes.",
+  "built": [
+   {
+    "garment": "kirtle",
+    "params": {
+     "len": "floor",
+     "sleeve": "tight"
+    },
+    "dye": "sanguine",
+    "hex": "#882d2d",
+    "fabric": "silk"
+   },
+   {
+    "garment": "cotehardie",
+    "params": {
+     "len": "floor",
+     "sleeve": "tight"
+    },
+    "dye": "royal purple",
+    "hex": "#4b1e4a",
+    "fabric": "silk"
+   },
+   {
+    "garment": "shoes",
+    "params": {},
+    "dye": "black",
+    "hex": "#1a1a1a",
+    "fabric": "fine wool"
+   },
+   {
+    "garment": "girdle",
+    "params": {},
+    "dye": "murrey",
+    "hex": "#6b2d42",
+    "fabric": "silk"
+   },
+   {
+    "garment": "veil_wimple",
+    "params": {},
+    "dye": "bleached linen",
+    "hex": "#f4f0ea",
+    "fabric": "linen"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_31f098a4-269c-496b-8a90-ea18bff4f2a8.glb"
+ },
+ {
+  "cid": "ch_719b2718915a",
+  "category": "martial",
+  "why": "martial man; a Giant, so the tall extreme and the trait holder in one soul",
+  "name": "Sir Baldwin of Nessford",
+  "age": 61,
+  "gender": "Male",
+  "is_noble": false,
+  "is_placeholder": true,
+  "roles": [
+   "Resident",
+   "Marshal"
+  ],
+  "titles": [],
+  "gold": 0,
+  "religion_id": "rel_norse",
+  "physical_traits": [
+   "Giant"
+  ],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 202,
+   "weight_kg": 111,
+   "body_fat": "soft",
+   "body_shape": "broad",
+   "shoulders": "average",
+   "chest": "average",
+   "arms": "sinewy",
+   "waist": "thick",
+   "hips": "narrow",
+   "legs": "proportionate",
+   "feet": "average",
+   "bust": null,
+   "hair_length": "shoulder",
+   "hair_colour": "grey",
+   "hair_texture": "straight",
+   "eye_shape": "round",
+   "eye_colour": "brown",
+   "face_shape": "square",
+   "complexion": "fair",
+   "nose": "straight",
+   "mouth": "well-shaped",
+   "jaw": "square"
+  },
+  "clothing": "A mail hauberk with the sleeves cut to the elbow over a padded jack, a sword slung on a baldric across the chest, bareheaded, a mail coif pushed back onto the shoulders, a hunting horn slung on a cord.",
+  "physical_description": "",
+  "fit": {
+   "target_cm": 202,
+   "got_cm": 199.19,
+   "d_cm": -2.807,
+   "target_kg": 111.0,
+   "got_kg": 118.64,
+   "d_kg": 7.64,
+   "bmi": 29.9,
+   "h_param": 0.588,
+   "w_param": 0.608,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 8.83
+  },
+  "glb": "out/body_ch_719b2718915a.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 886,
+    "triangles_dropped_by_hide_mask": 1720
+   },
+   "garment:hose": {
+    "vertices": 586,
+    "triangles": 368
+   },
+   "garment:boots": {
+    "vertices": 286,
+    "triangles": 526
+   },
+   "garment:hauberk": {
+    "vertices": 738,
+    "triangles": 1070
+   },
+   "garment:jupon": {
+    "vertices": 579,
+    "triangles": 1044
+   },
+   "garment:hip_belt": {
+    "vertices": 192,
+    "triangles": 336
+   },
+   "garment:coif": {
+    "vertices": 499,
+    "triangles": 924
+   }
+  },
+  "head_plan": {
+   "hair_colour": "grey",
+   "hair_style": "rolled_bob",
+   "beard": "long beard",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "martial",
+   "layers": [
+    {
+     "g": "hauberk",
+     "slot": "body",
+     "dye": "undyed grey",
+     "fabric": "mail",
+     "len": "knee",
+     "sleeve": "tight",
+     "pattern": "plain"
+    },
+    {
+     "g": "jupon",
+     "slot": "over",
+     "dye": "slate blue",
+     "fabric": "wool",
+     "len": "hip",
+     "pattern": "mi_parti",
+     "dye2": "woad blue"
+    }
+   ],
+   "head": {
+    "g": "coif",
+    "dye": "bleached linen",
+    "fabric": "linen"
+   },
+   "legs": {
+    "g": "hose",
+    "dye": "slate blue",
+    "fabric": "wool"
+   },
+   "feet": {
+    "g": "boots",
+    "dye": "tawny",
+    "fabric": "wool"
+   },
+   "belt": {
+    "g": "hip_belt",
+    "dye": "tawny",
+    "fabric": "wool",
+    "trim": null
+   },
+   "hair": "rolled_bob"
+  },
+  "outfit_sentence": "A mi-parti slate blue and woad blue wool jupon over a mail hauberk with tight sleeves, with slate blue wool hose, a low hip-belt, a linen coif, and boots.",
+  "built": [
+   {
+    "garment": "hauberk",
+    "params": {
+     "len": "knee",
+     "sleeve": "tight"
+    },
+    "dye": "undyed grey",
+    "hex": "#8a8886",
+    "fabric": "mail"
+   },
+   {
+    "garment": "jupon",
+    "params": {
+     "len": "hip"
+    },
+    "dye": "slate blue",
+    "hex": "#435d75",
+    "fabric": "wool"
+   },
+   {
+    "garment": "hose",
+    "params": {},
+    "dye": "slate blue",
+    "hex": "#435d75",
+    "fabric": "wool"
+   },
+   {
+    "garment": "boots",
+    "params": {
+     "len": "calf"
+    },
+    "dye": "tawny",
+    "hex": "#a05a2c",
+    "fabric": "wool"
+   },
+   {
+    "garment": "hip_belt",
+    "params": {},
+    "dye": "tawny",
+    "hex": "#a05a2c",
+    "fabric": "wool"
+   },
+   {
+    "garment": "coif",
+    "params": {},
+    "dye": "bleached linen",
+    "hex": "#f4f0ea",
+    "fabric": "linen"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_ch_719b2718915a.glb"
+ },
+ {
+  "cid": "b518042f-2cc0-479c-a071-71c32aadd365",
+  "category": "officer",
+  "why": "the castle's own steward, a real soul with prose",
+  "name": "Thorstein Mason",
+  "age": 52,
+  "gender": "Male",
+  "is_noble": false,
+  "is_placeholder": false,
+  "roles": [
+   "Steward"
+  ],
+  "titles": [],
+  "gold": 8,
+  "religion_id": "rel_slavic",
+  "physical_traits": [],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 159,
+   "weight_kg": 62,
+   "body_fat": "average",
+   "body_shape": "stocky",
+   "shoulders": "massive",
+   "chest": "barrel",
+   "arms": "average",
+   "waist": "average",
+   "hips": "narrow",
+   "legs": "proportionate",
+   "feet": "average",
+   "bust": null,
+   "hair_length": "shorn",
+   "hair_colour": "grey",
+   "hair_texture": "straight",
+   "eye_shape": "almond",
+   "eye_colour": "blue",
+   "face_shape": "round",
+   "complexion": "fair",
+   "nose": "aquiline",
+   "mouth": "downturned",
+   "jaw": "narrow"
+  },
+  "clothing": "The livery of a great household: a well-cut tunic of good moss green wool over a clean linen shirt, a leather belt bearing a white staff of office, a mantle at the shoulder.",
+  "physical_description": "He is stocky-built, standing small at five feet three inches with broad, heavy shoulders and a thick waist. His hair is shorn short and shows the grey of many winters, and his face is round with a fair complexion. He has almond-shaped blue eyes set under a narrow jaw, an aquiline nose, and a mouth that turns downward at the corners.",
+  "fit": {
+   "target_cm": 159,
+   "got_cm": 159.59,
+   "d_cm": 0.591,
+   "target_kg": 62.0,
+   "got_kg": 60.78,
+   "d_kg": -1.22,
+   "bmi": 23.86,
+   "h_param": 0.227,
+   "w_param": 0.414,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 11.43
+  },
+  "glb": "out/body_b518042f-2cc0-479c-a071-71c32aadd365.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 1352,
+    "triangles_dropped_by_hide_mask": 1254
+   },
+   "garment:hose": {
+    "vertices": 586,
+    "triangles": 646
+   },
+   "garment:shoes": {
+    "vertices": 244,
+    "triangles": 446
+   },
+   "garment:cotehardie": {
+    "vertices": 716,
+    "triangles": 1336
+   },
+   "garment:waist_belt": {
+    "vertices": 222,
+    "triangles": 384
+   }
+  },
+  "head_plan": {
+   "hair_colour": "greying fair",
+   "hair_style": "shorn",
+   "beard": "full beard",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "officer",
+   "layers": [
+    {
+     "g": "cotehardie",
+     "slot": "body",
+     "dye": "azure",
+     "fabric": "wool",
+     "len": "knee",
+     "sleeve": "tight",
+     "pattern": "plain"
+    }
+   ],
+   "head": {
+    "g": "bare"
+   },
+   "legs": {
+    "g": "hose",
+    "dye": "deep green",
+    "fabric": "wool"
+   },
+   "feet": {
+    "g": "shoes",
+    "dye": "violet-grey",
+    "fabric": "wool"
+   },
+   "belt": {
+    "g": "waist_belt",
+    "dye": "tawny",
+    "fabric": "wool"
+   },
+   "hair": "shorn"
+  },
+  "outfit_sentence": "A knee-length azure wool cotehardie with tight sleeves, with deep green wool hose, a waist-belt, bareheaded with shorn hair, and violet-grey leather shoes.",
+  "built": [
+   {
+    "garment": "cotehardie",
+    "params": {
+     "len": "knee",
+     "sleeve": "tight"
+    },
+    "dye": "azure",
+    "hex": "#1c528a",
+    "fabric": "wool"
+   },
+   {
+    "garment": "hose",
+    "params": {},
+    "dye": "deep green",
+    "hex": "#244b2f",
+    "fabric": "wool"
+   },
+   {
+    "garment": "shoes",
+    "params": {},
+    "dye": "violet-grey",
+    "hex": "#5c5264",
+    "fabric": "wool"
+   },
+   {
+    "garment": "waist_belt",
+    "params": {},
+    "dye": "tawny",
+    "hex": "#a05a2c",
+    "fabric": "wool"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_b518042f-2cc0-479c-a071-71c32aadd365.glb"
+ },
+ {
+  "cid": "ch_4ae3ba0e1cd1",
+  "category": "clergy",
+  "why": "Catholic chaplain (fourteenth-century England); the stoutest one, for BMI spread",
+  "name": "Odo Chandler",
+  "age": 35,
+  "gender": "Male",
+  "is_noble": false,
+  "is_placeholder": true,
+  "roles": [
+   "Resident",
+   "Chaplain"
+  ],
+  "titles": [],
+  "gold": 0,
+  "religion_id": "rel_catholic",
+  "physical_traits": [],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 169,
+   "weight_kg": 81,
+   "body_fat": "soft",
+   "body_shape": "broad",
+   "shoulders": "average",
+   "chest": "average",
+   "arms": "sinewy",
+   "waist": "thick",
+   "hips": "average",
+   "legs": "proportionate",
+   "feet": "average",
+   "bust": null,
+   "hair_length": "cropped",
+   "hair_colour": "chestnut",
+   "hair_texture": "wavy",
+   "eye_shape": "deep-set",
+   "eye_colour": "hazel",
+   "face_shape": "round",
+   "complexion": "fair",
+   "nose": "snub",
+   "mouth": "small",
+   "jaw": "strong"
+  },
+  "clothing": "",
+  "physical_description": "",
+  "fit": {
+   "target_cm": 169,
+   "got_cm": 169.52,
+   "d_cm": 0.515,
+   "target_kg": 81.0,
+   "got_kg": 79.785,
+   "d_kg": -1.215,
+   "bmi": 27.77,
+   "h_param": 0.306,
+   "w_param": 0.607,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 9.07
+  },
+  "glb": "out/body_ch_4ae3ba0e1cd1.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 1404,
+    "triangles_dropped_by_hide_mask": 1202
+   },
+   "garment:shoes": {
+    "vertices": 244,
+    "triangles": 360
+   },
+   "garment:habit": {
+    "vertices": 744,
+    "triangles": 1396
+   },
+   "garment:cord": {
+    "vertices": 214,
+    "triangles": 368
+   },
+   "garment:cowl": {
+    "vertices": 665,
+    "triangles": 1168
+   }
+  },
+  "head_plan": {
+   "hair_colour": "chestnut",
+   "hair_style": "tonsure",
+   "beard": "clean-shaven",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "clergy",
+   "layers": [
+    {
+     "g": "habit",
+     "slot": "body",
+     "dye": "russet",
+     "fabric": "wool",
+     "len": "floor",
+     "sleeve": "wide",
+     "pattern": "plain"
+    }
+   ],
+   "head": {
+    "g": "cowl",
+    "wear": "down",
+    "dye": "russet",
+    "fabric": "wool"
+   },
+   "legs": null,
+   "feet": {
+    "g": "shoes",
+    "dye": "russet",
+    "fabric": "wool"
+   },
+   "belt": {
+    "g": "cord",
+    "dye": "undyed fawn",
+    "fabric": "linen"
+   },
+   "hair": "tonsure"
+  },
+  "outfit_sentence": "A russet wool habit with wide sleeves, with a knotted cord at the waist, a cowl worn down, a tonsure, and russet leather shoes.",
+  "built": [
+   {
+    "garment": "habit",
+    "params": {
+     "len": "floor",
+     "sleeve": "wide"
+    },
+    "dye": "russet",
+    "hex": "#7a4b3a",
+    "fabric": "wool"
+   },
+   {
+    "garment": "shoes",
+    "params": {},
+    "dye": "russet",
+    "hex": "#7a4b3a",
+    "fabric": "wool"
+   },
+   {
+    "garment": "cord",
+    "params": {},
+    "dye": "undyed fawn",
+    "hex": "#b5a48b",
+    "fabric": "linen"
+   },
+   {
+    "garment": "cowl",
+    "params": {
+     "wear": "down"
+    },
+    "dye": "russet",
+    "hex": "#7a4b3a",
+    "fabric": "wool"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_ch_4ae3ba0e1cd1.glb"
+ },
+ {
+  "cid": "5311d672-37d7-4bb0-a703-c2061b09a2ff",
+  "category": "commoner_woman",
+  "why": "nobody in the world is pregnant, so the stoutest adult commoner woman",
+  "name": "Svanhild Baker",
+  "age": 26,
+  "gender": "Female",
+  "is_noble": false,
+  "is_placeholder": true,
+  "roles": [
+   "Resident"
+  ],
+  "titles": [],
+  "gold": 0,
+  "religion_id": "rel_slavic",
+  "physical_traits": [],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 157,
+   "weight_kg": 81,
+   "body_fat": "stout-fat",
+   "body_shape": "stout",
+   "shoulders": "sloped",
+   "chest": "average",
+   "arms": "thick",
+   "waist": "heavy",
+   "hips": "wide",
+   "legs": "proportionate",
+   "feet": "small",
+   "bust": "ample",
+   "hair_length": "long",
+   "hair_colour": "dark-brown",
+   "hair_texture": "straight",
+   "eye_shape": "narrow",
+   "eye_colour": "grey",
+   "face_shape": "heart",
+   "complexion": "tanned",
+   "nose": "long, straight",
+   "mouth": "well-shaped",
+   "jaw": "narrow"
+  },
+  "clothing": "",
+  "physical_description": "",
+  "fit": {
+   "target_cm": 157,
+   "got_cm": 155.64,
+   "d_cm": -1.359,
+   "target_kg": 81.0,
+   "got_kg": 84.091,
+   "d_kg": 3.091,
+   "bmi": 34.71,
+   "h_param": 0.295,
+   "w_param": 1.296,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 11.87
+  },
+  "glb": "out/body_5311d672-37d7-4bb0-a703-c2061b09a2ff.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 756,
+    "triangles_dropped_by_hide_mask": 1850
+   },
+   "garment:shoes": {
+    "vertices": 244,
+    "triangles": 446
+   },
+   "garment:kirtle": {
+    "vertices": 736,
+    "triangles": 1392
+   },
+   "garment:waist_belt": {
+    "vertices": 222,
+    "triangles": 384
+   },
+   "garment:veil_wimple": {
+    "vertices": 757,
+    "triangles": 1424
+   }
+  },
+  "head_plan": {
+   "hair_colour": "dark-brown",
+   "hair_style": "braids_coiled",
+   "hair_hidden_by": "veil_wimple",
+   "beard": "not rolled",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "commoner",
+   "layers": [
+    {
+     "g": "kirtle",
+     "slot": "body",
+     "dye": "woad-and-weld green",
+     "fabric": "wool",
+     "len": "floor",
+     "sleeve": "tight",
+     "pattern": "plain"
+    }
+   ],
+   "head": {
+    "g": "veil_wimple",
+    "dye": "bleached linen",
+    "fabric": "linen"
+   },
+   "legs": null,
+   "feet": {
+    "g": "shoes",
+    "dye": "unbleached linen",
+    "fabric": "wool"
+   },
+   "belt": {
+    "g": "waist_belt",
+    "dye": "tawny",
+    "fabric": "wool"
+   },
+   "hair": "braids_coiled"
+  },
+  "outfit_sentence": "A woad-and-weld green wool kirtle with tight sleeves, with a waist-belt, a linen veil and wimple, and leather shoes.",
+  "built": [
+   {
+    "garment": "kirtle",
+    "params": {
+     "len": "floor",
+     "sleeve": "tight"
+    },
+    "dye": "woad-and-weld green",
+    "hex": "#4d6642",
+    "fabric": "wool"
+   },
+   {
+    "garment": "shoes",
+    "params": {},
+    "dye": "unbleached linen",
+    "hex": "#e2dac5",
+    "fabric": "wool"
+   },
+   {
+    "garment": "waist_belt",
+    "params": {},
+    "dye": "tawny",
+    "hex": "#a05a2c",
+    "fabric": "wool"
+   },
+   {
+    "garment": "veil_wimple",
+    "params": {},
+    "dye": "bleached linen",
+    "hex": "#f4f0ea",
+    "fabric": "linen"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_5311d672-37d7-4bb0-a703-c2061b09a2ff.glb"
+ },
+ {
+  "cid": "0258c2c6-0dd7-4962-9c0f-303286ccf585",
+  "category": "thin_man",
+  "why": "gaunt commoner man, a real soul with prose",
+  "name": "Vali Weaver",
+  "age": 29,
+  "gender": "Male",
+  "is_noble": false,
+  "is_placeholder": false,
+  "roles": [],
+  "titles": [],
+  "gold": 19,
+  "religion_id": "rel_slavic",
+  "physical_traits": [
+   "Beautiful/Handsome"
+  ],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 171,
+   "weight_kg": 48,
+   "body_fat": "gaunt",
+   "body_shape": "lean",
+   "shoulders": "broad",
+   "chest": "average",
+   "arms": "sinewy",
+   "waist": "narrow",
+   "hips": "average",
+   "legs": "proportionate",
+   "feet": "average",
+   "bust": null,
+   "hair_length": "collar",
+   "hair_colour": "flaxen",
+   "hair_texture": "tightly-curled",
+   "eye_shape": "narrow",
+   "eye_colour": "hazel",
+   "face_shape": "oval",
+   "complexion": "tanned",
+   "nose": "small, neat",
+   "mouth": "narrow",
+   "jaw": "square"
+  },
+  "clothing": "A simple, undyed wool tunic of dull brown, worn and mended at the elbows, paired with coarse wool hose and heavy leather shoes caked in dried mud.",
+  "physical_description": "He is lean-built and stands at five feet three inches, weighing forty-eight kilograms. He has broad shoulders and sinewy arms that wrap around a narrow waist. His hair is flaxen, tightly curled, and reaches his collar. He has narrow hazel eyes and a tanned, oval face with a small, neat nose, a narrow mouth, and a square jaw.",
+  "fit": {
+   "target_cm": 171,
+   "got_cm": 170.99,
+   "d_cm": -0.007,
+   "target_kg": 48.0,
+   "got_kg": 47.821,
+   "d_kg": -0.179,
+   "bmi": 16.36,
+   "h_param": 0.32,
+   "w_param": -0.025,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 9.21
+  },
+  "glb": "out/body_0258c2c6-0dd7-4962-9c0f-303286ccf585.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 1380,
+    "triangles_dropped_by_hide_mask": 1226
+   },
+   "garment:hose": {
+    "vertices": 586,
+    "triangles": 1086
+   },
+   "garment:shoes": {
+    "vertices": 244,
+    "triangles": 446
+   },
+   "garment:cote": {
+    "vertices": 640,
+    "triangles": 1200
+   },
+   "garment:waist_belt": {
+    "vertices": 222,
+    "triangles": 384
+   }
+  },
+  "head_plan": {
+   "hair_colour": "flaxen",
+   "hair_style": "rolled_bob",
+   "beard": "clean-shaven",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "commoner",
+   "layers": [
+    {
+     "g": "cote",
+     "slot": "body",
+     "dye": "bleached linen",
+     "fabric": "linen",
+     "len": "knee",
+     "sleeve": "tight",
+     "pattern": "plain"
+    }
+   ],
+   "head": {
+    "g": "bare"
+   },
+   "legs": {
+    "g": "hose",
+    "dye": "russet",
+    "fabric": "wool"
+   },
+   "feet": {
+    "g": "shoes",
+    "dye": "woad-and-weld green",
+    "fabric": "wool"
+   },
+   "belt": {
+    "g": "waist_belt",
+    "dye": "tawny",
+    "fabric": "wool"
+   },
+   "hair": "rolled_bob"
+  },
+  "outfit_sentence": "A knee-length bleached linen cote with tight sleeves, with russet wool hose, a waist-belt, bareheaded with hair in a rolled bob, and woad-and-weld green leather shoes.",
+  "built": [
+   {
+    "garment": "cote",
+    "params": {
+     "len": "knee",
+     "sleeve": "tight"
+    },
+    "dye": "bleached linen",
+    "hex": "#f4f0ea",
+    "fabric": "linen"
+   },
+   {
+    "garment": "hose",
+    "params": {},
+    "dye": "russet",
+    "hex": "#7a4b3a",
+    "fabric": "wool"
+   },
+   {
+    "garment": "shoes",
+    "params": {},
+    "dye": "woad-and-weld green",
+    "hex": "#4d6642",
+    "fabric": "wool"
+   },
+   {
+    "garment": "waist_belt",
+    "params": {},
+    "dye": "tawny",
+    "hex": "#a05a2c",
+    "fabric": "wool"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_0258c2c6-0dd7-4962-9c0f-303286ccf585.glb"
+ },
+ {
+  "cid": "5ab027e4-b878-4a8d-a848-b4589f6df64c",
+  "category": "child",
+  "why": "a girl of eight, average build; balances the sexes (kirtle on three bodies)",
+  "name": "Lleucu of Dorgard",
+  "age": 8,
+  "gender": "Female",
+  "is_noble": true,
+  "is_placeholder": true,
+  "roles": [
+   "Heir"
+  ],
+  "titles": [],
+  "gold": 0,
+  "religion_id": "rel_sunni",
+  "physical_traits": [],
+  "pregnant": false,
+  "physique": {
+   "height_cm": 119,
+   "weight_kg": 26,
+   "body_fat": "average",
+   "body_shape": "average",
+   "shoulders": "average",
+   "chest": "average",
+   "arms": "average",
+   "waist": "average",
+   "hips": "wide",
+   "legs": "long",
+   "feet": "large",
+   "bust": null,
+   "hair_length": "long",
+   "hair_colour": "dark-brown",
+   "hair_texture": "straight",
+   "eye_shape": "wide-set",
+   "eye_colour": "brown",
+   "face_shape": "round",
+   "complexion": "ruddy",
+   "nose": "small, neat",
+   "mouth": "wide",
+   "jaw": "round"
+  },
+  "clothing": "A gown of plum diapered silk with a high-waisted gown and a jewelled stomacher, and long fitted sleeves, the shoulders covered by a linen chemise, a fur-trimmed overgown, and a silver crescent pendant.",
+  "physical_description": "",
+  "fit": {
+   "target_cm": 119,
+   "got_cm": 119.0,
+   "d_cm": 0.002,
+   "target_kg": 25.49,
+   "got_kg": 25.489,
+   "d_kg": -0.001,
+   "bmi": 18.0,
+   "h_param": 0.36,
+   "w_param": 1.008,
+   "adiposity": null,
+   "mass_note": "sheet BMI 18.4 is non-physiological at age 8; capped to 18.0 (26.0 kg -> 25.49 kg)",
+   "frame_drift_deg_max": 17.64
+  },
+  "glb": "out/body_5ab027e4-b878-4a8d-a848-b4589f6df64c.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 1443,
+    "triangles_dropped_by_hide_mask": 1163
+   },
+   "garment:shoes": {
+    "vertices": 244,
+    "triangles": 446
+   },
+   "garment:cote": {
+    "vertices": 736,
+    "triangles": 1392
+   },
+   "garment:girdle": {
+    "vertices": 208,
+    "triangles": 358
+   }
+  },
+  "head_plan": {
+   "hair_colour": "dark-brown",
+   "hair_style": "long_loose",
+   "beard": "not rolled",
+   "hair_shells": "off"
+  },
+  "outfit": {
+   "v": 1,
+   "station": "noble",
+   "layers": [
+    {
+     "g": "cote",
+     "slot": "body",
+     "dye": "murrey",
+     "fabric": "wool",
+     "len": "ankle",
+     "sleeve": "tight",
+     "pattern": "plain"
+    }
+   ],
+   "head": {
+    "g": "bare"
+   },
+   "legs": null,
+   "feet": {
+    "g": "shoes",
+    "dye": "madder red",
+    "fabric": "wool"
+   },
+   "belt": {
+    "g": "girdle",
+    "dye": "tawny",
+    "fabric": "wool"
+   },
+   "hair": "long_loose"
+  },
+  "outfit_sentence": "An ankle-length murrey wool cote with tight sleeves, with a girdle, bareheaded with long loose hair, and madder red leather shoes.",
+  "built": [
+   {
+    "garment": "cote",
+    "params": {
+     "len": "ankle",
+     "sleeve": "tight"
+    },
+    "dye": "murrey",
+    "hex": "#6b2d42",
+    "fabric": "wool"
+   },
+   {
+    "garment": "shoes",
+    "params": {},
+    "dye": "madder red",
+    "hex": "#9b382c",
+    "fabric": "wool"
+   },
+   {
+    "garment": "girdle",
+    "params": {},
+    "dye": "tawny",
+    "hex": "#a05a2c",
+    "fabric": "wool"
+   }
+  ],
+  "not_built_yet": [],
+  "hidden_layers": [],
+  "dressed_glb": "out/dressed_5ab027e4-b878-4a8d-a848-b4589f6df64c.glb"
+ },
+ {
+  "cid": "neutral",
+  "category": "neutral",
+  "name": "Neutral adult",
+  "why": "gender 0.5, average everything: the body every garment is authored on",
+  "gender": "Neutral",
+  "age": 28,
+  "is_noble": false,
+  "roles": [],
+  "titles": [],
+  "physical_traits": [],
+  "pregnant": false,
+  "clothing": "",
+  "physique": {
+   "height_cm": 166,
+   "weight_kg": 62,
+   "body_fat": "average",
+   "body_shape": "average",
+   "shoulders": "average",
+   "chest": "average",
+   "arms": "average",
+   "waist": "average",
+   "hips": "average",
+   "legs": "proportionate",
+   "feet": "average",
+   "bust": "modest",
+   "face_shape": "oval"
+  },
+  "fit": {
+   "target_cm": 166,
+   "got_cm": 166.65,
+   "d_cm": 0.652,
+   "target_kg": 62.0,
+   "got_kg": 60.835,
+   "d_kg": -1.165,
+   "bmi": 21.9,
+   "h_param": 0.344,
+   "w_param": 0.623,
+   "adiposity": null,
+   "mass_note": null,
+   "frame_drift_deg_max": 1.25
+  },
+  "glb": "out/body_neutral.glb",
+  "parts": {
+   "body": {
+    "vertices": 1305,
+    "triangles": 2606
+   }
+  }
+ }
+]

@@ -1,0 +1,259 @@
+/* ---- the Towns book's leaves (Towns missing pieces B10, 2026-11-12) -------------------------
+   The right page's leaf row and the four drill-ins: people, places, matters, works. The folio's
+   own tokens and sizes (folio.css); the window mounts under #ui, so the UI scale zooms it. */
+
+.tw-tabs {
+  padding: 8px 30px;
+}
+.tw-tabs .fo-cap {
+  flex-wrap: wrap;
+}
+.tw-tabn {
+  margin-left: 2px;
+  font: 600 12px/1 var(--fo-sans);
+  font-style: normal;
+  opacity: 0.8;
+}
+
+/* people: a quiet grid of faces, each a door to the dossier */
+.tw-souls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 10px;
+  margin: 4px 0 6px;
+}
+.fw .tw-soul {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--fo-ink);
+  cursor: pointer;
+}
+.fw .tw-soul:hover {
+  background: var(--fo-tile);
+  border-color: var(--fo-line);
+}
+.tw-soult {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tw-souln {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 600 15.5px/1.25 var(--fo-serif);
+  color: var(--fo-ink);
+}
+.tw-souln.unk {
+  font-style: italic;
+  font-weight: 500;
+  color: var(--fo-muted);
+}
+.tw-soulw {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: italic 13.5px/1.3 var(--fo-serif);
+  color: var(--fo-dim);
+}
+
+/* places: the directory's groups, a sign and a name per row, in two columns where the page is wide */
+.tw-pcols {
+  columns: 2 300px;
+  column-gap: 32px;
+}
+.fw .tw-pcols .cw-sec.tw-pgroup {
+  margin: 0 0 12px;
+  break-inside: avoid-column;
+}
+.tw-pgroup .tw-quarter:first-child {
+  margin-top: 0;
+}
+.tw-place {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0 3px 4px;
+}
+.tw-picon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.tw-pt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+.tw-pn {
+  font: 16px/1.35 var(--fo-serif);
+  color: var(--fo-ink);
+}
+.tw-pk {
+  font: italic 14px/1.35 var(--fo-serif);
+  color: var(--fo-dim);
+}
+
+/* matters: one row each, the whole row the door */
+.fw .tw-matter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 2px 0;
+  padding: 8px 10px;
+  background: none;
+  border: 1px solid var(--fo-rule);
+  border-radius: 6px;
+  text-align: left;
+  color: var(--fo-ink);
+  cursor: pointer;
+}
+.fw .tw-matter:hover {
+  background: var(--fo-tile);
+  border-color: var(--fo-gilt-in);
+}
+.tw-mglyph .fo-ico,
+.tw-mgo .fo-ico {
+  width: 18px;
+  height: 18px;
+  color: var(--fo-gilt);
+}
+.tw-mgo {
+  margin-left: auto;
+  opacity: 0.6;
+}
+.tw-mt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tw-ml {
+  font: 16px/1.35 var(--fo-serif);
+}
+.tw-ms {
+  font: italic 13.5px/1.3 var(--fo-serif);
+  color: var(--fo-dim);
+}
+
+/* works: the work in hand, then the few that may be ordered */
+.tw-wintro {
+  margin: 0 0 12px;
+}
+.tw-wlive {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.tw-wlt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tw-bar {
+  height: 6px;
+  margin: 4px 0 6px;
+  background: var(--fo-well);
+  border: 1px solid var(--fo-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.tw-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--fo-gold);
+}
+.tw-wart {
+  flex: none;
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  color: var(--fo-gilt);
+}
+.tw-wart svg {
+  width: 100%;
+  height: 100%;
+}
+.tw-work {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--fo-rule);
+}
+.tw-work:last-of-type {
+  border-bottom: 0;
+}
+.tw-work.off .tw-wart {
+  opacity: 0.45;
+}
+.tw-wt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tw-wn {
+  font: 600 16px/1.3 var(--fo-serif);
+  color: var(--fo-ink);
+}
+.tw-work.off .tw-wn {
+  color: var(--fo-muted);
+}
+.tw-wd {
+  font: italic 14px/1.35 var(--fo-serif);
+  color: var(--fo-muted);
+}
+.tw-wc {
+  margin-top: 2px;
+  font: 13.5px/1.3 var(--fo-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--fo-beat);
+}
+.tw-wy {
+  margin-top: 2px;
+  font: italic 14px/1.35 var(--fo-serif);
+  color: var(--fo-dim);
+}
+.tw-wt .lw-note {
+  margin-top: 4px;
+}
+.lw .tp-chip.tw-wgo {
+  flex: none;
+  min-width: 148px;
+  white-space: nowrap;
+}
+.lw .tp-chip.tw-wgo:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* the town's fortune (user 11-15): the state as a small-capital word in the line's own run, then
+   its reasons; gilt when it thrives, the ink when it holds, the rubric when it fails. No box. */
+.tw-fort {
+  font: 700 15px/1 var(--fo-sc);
+  letter-spacing: 0.04em;
+  color: var(--fo-ink);
+}
+.tw-fort.is-thriving {
+  color: var(--fo-gilt);
+}
+.tw-fort.is-failing {
+  color: var(--fo-rubric);
+}
+
+@media (max-width: 820px) {
+  .tw-tabs {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .tw-work {
+    flex-wrap: wrap;
+  }
+}

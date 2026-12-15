@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(agy -p:*)",
+      "Bash(agy models)",
+      "Bash(agy --version)",
+      "Bash(agy install)",
+      "mcp__agy-bridge__analyze_files",
+      "mcp__agy-bridge__deep_search",
+      "mcp__agy-bridge__web_lookup",
+      "mcp__agy-bridge__adversarial_review",
+      "mcp__agy-bridge__follow_up",
+      "mcp__agy-bridge__delegate",
+      "PowerShell($p8000 = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue; $p5173 = Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue; \"backend8000: $\\($null -ne $p8000\\)  client5173: $\\($null -ne $p5173\\)\")",
+      "PowerShell(& \"C:\\\\Users\\\\afoot\\\\Documents\\\\Project Sovereign\\\\backend\\\\.venv\\\\Scripts\\\\python.exe\" \"C:\\\\Users\\\\afoot\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-afoot-Documents-Project-Sovereign\\\\7a6c834b-2267-4d1d-9066-788d9c88e1ca\\\\scratchpad\\\\db_check.py\")",
+      "PowerShell(& \"C:\\\\Users\\\\afoot\\\\Documents\\\\Project Sovereign\\\\backend\\\\.venv\\\\Scripts\\\\python.exe\" -u \"C:\\\\Users\\\\afoot\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-afoot-Documents-Project-Sovereign\\\\7a6c834b-2267-4d1d-9066-788d9c88e1ca\\\\scratchpad\\\\time_city_gen.py\")",
+      "PowerShell($env:SOVEREIGN_NO_LLM='1'; Set-Location \"C:\\\\Users\\\\afoot\\\\Documents\\\\Project Sovereign\\\\backend\"; & .venv\\\\Scripts\\\\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000)",
+      "PowerShell($ok = $false; for \\($i = 0; $i -lt 40; $i++\\) { try { Invoke-WebRequest -UseBasicParsing \"http://127.0.0.1:8000/api/health\" -TimeoutSec 2 | Out-Null; $ok = $true; break } catch { Start-Sleep -Milliseconds 1500 } }; \"health: $ok\")",
+      "PowerShell($sw = [System.Diagnostics.Stopwatch]::StartNew\\(\\); $r = Invoke-WebRequest -UseBasicParsing \"http://127.0.0.1:8000/api/world/settlement/loc_ae9914ae-a924-403c-b285-a1ae271f90a5\" -TimeoutSec 590; $sw.Stop\\(\\); $j = $r.Content | ConvertFrom-Json; \"CACHED Dorburg: HTTP $\\($r.StatusCode\\) in $\\([math]::Round\\($sw.Elapsed.TotalSeconds,1\\)\\)s  structures=$\\($j.structures.Count\\)  generated=$\\($j.generated\\)  terrain=$\\($null -ne $j.terrain\\)\")",
+      "PowerShell($sw = [System.Diagnostics.Stopwatch]::StartNew\\(\\); try { $r = Invoke-WebRequest -UseBasicParsing \"http://127.0.0.1:8000/api/world/settlement/loc_384f1b4c-5c10-4a0a-b176-261b459ef375\" -TimeoutSec 590; $sw.Stop\\(\\); $j = $r.Content | ConvertFrom-Json; \"FRESH Hillburg: HTTP $\\($r.StatusCode\\) in $\\([math]::Round\\($sw.Elapsed.TotalSeconds,1\\)\\)s  structures=$\\($j.structures.Count\\)  generated=$\\($j.generated\\)\" } catch { $sw.Stop\\(\\); \"FRESH Hillburg FAILED after $\\([math]::Round\\($sw.Elapsed.TotalSeconds,1\\)\\)s : $\\($_.Exception.Message\\)\" })",
+      "PowerShell(Get-NetTCPConnection *)",
+      "Bash(awk -F: '$1 > 5700')",
+      "PowerShell(Set-Location \"C:\\\\Users\\\\afoot\\\\Documents\\\\Project Sovereign\\\\game\"; & \"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 5.1\\\\blender.exe\" --background --factory-startup --python tools/figures/build_figures.py -- --mode preview 2>&1 | Select-String -Pattern \"\\\\[mesh\\\\]|\\\\[preview\\\\]|Error|Traceback\" | ForEach-Object { $_.Line })",
+      "PowerShell(& \"C:\\\\Users\\\\afoot\\\\Documents\\\\Project Sovereign\\\\backend\\\\.venv\\\\Scripts\\\\python.exe\" \"C:\\\\Users\\\\afoot\\\\.claude\\\\jobs\\\\db9aa202\\\\tmp\\\\make_viewer.py\")",
+      "PowerShell(& \"C:\\\\Users\\\\afoot\\\\Documents\\\\Project Sovereign\\\\backend\\\\.venv\\\\Scripts\\\\python.exe\" \"C:\\\\Users\\\\afoot\\\\.claude\\\\jobs\\\\db9aa202\\\\tmp\\\\make_viewer.py\"; node \"$env:TEMP\\\\viewer_gpu.js\")",
+      "Bash(curl -s -m 4 \"http://127.0.0.1:8000/api/idle/log\")",
+      "Bash(python -c ' *)",
+      "PowerShell(git *)"
+    ]
+  }
+}

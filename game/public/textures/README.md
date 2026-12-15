@@ -1,0 +1,1 @@
+﻿Drop tiling PNG overrides here: floor_planks.png, floor_stone.png, floor_dirt.png, floor_rushes.png, floor_carpet.png. Missing files fall back to the procedural painters (src/render/interiorStyles.ts). Candidates live in assets/'Grounds 1-100' and assets/Dirt.

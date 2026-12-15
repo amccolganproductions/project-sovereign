@@ -1,0 +1,90 @@
+{
+  "world_name": "Tutrix",
+  "seed": null,
+  "map": {
+    "width": 1600,
+    "height": 900,
+    "num_counties": 150,
+    "num_duchies": 15,
+    "num_kingdoms": 4
+  },
+  "player": {
+    "first_name": "Prima",
+    "dynasty": "",
+    "age": 34,
+    "gender": "Female",
+    "marital_status": "widowed",
+    "religion_id": "rel_norse",
+    "family_preset": "custom",
+    "family_custom": {
+      "father": false,
+      "mother": false,
+      "brothers": 0,
+      "sisters": 0,
+      "children": 2,
+      "concubines": 0,
+      "twin": "none",
+      "father_age": null,
+      "mother_age": null,
+      "brother_ages": [],
+      "sister_ages": [],
+      "child_ages": [
+        9,
+        6
+      ],
+      "child_parents": [],
+      "lover_child_known": null
+    },
+    "traits": [
+      "Ambitious",
+      "Witty",
+      "Paranoid"
+    ],
+    "physical_traits": [],
+    "hidden_traits": [
+      "Adulterer"
+    ],
+    "sexuality": "Heterosexual",
+    "backstory": "",
+    "spouse": {},
+    "household": {
+      "extra_wives": 0,
+      "concubines": 0,
+      "wife_ages": [],
+      "concubine_ages": []
+    },
+    "realm_religion_id": "rel_norse",
+    "ruler_tier": "King",
+    "starting_wealth": "rich",
+    "capital_name": "Primerose",
+    "country_style": "default",
+    "scandal_level": "lurid",
+    "romantic_past": "fate",
+    "appearance": {
+      "body_shape": "average",
+      "body_fat": "lean",
+      "shoulders": "average",
+      "chest": "average",
+      "arms": "average",
+      "waist": "average",
+      "hips": "average",
+      "legs": "proportionate",
+      "feet": "average",
+      "buttocks": "average",
+      "bust": "modest",
+      "complexion": "fair",
+      "hair_colour": "dark-brown",
+      "hair_length": "long",
+      "hair_texture": "wavy"
+    },
+    "tastes": {
+      "body_type": "broad",
+      "age_min": 25,
+      "age_max": 45
+    }
+  },
+  "enrich": true,
+  "portraits": true,
+  "kin_marriages": true,
+  "world_faith_mix": "chaos"
+}

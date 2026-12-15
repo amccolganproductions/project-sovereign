@@ -1,0 +1,6 @@
+Tier 2 map:
+
+when a forest spawns in a county, spawns trees where the forest node is.
+Make sure beaches, cliffs, etc, spawn along the coast. Add cliffs and beaches where the nodes generate.
+Only let the hills node spawn where there are hills on the tier 1 map.
+ 

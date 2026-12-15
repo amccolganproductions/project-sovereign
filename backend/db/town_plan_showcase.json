@@ -1,0 +1,1285 @@
+[
+ {
+  "id": "loc_96f1059c-00ff-4be0-84d5-8a9b4c15ed19",
+  "name": "Mid Wick Town",
+  "kind": "Town",
+  "seat": true,
+  "archetype": "river_loop",
+  "section": "River loops",
+  "note": "A flat river town where the river doubles back: the town sits on the neck of the loop.",
+  "setting": {
+   "v": 1,
+   "map_radius": 5.38,
+   "coast": null,
+   "river": {
+    "dist": 0.0,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 139.9
+     },
+     {
+      "bearing_deg": 309.9
+     }
+    ],
+    "flow_bearing_deg": 309.9,
+    "width": 2.76
+   },
+   "relief": {
+    "elevation": 2.1,
+    "relief8": 0.9,
+    "slope": 0.054,
+    "aspect_deg": null,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.218,
+    "by_octant": [
+     0.0,
+     0.005,
+     0.442,
+     0.817,
+     0.761,
+     0.18,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 29.45,
+    "bearing_deg": 215.0
+   },
+   "roads": [
+    {
+     "bearing_deg": 164.4,
+     "class": "local",
+     "to_id": "loc_bb443676-1ca0-4ff5-91b8-2ca39e5cb56b"
+    },
+    {
+     "bearing_deg": 323.1,
+     "class": "local",
+     "to_id": "loc_07cebecd-e2d0-4b4c-983d-61ede78345b7"
+    },
+    {
+     "bearing_deg": 323.1,
+     "class": "local",
+     "to_id": "loc_f61f611d-a58d-4210-983f-d9ec9c44b5bb"
+    }
+   ],
+   "kings_road": null,
+   "site": "river"
+  },
+  "section_intro": "Towns and cities built inside the bend of a river, the river doubling back on itself, with bridges at the neck."
+ },
+ {
+  "id": "loc_bb443676-1ca0-4ff5-91b8-2ca39e5cb56b",
+  "name": "South Mid Wick Town",
+  "kind": "Town",
+  "seat": false,
+  "archetype": "river_loop",
+  "section": "River loops",
+  "note": "The second flat river town of the world, same form on its own river.",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.9,
+   "coast": null,
+   "river": {
+    "dist": 0.0,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 140.1
+     },
+     {
+      "bearing_deg": 320.6
+     }
+    ],
+    "flow_bearing_deg": 319.2,
+    "width": 2.68
+   },
+   "relief": {
+    "elevation": 2.0,
+    "relief8": 1.12,
+    "slope": 0.048,
+    "aspect_deg": null,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.96,
+    "by_octant": [
+     0.934,
+     0.96,
+     0.96,
+     0.96,
+     0.96,
+     0.96,
+     0.89,
+     0.831
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 25.59,
+    "bearing_deg": 214.6
+   },
+   "roads": [
+    {
+     "bearing_deg": 136.8,
+     "class": "local",
+     "to_id": "loc_4f13d481-bdba-4255-ba7e-bf64cfb6cde9"
+    },
+    {
+     "bearing_deg": 291.8,
+     "class": "local",
+     "to_id": "loc_96f1059c-00ff-4be0-84d5-8a9b4c15ed19"
+    },
+    {
+     "bearing_deg": 339.5,
+     "class": "local",
+     "to_id": "loc_ceea8954-dc0c-4eed-bcad-e331052d00f8"
+    }
+   ],
+   "kings_road": null,
+   "site": "river"
+  }
+ },
+ {
+  "id": "loc_23105819-884a-4464-9676-6ec4ff7d769e",
+  "name": "Little Ewewall City",
+  "kind": "City",
+  "seat": true,
+  "archetype": "loop_city",
+  "section": "River loops",
+  "note": "The world's river city on hill ground: the loop cut down into a gorge, the city on the plateau.",
+  "setting": {
+   "v": 1,
+   "map_radius": 12.93,
+   "coast": null,
+   "river": {
+    "dist": 0.0,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 22.5
+     },
+     {
+      "bearing_deg": 124.2
+     },
+     {
+      "bearing_deg": 309.1
+     },
+     {
+      "bearing_deg": 348.3
+     }
+    ],
+    "flow_bearing_deg": 293.0,
+    "width": 2.02
+   },
+   "relief": {
+    "elevation": 4.76,
+    "relief8": 5.44,
+    "slope": 0.278,
+    "aspect_deg": 52.0,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.247,
+    "by_octant": [
+     0.0,
+     0.043,
+     0.229,
+     0.433,
+     0.434,
+     0.231,
+     0.044,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 42.31,
+    "bearing_deg": 199.4
+   },
+   "roads": [
+    {
+     "bearing_deg": 50.1,
+     "class": "kings",
+     "to_id": "loc_058e75e4-611e-496a-a861-122c232db1da"
+    },
+    {
+     "bearing_deg": 57.2,
+     "class": "local",
+     "to_id": "loc_12ecf73f-10fd-4f44-857e-b9039f82b676"
+    },
+    {
+     "bearing_deg": 127.4,
+     "class": "local",
+     "to_id": "loc_bd1ab31f-76d1-4219-8ffc-4b1ca7ce50e9"
+    },
+    {
+     "bearing_deg": 244.5,
+     "class": "kings",
+     "to_id": "loc_3e261485-8192-46fd-afcb-ab0a2dcae6a2"
+    },
+    {
+     "bearing_deg": 264.2,
+     "class": "local",
+     "to_id": "loc_3e261485-8192-46fd-afcb-ab0a2dcae6a2"
+    },
+    {
+     "bearing_deg": 264.3,
+     "class": "local",
+     "to_id": "loc_3e261485-8192-46fd-afcb-ab0a2dcae6a2"
+    },
+    {
+     "bearing_deg": 283.0,
+     "class": "local",
+     "to_id": "loc_35571c43-4435-4187-92fc-0ac73d229db5"
+    }
+   ],
+   "kings_road": "through",
+   "site": "bridge"
+  }
+ },
+ {
+  "id": "synth_loop_city_flat",
+  "name": "Loop City (flat river)",
+  "kind": "City",
+  "seat": true,
+  "archetype": "loop_city",
+  "label": "SYNTHETIC",
+  "section": "River loops",
+  "note": "A big city on a flat plain with a river through it: the loop with room for two bridges.",
+  "setting": {
+   "v": 1,
+   "map_radius": 10.0,
+   "coast": null,
+   "river": {
+    "dist": 0.4,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 20.0
+     },
+     {
+      "bearing_deg": 110.0
+     },
+     {
+      "bearing_deg": 200.0
+     },
+     {
+      "bearing_deg": 300.0
+     }
+    ],
+    "flow_bearing_deg": 200.0,
+    "width": 2.0
+   },
+   "relief": {
+    "elevation": 5.0,
+    "relief8": 0.4,
+    "slope": 0.02,
+    "aspect_deg": null,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": true,
+   "mountains": null,
+   "roads": [
+    {
+     "bearing_deg": 0.0,
+     "class": "kings",
+     "to_id": "loc_x_0"
+    },
+    {
+     "bearing_deg": 170.0,
+     "class": "kings",
+     "to_id": "loc_x_170"
+    },
+    {
+     "bearing_deg": 80.0,
+     "class": "local",
+     "to_id": "loc_x_80"
+    },
+    {
+     "bearing_deg": 260.0,
+     "class": "local",
+     "to_id": "loc_x_260"
+    },
+    {
+     "bearing_deg": 320.0,
+     "class": "local",
+     "to_id": "loc_x_320"
+    }
+   ],
+   "kings_road": "through",
+   "site": "river"
+  }
+ },
+ {
+  "id": "loc_9c7f02e7-6b98-415a-9979-813f93597f9b-21",
+  "name": "Tonwood Town",
+  "kind": "Town",
+  "seat": true,
+  "archetype": "planted_grid",
+  "section": "Walls by cause",
+  "note": "A planted grid on flat land with a king's road, walled: a wall on a plain follows the grid. (The real town is not walled; its id is varied with a suffix so the seed walls it.)",
+  "setting": {
+   "v": 1,
+   "map_radius": 5.39,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 7.05,
+    "relief8": 0.0,
+    "slope": 0.0,
+    "aspect_deg": null,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": true,
+   "mountains": {
+    "dist": 52.07,
+    "bearing_deg": 307.7
+   },
+   "roads": [
+    {
+     "bearing_deg": 77.0,
+     "class": "local",
+     "to_id": "loc_a7fbdcaf-800f-4b78-9c77-64a0b7c676e1"
+    },
+    {
+     "bearing_deg": 88.2,
+     "class": "kings",
+     "to_id": "loc_a7fbdcaf-800f-4b78-9c77-64a0b7c676e1"
+    },
+    {
+     "bearing_deg": 253.8,
+     "class": "local",
+     "to_id": "loc_d93dcb7f-9afe-49e2-a8ac-4ba46846b1a5"
+    },
+    {
+     "bearing_deg": 257.5,
+     "class": "kings",
+     "to_id": "loc_d44b66c8-a5e2-44ec-95fe-1a253e92f153"
+    }
+   ],
+   "kings_road": "through",
+   "site": "road"
+  },
+  "section_intro": "The same question for each place: what is the wall FOR? Plain land gets a wall that follows the town, water and cliffs stand in for stone."
+ },
+ {
+  "id": "loc_d674abd0-1a95-498c-9430-ef6578ca0cfc",
+  "name": "Edgeholm Town",
+  "kind": "Town",
+  "seat": true,
+  "archetype": "port_town",
+  "section": "Walls by cause",
+  "note": "A walled port: the harbour is the defence on one side, the curtain ends on the quay.",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.17,
+   "coast": {
+    "dist": 2.24,
+    "bearing_deg": 153.4,
+    "kind": "beach",
+    "lake": false
+   },
+   "river": null,
+   "relief": {
+    "elevation": 2.02,
+    "relief8": 3.08,
+    "slope": 0.49,
+    "aspect_deg": 169.6,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": null,
+   "roads": [
+    {
+     "bearing_deg": 81.3,
+     "class": "local",
+     "to_id": "loc_88d749ce-2462-4cb8-a394-420001900bc7"
+    },
+    {
+     "bearing_deg": 344.6,
+     "class": "local",
+     "to_id": "loc_4cf4fdb7-a049-464a-8410-60cbd5c2f024"
+    }
+   ],
+   "kings_road": null,
+   "site": "harbour"
+  }
+ },
+ {
+  "id": "loc_cf717419-d722-4235-a7a8-bc887c483aea",
+  "name": "West Walstow City",
+  "kind": "City",
+  "seat": true,
+  "archetype": "port_city",
+  "section": "Walls by cause",
+  "note": "A walled port city: wall inland, water on the seaward side.",
+  "setting": {
+   "v": 1,
+   "map_radius": 11.8,
+   "coast": {
+    "dist": 2.24,
+    "bearing_deg": 26.6,
+    "kind": "beach",
+    "lake": false
+   },
+   "river": null,
+   "relief": {
+    "elevation": 1.36,
+    "relief8": 1.96,
+    "slope": 0.313,
+    "aspect_deg": 13.2,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.032,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.376,
+     0.135
+    ]
+   },
+   "open": true,
+   "mountains": null,
+   "roads": [
+    {
+     "bearing_deg": 108.4,
+     "class": "border",
+     "to_id": "loc_fbdac8ca-2cb6-44a9-b959-643baac26360"
+    },
+    {
+     "bearing_deg": 143.3,
+     "class": "border",
+     "to_id": "loc_bb61d9e5-3b50-481b-9e2b-ffc5cb175cab"
+    },
+    {
+     "bearing_deg": 227.4,
+     "class": "local",
+     "to_id": "loc_a1ae9d62-98c5-4608-b81b-db3a232023c5"
+    },
+    {
+     "bearing_deg": 296.7,
+     "class": "local",
+     "to_id": "loc_6978ad9f-07a1-4f7c-8ca8-ddae15bcd046"
+    }
+   ],
+   "kings_road": null,
+   "site": "harbour"
+  }
+ },
+ {
+  "id": "loc_edef842e-9f52-4c0e-b110-23e808ee46bb-38",
+  "name": "Beckdale Town",
+  "kind": "Town",
+  "seat": true,
+  "archetype": "bridge_town",
+  "section": "Walls by cause",
+  "note": "A bridge town on a river: the river guards one side, a curtain the rest. (The real town is not walled; its id is varied with a suffix so the seed walls it.)",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.58,
+   "coast": null,
+   "river": {
+    "dist": 0.0,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 84.5
+     },
+     {
+      "bearing_deg": 277.2
+     }
+    ],
+    "flow_bearing_deg": 97.8,
+    "width": 2.63
+   },
+   "relief": {
+    "elevation": 3.42,
+    "relief8": 3.09,
+    "slope": 0.222,
+    "aspect_deg": 16.0,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 26.47,
+    "bearing_deg": 228.3
+   },
+   "roads": [
+    {
+     "bearing_deg": 98.1,
+     "class": "local",
+     "to_id": "loc_edada160-a010-461b-832a-b822f87e46ff"
+    },
+    {
+     "bearing_deg": 141.3,
+     "class": "kings",
+     "to_id": "loc_34585f62-4db3-4a97-9e55-b94811b341b6"
+    },
+    {
+     "bearing_deg": 150.3,
+     "class": "local",
+     "to_id": "loc_34585f62-4db3-4a97-9e55-b94811b341b6"
+    },
+    {
+     "bearing_deg": 302.7,
+     "class": "local",
+     "to_id": "loc_cc8fe3da-97eb-459f-a2ab-41e3d8682a07"
+    },
+    {
+     "bearing_deg": 331.3,
+     "class": "kings",
+     "to_id": "loc_0bfc032d-79d4-4c13-8fa8-4f074e1d8df2"
+    }
+   ],
+   "kings_road": "through",
+   "site": "bridge"
+  }
+ },
+ {
+  "id": "loc_cf150ca0-6e72-4884-bc74-b74abdce0cc8",
+  "name": "Tonfield City",
+  "kind": "City",
+  "seat": true,
+  "archetype": "cathedral_city",
+  "section": "Walls by cause",
+  "note": "A plain cathedral city: the round wall of an old city.",
+  "setting": {
+   "v": 1,
+   "map_radius": 10.74,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 7.47,
+    "relief8": 0.21,
+    "slope": 0.01,
+    "aspect_deg": null,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": true,
+   "mountains": {
+    "dist": 54.08,
+    "bearing_deg": 349.5
+   },
+   "roads": [
+    {
+     "bearing_deg": 118.8,
+     "class": "kings",
+     "to_id": "loc_7a22d198-a488-4c7b-9520-de48ea7f01be"
+    },
+    {
+     "bearing_deg": 120.3,
+     "class": "local",
+     "to_id": "loc_25abe6e3-6c8f-41b9-a028-5bae448d1ea0"
+    },
+    {
+     "bearing_deg": 120.3,
+     "class": "local",
+     "to_id": "loc_25abe6e3-6c8f-41b9-a028-5bae448d1ea0"
+    },
+    {
+     "bearing_deg": 139.8,
+     "class": "local",
+     "to_id": "loc_89c38e43-49d1-4d87-b5ea-881e97811d8e"
+    },
+    {
+     "bearing_deg": 305.7,
+     "class": "local",
+     "to_id": "loc_af9f59af-267f-4b35-8f7b-9cdd048f0b25"
+    },
+    {
+     "bearing_deg": 313.5,
+     "class": "kings",
+     "to_id": "loc_af9f59af-267f-4b35-8f7b-9cdd048f0b25"
+    }
+   ],
+   "kings_road": "through",
+   "site": "road"
+  }
+ },
+ {
+  "id": "loc_9f48c65a-5d9d-46d0-b673-1a6a7a4971ca",
+  "name": "Deepford City",
+  "kind": "City",
+  "seat": true,
+  "archetype": "cathedral_city",
+  "section": "Walls by cause",
+  "note": "A second plain city: does its wall follow the shape of the streets?",
+  "setting": {
+   "v": 1,
+   "map_radius": 9.66,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 8.24,
+    "relief8": 1.16,
+    "slope": 0.048,
+    "aspect_deg": 323.6,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.763,
+    "by_octant": [
+     0.632,
+     0.251,
+     0.194,
+     0.323,
+     0.804,
+     0.96,
+     0.96,
+     0.96
+    ]
+   },
+   "open": false,
+   "mountains": null,
+   "roads": [
+    {
+     "bearing_deg": 144.1,
+     "class": "kings",
+     "to_id": "loc_7531d1a6-28df-4d27-93b5-fc2de6e0a0cf"
+    },
+    {
+     "bearing_deg": 168.5,
+     "class": "local",
+     "to_id": "loc_319cb1b5-47e9-4ab4-ac62-41f859f03520"
+    },
+    {
+     "bearing_deg": 277.7,
+     "class": "border",
+     "to_id": "loc_11c9d91f-ed2d-4623-a1f8-39f7432d755f"
+    },
+    {
+     "bearing_deg": 327.7,
+     "class": "local",
+     "to_id": "loc_7f84dd85-c8e2-4147-a5a1-b07d2ff18304"
+    },
+    {
+     "bearing_deg": 339.5,
+     "class": "kings",
+     "to_id": "loc_7f84dd85-c8e2-4147-a5a1-b07d2ff18304"
+    }
+   ],
+   "kings_road": "through",
+   "site": "road"
+  }
+ },
+ {
+  "id": "loc_c1189194-78a0-4a64-bdc0-628b40fbd7ed",
+  "name": "Marshton City",
+  "kind": "City",
+  "seat": true,
+  "archetype": "hill_city",
+  "section": "Walls by cause",
+  "note": "A city on its hill: wall along the crest.",
+  "setting": {
+   "v": 1,
+   "map_radius": 9.43,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 9.5,
+    "relief8": 2.44,
+    "slope": 0.19,
+    "aspect_deg": 65.1,
+    "hilltop": false
+   },
+   "on_hills": false,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": true,
+   "mountains": {
+    "dist": 28.82,
+    "bearing_deg": 45.2
+   },
+   "roads": [
+    {
+     "bearing_deg": 143.9,
+     "class": "kings",
+     "to_id": "loc_74ee9fc4-3189-4862-ade8-fe51909e8d0d"
+    },
+    {
+     "bearing_deg": 154.3,
+     "class": "local",
+     "to_id": "loc_74ee9fc4-3189-4862-ade8-fe51909e8d0d"
+    },
+    {
+     "bearing_deg": 294.0,
+     "class": "kings",
+     "to_id": "loc_b5ffe16d-7626-405c-a72a-888557f8e771"
+    },
+    {
+     "bearing_deg": 346.1,
+     "class": "local",
+     "to_id": "loc_5b87daf0-fef8-43b9-b94b-fadfa5c02743"
+    },
+    {
+     "bearing_deg": 357.8,
+     "class": "local",
+     "to_id": "loc_5b87daf0-fef8-43b9-b94b-fadfa5c02743"
+    },
+    {
+     "bearing_deg": 359.6,
+     "class": "local",
+     "to_id": "loc_b33d60b2-db35-4413-8124-a5e9b51c4298"
+    }
+   ],
+   "kings_road": "through",
+   "site": "road"
+  }
+ },
+ {
+  "id": "loc_88ef161d-3e84-4236-a93e-9d6f36eacba2-c",
+  "name": "Stanholm Town",
+  "kind": "Town",
+  "seat": true,
+  "archetype": "hillside_town",
+  "section": "Hill and valley",
+  "note": "A hillside town on hill ground: benches and lanes along the contours. (The real town is not walled; its id is varied with a suffix so the seed walls it.)",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.04,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 11.96,
+    "relief8": 2.94,
+    "slope": 0.282,
+    "aspect_deg": 240.8,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.467,
+    "by_octant": [
+     0.014,
+     0.166,
+     0.836,
+     0.958,
+     0.949,
+     0.568,
+     0.057,
+     0.005
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 38.57,
+    "bearing_deg": 30.2
+   },
+   "roads": [
+    {
+     "bearing_deg": 105.0,
+     "class": "local",
+     "to_id": "loc_b2ce4f9f-92d3-46f4-b868-f4053eb21ab7"
+    },
+    {
+     "bearing_deg": 274.6,
+     "class": "border",
+     "to_id": "loc_1c2b6695-0e4a-4f57-98ce-5cbb4357eff8"
+    },
+    {
+     "bearing_deg": 349.0,
+     "class": "local",
+     "to_id": "loc_242184fa-3376-4f3e-85c8-64513137f1ea"
+    },
+    {
+     "bearing_deg": 349.0,
+     "class": "local",
+     "to_id": "loc_2a2b66a2-1752-4648-bcf4-96e0bd27237d"
+    }
+   ],
+   "kings_road": null,
+   "site": "open"
+  },
+  "section_intro": "Slope shapes the town: lanes run along the contour, cliffs are left bare, the market sits on the widest level shelf."
+ },
+ {
+  "id": "loc_5c3d3277-eae9-44ed-abea-949887ebb837",
+  "name": "North New Hill Town",
+  "kind": "Town",
+  "seat": false,
+  "archetype": "hillside_town",
+  "section": "Hill and valley",
+  "note": "Another hillside town, with five roads coming in.",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.33,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 10.37,
+    "relief8": 3.87,
+    "slope": 0.244,
+    "aspect_deg": 75.9,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 50.26,
+    "bearing_deg": 130.7
+   },
+   "roads": [
+    {
+     "bearing_deg": 47.1,
+     "class": "kings",
+     "to_id": "loc_0a30d3af-449e-4912-8e4f-90b078f370ff"
+    },
+    {
+     "bearing_deg": 185.2,
+     "class": "kings",
+     "to_id": "loc_84a456a4-19b7-4b9d-b13e-7b2102046a5b"
+    },
+    {
+     "bearing_deg": 194.3,
+     "class": "kings",
+     "to_id": "loc_84a456a4-19b7-4b9d-b13e-7b2102046a5b"
+    },
+    {
+     "bearing_deg": 229.0,
+     "class": "kings",
+     "to_id": "loc_84a456a4-19b7-4b9d-b13e-7b2102046a5b"
+    },
+    {
+     "bearing_deg": 255.9,
+     "class": "local",
+     "to_id": "loc_84a456a4-19b7-4b9d-b13e-7b2102046a5b"
+    }
+   ],
+   "kings_road": "through",
+   "site": "road"
+  }
+ },
+ {
+  "id": "loc_071709a9-328c-431b-b6e3-fb892d148ce8",
+  "name": "Mid Field Town",
+  "kind": "Town",
+  "seat": false,
+  "archetype": "crag_town",
+  "section": "Hill and valley",
+  "note": "A crag town: the cliff should read as a cliff.",
+  "setting": {
+   "v": 1,
+   "map_radius": 12.53,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 10.93,
+    "relief8": 4.3,
+    "slope": 0.325,
+    "aspect_deg": 22.8,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 53.12,
+    "bearing_deg": 247.6
+   },
+   "roads": [
+    {
+     "bearing_deg": 84.0,
+     "class": "kings",
+     "to_id": "loc_758b019f-b271-4cae-94cc-0dc452394140"
+    },
+    {
+     "bearing_deg": 266.9,
+     "class": "kings",
+     "to_id": "loc_d2759026-8846-49df-a85a-564b508b7e79"
+    },
+    {
+     "bearing_deg": 269.5,
+     "class": "local",
+     "to_id": "loc_d2759026-8846-49df-a85a-564b508b7e79"
+    }
+   ],
+   "kings_road": "through",
+   "site": "road"
+  }
+ },
+ {
+  "id": "loc_cbc2885d-946f-40ba-a736-80ad884bc2ba",
+  "name": "High Burg Town",
+  "kind": "Town",
+  "seat": true,
+  "archetype": "crag_town",
+  "section": "Hill and valley",
+  "note": "A crag town by the coast.",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.13,
+   "coast": {
+    "dist": 2.24,
+    "bearing_deg": 153.4,
+    "kind": "beach",
+    "lake": false
+   },
+   "river": null,
+   "relief": {
+    "elevation": 2.42,
+    "relief8": 3.5,
+    "slope": 0.687,
+    "aspect_deg": 169.7,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.229,
+    "by_octant": [
+     0.916,
+     0.467,
+     0.009,
+     0.0,
+     0.0,
+     0.0,
+     0.103,
+     0.855
+    ]
+   },
+   "open": false,
+   "mountains": null,
+   "roads": [
+    {
+     "bearing_deg": 9.0,
+     "class": "local",
+     "to_id": "loc_daf42462-5efb-4b56-a134-8990b2f5cf31"
+    }
+   ],
+   "kings_road": null,
+   "site": "harbour"
+  }
+ },
+ {
+  "id": "loc_a970d7bd-3d5b-4c2d-9764-f5965e40ec7d",
+  "name": "North Over Wick Town",
+  "kind": "Town",
+  "seat": false,
+  "archetype": "crag_town",
+  "section": "Hill and valley",
+  "note": "A crag town on a river.",
+  "setting": {
+   "v": 1,
+   "map_radius": 5.84,
+   "coast": null,
+   "river": {
+    "dist": 0.0,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 9.2
+     },
+     {
+      "bearing_deg": 188.2
+     }
+    ],
+    "flow_bearing_deg": 8.5,
+    "width": 2.07
+   },
+   "relief": {
+    "elevation": 3.87,
+    "relief8": 3.63,
+    "slope": 0.25,
+    "aspect_deg": 274.8,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 50.26,
+    "bearing_deg": 158.0
+   },
+   "roads": [
+    {
+     "bearing_deg": 30.2,
+     "class": "local",
+     "to_id": "loc_44963556-3806-404c-9324-349d9013caf5"
+    },
+    {
+     "bearing_deg": 203.6,
+     "class": "local",
+     "to_id": "loc_7cdae59c-865a-4246-9d17-08dd68b53163"
+    },
+    {
+     "bearing_deg": 203.6,
+     "class": "local",
+     "to_id": "loc_e7f39f2d-a9fa-4ac8-9d94-629bbe06762f"
+    }
+   ],
+   "kings_road": null,
+   "site": "river"
+  }
+ },
+ {
+  "id": "loc_35571c43-4435-4187-92fc-0ac73d229db5",
+  "name": "West Little Ewewall Town",
+  "kind": "Town",
+  "seat": false,
+  "archetype": "valley_string",
+  "section": "Hill and valley",
+  "note": "A town strung along a river valley between hills.",
+  "setting": {
+   "v": 1,
+   "map_radius": 11.63,
+   "coast": {
+    "dist": 10.44,
+    "bearing_deg": 344.5,
+    "kind": "beach",
+    "lake": false
+   },
+   "river": {
+    "dist": 0.0,
+    "through": true,
+    "crossings": [
+     {
+      "bearing_deg": 85.7
+     },
+     {
+      "bearing_deg": 137.5
+     }
+    ],
+    "flow_bearing_deg": 315.1,
+    "width": 2.12
+   },
+   "relief": {
+    "elevation": 3.7,
+    "relief8": 6.8,
+    "slope": 0.338,
+    "aspect_deg": 19.6,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.001,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.091,
+     0.078,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 47.86,
+    "bearing_deg": 202.9
+   },
+   "roads": [
+    {
+     "bearing_deg": 149.5,
+     "class": "local",
+     "to_id": "loc_23105819-884a-4464-9676-6ec4ff7d769e"
+    },
+    {
+     "bearing_deg": 183.7,
+     "class": "local",
+     "to_id": "loc_3e261485-8192-46fd-afcb-ab0a2dcae6a2"
+    },
+    {
+     "bearing_deg": 184.2,
+     "class": "local",
+     "to_id": "loc_3e261485-8192-46fd-afcb-ab0a2dcae6a2"
+    }
+   ],
+   "kings_road": null,
+   "site": "river"
+  }
+ },
+ {
+  "id": "synth_spur_town",
+  "name": "Spur Town (steep)",
+  "kind": "Town",
+  "seat": null,
+  "archetype": "hillside_town",
+  "label": "SYNTHETIC",
+  "section": "Hill and valley",
+  "note": "A steep hill with a mountain behind: the town on the shoulder, one gentle approach.",
+  "setting": {
+   "v": 1,
+   "map_radius": 6.2,
+   "coast": null,
+   "river": null,
+   "relief": {
+    "elevation": 9.0,
+    "relief8": 3.6,
+    "slope": 0.22,
+    "aspect_deg": 135.0,
+    "hilltop": false
+   },
+   "on_hills": true,
+   "woods": {
+    "density": 0.0,
+    "by_octant": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "open": false,
+   "mountains": {
+    "dist": 14.0,
+    "bearing_deg": 300.0
+   },
+   "roads": [
+    {
+     "bearing_deg": 45.0,
+     "class": "local",
+     "to_id": "loc_x_45"
+    },
+    {
+     "bearing_deg": 225.0,
+     "class": "local",
+     "to_id": "loc_x_225"
+    },
+    {
+     "bearing_deg": 315.0,
+     "class": "border",
+     "to_id": "loc_x_315"
+    }
+   ],
+   "kings_road": null,
+   "site": "open"
+  }
+ }
+]

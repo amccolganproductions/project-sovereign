@@ -1,0 +1,253 @@
+THIRD-PARTY LICENSES AND NOTICES
+================================
+
+Project Sovereign itself is source-available software licensed under the
+PolyForm Noncommercial License 1.0.0, with an additional permission for
+gameplay streaming and video creation (see LICENSE).
+
+Project Sovereign bundles or downloads third-party software, AI models,
+3D meshes/animations, fonts, and runtime libraries under their respective
+licenses listed below. Nothing in Project Sovereign's license restricts any
+rights granted to you by these upstream licenses.
+
+---------------------------------------------------------------------------
+1. AI DIALOGUE MODELS (Downloaded on first launch or optionally bundled)
+---------------------------------------------------------------------------
+
+Gemma 4 QAT Models (E4B-IT, 26B-A4B-IT, 31B-IT)
+  Files:    gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf, mtp-gemma-4-E4B-it.gguf,
+            gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf, mtp-gemma-4-26B-A4B-it.gguf,
+            gemma-4-31B-it-qat-UD-Q4_K_XL.gguf
+  Authors:  Google LLC (base Gemma 4 models); Unsloth AI (GGUF quantizations)
+  Source:   https://huggingface.co/unsloth
+  License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+---------------------------------------------------------------------------
+2. PORTRAIT GENERATION & FACE DETECTION MODELS (Local Edition)
+---------------------------------------------------------------------------
+
+Z-Image-Turbo
+  File:     backend/models/diffusion_models/z_image_turbo_int8_convrot.safetensors
+  License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+Qwen3-4B Text Encoder
+  File:     backend/models/text_encoders/qwen_3_4b_fp8_mixed.safetensors
+  Authors:  Qwen Team, Alibaba Cloud
+  License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+FLUX.1-schnell Autoencoder (AE)
+  File:     backend/models/vae/ae.safetensors
+  Authors:  Black Forest Labs
+  License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+YuNet Face Detector
+  File:     backend/models/face_detection_yunet.onnx
+  Authors:  OpenCV Zoo / Shiqi Yu and contributors
+  Source:   https://github.com/opencv/opencv_zoo
+  License:  MIT License
+
+---------------------------------------------------------------------------
+3. 3D BODY BAKER, MESHES & ANIMATIONS
+---------------------------------------------------------------------------
+
+ANNY (0.6.0)
+  Location: runtime/anny, spikes/mannequin
+  Authors:  Copyright (C) 2025 NAVER Corporation
+  Source:   https://github.com/naver/anny
+  License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  Note:     Optional non-commercial smpl/smplx extras are NOT used or bundled.
+
+SOMA-X (soma.pth)
+  License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+MakeHuman / MPFB2 Base Human Topology & faceunits01 Data
+  License:  CC0 1.0 Universal (Public Domain Dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+Quaternius Universal Animation Library (UAL 1 & 2)
+  Location: game/public/people/anim/
+  Authors:  Quaternius (https://quaternius.com/)
+  License:  CC0 1.0 Universal (Public Domain Dedication)
+            https://creativecommons.org/publicdomain/zero/1.0/
+
+ANNY Baker Supporting Python Libraries (runtime/anny):
+  - PyTorch (CPU) .............. BSD 3-Clause License
+  - warp-lang (NVIDIA) ......... Apache License 2.0
+  - trimesh .................... MIT License
+  - roma ....................... BSD 3-Clause License
+
+---------------------------------------------------------------------------
+4. COMFYUI PORTRAIT RUNTIME (Local Edition — GPLv3 Corresponding Source)
+---------------------------------------------------------------------------
+
+Project Sovereign launches ComfyUI as a separate local subprocess (127.0.0.1:8188).
+The following components in ComfyUI/ and ComfyUI/.venv/ are licensed under the
+GNU General Public License v3.0 (see ComfyUI/LICENSE and LICENSE):
+
+  - ComfyUI
+    License:              GNU General Public License v3.0 (GPLv3)
+    Corresponding Source: https://github.com/comfyanonymous/ComfyUI
+    (Unmodified Python source files are also included directly in ComfyUI/.)
+
+  - comfyui_frontend_package
+    License:              GNU General Public License v3.0 (GPLv3)
+    Corresponding Source: https://github.com/Comfy-Org/ComfyUI_frontend
+
+  - comfy-aimdo
+    License:              GNU General Public License v3.0 (GPLv3)
+    Corresponding Source: https://github.com/Comfy-Org/comfy-aimdo
+
+You are free to inspect, modify, or replace ComfyUI and its packages under the
+terms of the GNU General Public License v3.0.
+
+---------------------------------------------------------------------------
+5. NVIDIA CUDA & cuDNN RUNTIME LIBRARIES (Local Edition — Proprietary Notice)
+---------------------------------------------------------------------------
+
+The Local Edition bundles unmodified redistributable NVIDIA CUDA and cuDNN
+runtime libraries (such as cublas64_*.dll, cudart64_*.dll, and cudnn*.dll in
+backend/ai/ and ComfyUI/.venv/) solely to execute GPU inference on NVIDIA
+hardware. These proprietary runtime binaries are NOT licensed under the
+PolyForm Noncommercial License or the GNU GPLv3; their use and redistribution
+remain subject to the NVIDIA CUDA Toolkit
+End User License Agreement (https://docs.nvidia.com/cuda/eula/index.html) and
+the NVIDIA cuDNN Software License Agreement
+(https://docs.nvidia.com/deeplearning/cudnn/sla/index.html).
+
+---------------------------------------------------------------------------
+6. CORE ENGINES, PACKAGES & RUNTIMES
+---------------------------------------------------------------------------
+
+MIT License:
+  - Kuzu (0.11.3) — Kuzu Inc. (https://github.com/kuzudb/kuzu)
+  - llama.cpp (backend/ai/, backend/ai-vulkan/) — Georgi Gerganov & contributors
+    (https://github.com/ggml-org/llama.cpp)
+  - FastAPI (0.139.0) — Sebastián Ramírez (https://github.com/fastapi/fastapi)
+  - Pydantic (2.13.4) — Samuel Colvin & Pydantic Services Inc.
+  - OpenSimplex (0.4.5.1) — Alex & contributors
+
+Apache License 2.0:
+  - Babylon.js (@babylonjs/core, @babylonjs/gui, @babylonjs/loaders) —
+    Microsoft / Babylon.js contributors (https://github.com/BabylonJS/Babylon.js)
+  - OpenCV-Python (5.0.0.93) — OpenCV team (https://github.com/opencv/opencv-python)
+  - Anthropic Python SDK (2.3.0) — Anthropic, PBC
+  - OpenAI Python SDK (2.45.0) — OpenAI
+  - LLVM OpenMP Runtime (libomp.dll, backend/ai/LICENSE-LLVM-OpenMP) —
+    Apache License 2.0 with LLVM Exceptions (https://llvm.org/LICENSE.txt)
+
+BSD 3-Clause License:
+  - PyTorch — Meta Platforms, Inc. & PyTorch contributors
+  - Uvicorn (0.51.0) & Starlette — Encode OSS Ltd.
+  - NumPy (2.5.1) — NumPy Developers
+  - SciPy (1.18.0) — SciPy Developers
+  - Shapely (2.1.2) — Shapely Contributors
+  - NetworkX (3.6.1) — NetworkX Developers
+  - httpx (0.28.1) — Encode OSS Ltd.
+
+MIT-CMU License:
+  - Pillow (12.3.0) — Jeffrey A. Clark & Pillow Contributors
+    (https://github.com/python-pillow/Pillow)
+
+PSF License Agreement Version 2.0:
+  - Python 3.12 & Python 3.13 Runtimes (runtime/python312, runtime/python313) —
+    Python Software Foundation (https://docs.python.org/3/license.html)
+
+Mozilla Public License 2.0 (MPL-2.0):
+  - certifi (unmodified) — https://github.com/certifi/python-certifi
+  - tqdm (unmodified; dual MPL-2.0 / MIT) — https://github.com/tqdm/tqdm
+  License text: https://www.mozilla.org/en-US/MPL/2.0/
+
+SIL Open Font License 1.1 (full OFL texts bundled in game/public/fonts/ and game/dist/fonts/):
+  - Alegreya Sans — Copyright 2013 The Alegreya Sans Project Authors
+    (https://github.com/huertatipografica/Alegreya-Sans) — OFL-AlegreyaSans.txt
+  - Cinzel — Copyright (c) 2012, Natanael Gama (info@ndiscovered.com),
+    with Reserved Font Name 'Cinzel' — OFL-Cinzel.txt
+  - Cormorant Garamond — Copyright 2015 the Cormorant Project Authors
+    (https://github.com/CatharsisFonts/Cormorant) — OFL-CormorantGaramond.txt
+  - Cormorant SC — Copyright 2015 the Cormorant Project Authors
+    (https://github.com/CatharsisFonts/Cormorant) — OFL-CormorantSC.txt
+
+---------------------------------------------------------------------------
+7. STANDARD LICENSE TEXTS
+---------------------------------------------------------------------------
+
+=== MIT License ===
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+=== BSD 3-Clause License ===
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+=== Apache License, Version 2.0 ===
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use these files except in compliance with the License. You may obtain a copy
+of the License at:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations under
+the License. (Full Apache 2.0 text is also included within bundled package dist-info
+metadata, and in backend/ai/LICENSE-LLVM-OpenMP in local-GPU builds.)
+
+=== MIT-CMU License (Pillow) ===
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted, provided that
+the above copyright notice appear in all copies and that both that copyright
+notice and this permission notice appear in supporting documentation, and that
+the name of Secret Labs AB or the author not be used in advertising or
+publicity pertaining to distribution of the software without specific, written
+prior permission.
+
+SECRET LABS AB AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+IN NO EVENT SHALL SECRET LABS AB OR THE AUTHOR BE LIABLE FOR ANY SPECIAL,
+INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.

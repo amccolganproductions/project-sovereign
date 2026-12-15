@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fit Studio</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg: #1b1815; --panel: #24201c; --panel2: #2c2722; --line: #3a342d; --text: #e9e0d0; --dim: #a79b88;
+        --faint: #7d7364; --accent: #d9a441; --accent2: #f0c46a; --good: #8fbf7f; --warn: #e0925a; --bad: #e07060;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+        font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+      button, select, input { font: inherit; color: inherit; }
+      #app { display: grid; grid-template-columns: 290px minmax(0, 1fr) 400px; height: 100%; }
+      .col { display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+      #left { border-right: 1px solid var(--line); }
+      #right { border-left: 1px solid var(--line); }
+      .head { padding: 10px 12px 8px; border-bottom: 1px solid var(--line); flex: none; }
+      .head h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+      .scroll { overflow-y: auto; min-height: 0; flex: 1; scrollbar-color: var(--line) transparent; }
+
+      .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 2px 9px; cursor: pointer; color: var(--dim); }
+      .chip:hover { color: var(--text); border-color: var(--faint); }
+      .chip.on { background: var(--accent); border-color: var(--accent); color: #1b1407; font-weight: 600; }
+      #search { width: 100%; margin-top: 7px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; outline: none; }
+      #search:focus { border-color: var(--accent); }
+
+      .person { padding: 7px 12px; border-bottom: 1px solid #2a2520; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+      .person:hover { background: var(--panel2); }
+      .person.on { background: #3a2f1c; box-shadow: inset 3px 0 0 var(--accent); }
+      .person .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .person .meta { color: var(--dim); font-size: 12px; grid-column: 1 / -1; }
+      .tag { font-size: 11px; border-radius: 3px; padding: 0 5px; align-self: center; border: 1px solid var(--line); color: var(--dim); }
+      .tag.slim { color: #9fc4d8; border-color: #3d5764; } .tag.heavy { color: #e0a070; border-color: #6b4a30; }
+      .grp { padding: 9px 12px 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+
+      #mid { position: relative; min-width: 0; background: #2f2b27; }
+      #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+      .bar { position: absolute; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; pointer-events: none; }
+      .bar > * { pointer-events: auto; }
+      #top { top: 10px; }
+      #bottom { bottom: 10px; align-items: flex-end; }
+      .seg { display: inline-flex; background: rgba(27, 24, 21, .82); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; backdrop-filter: blur(4px); }
+      .seg button { background: transparent; border: 0; padding: 5px 10px; cursor: pointer; color: var(--dim); border-right: 1px solid var(--line); }
+      .seg button:last-child { border-right: 0; }
+      .seg button:hover { color: var(--text); }
+      .seg button.on { background: var(--accent); color: #1b1407; font-weight: 600; }
+      .seg label { padding: 5px 4px 5px 10px; color: var(--faint); }
+      select.pick { background: rgba(27, 24, 21, .9); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; max-width: 330px; outline: none; }
+      select.pick:focus { border-color: var(--accent); }
+      option { background: #24201c; }
+      #who { position: absolute; left: 12px; top: 84px; max-width: 46%; pointer-events: none; text-shadow: 0 1px 3px #000; }
+      #who .n { font: 600 19px/1.2 Georgia, serif; }
+      #who .d { color: #d8ccb8; margin-top: 3px; font-size: 12.5px; }
+      #busy { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); background: rgba(27, 24, 21, .9); border: 1px solid var(--accent);
+        border-radius: 999px; padding: 4px 14px; color: var(--accent2); display: none; white-space: nowrap; }
+      #busy.on { display: block; }
+      #busy.err { border-color: var(--bad); color: var(--bad); white-space: normal; max-width: 70%; border-radius: 8px; }
+      #viewing { position: absolute; right: 12px; top: 84px; font: 600 13px/1 "Segoe UI", sans-serif; letter-spacing: .06em; text-transform: uppercase;
+        padding: 6px 10px; border-radius: 5px; background: rgba(27, 24, 21, .85); border: 1px solid var(--line); color: var(--dim); }
+      #viewing.before { background: #6b2f25; border-color: #a85040; color: #ffe4dc; }
+      #tape { background: rgba(27, 24, 21, .86); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; backdrop-filter: blur(4px); }
+      #tape table { border-collapse: collapse; }
+      #tape td, #tape th { padding: 1px 10px 1px 0; text-align: right; font-variant-numeric: tabular-nums; }
+      #tape th { color: var(--faint); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+      #tape td:first-child, #tape th:first-child { text-align: left; color: var(--dim); }
+      .up { color: var(--warn); } .down { color: var(--good); } .same { color: var(--faint); }
+      #hint { margin-left: auto; color: #cfc4b0; background: rgba(27, 24, 21, .7); border-radius: 6px; padding: 5px 9px; font-size: 12px; }
+      kbd { border: 1px solid var(--faint); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11px/1.5 "Segoe UI", sans-serif; color: var(--text); }
+
+      #scope { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; }
+      #scope .lab { color: var(--dim); }
+      #scope select { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; outline: none; }
+      #scopeNote { grid-column: 1 / -1; color: var(--dim); font-size: 12px; min-height: 17px; }
+      details.group { border-bottom: 1px solid var(--line); }
+      details.group > summary { cursor: pointer; padding: 9px 12px; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; user-select: none; }
+      details.group > summary::before { content: "▸"; color: var(--faint); width: 10px; }
+      details.group[open] > summary::before { content: "▾"; }
+      details.group > summary .cnt { margin-left: auto; font-weight: 500; font-size: 11px; color: #1b1407; background: var(--accent); border-radius: 999px; padding: 0 7px; }
+      .knob { padding: 4px 12px 10px 30px; }
+      .knob .row1 { display: flex; align-items: baseline; gap: 6px; }
+      .knob .lbl { flex: 1; }
+      .knob .lbl .q { color: var(--faint); cursor: help; margin-left: 4px; border: 1px solid var(--line); border-radius: 50%; width: 15px; height: 15px; display: inline-block; text-align: center; font-size: 10px; line-height: 14px; }
+      .knob input[type=number] { width: 62px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; text-align: right; outline: none; font-variant-numeric: tabular-nums; }
+      .knob input[type=number]:focus { border-color: var(--accent); }
+      .knob .unit { color: var(--faint); width: 22px; font-size: 12px; }
+      .knob .rst { visibility: hidden; border: 0; background: transparent; color: var(--accent2); cursor: pointer; padding: 0 2px; font-size: 14px; }
+      .knob.set .rst { visibility: visible; }
+      .knob.set .lbl { color: var(--accent2); }
+      .knob input[type=range] { width: 100%; margin: 5px 0 0; accent-color: var(--accent); height: 16px; }
+      .knob .src { color: var(--faint); font-size: 11.5px; min-height: 15px; }
+      .knob .over { color: var(--warn); font-size: 12px; margin-top: 2px; }
+      .knob .over button { margin-left: 6px; border: 1px solid var(--warn); background: transparent; color: var(--warn); border-radius: 4px; padding: 0 6px; cursor: pointer; font-size: 11.5px; }
+      .knob .help { display: none; color: var(--dim); font-size: 12px; margin: 4px 0 2px; }
+      .knob.showhelp .help { display: block; }
+      #measured { padding: 8px 12px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+      #measured h3 { margin: 0 0 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+      #measured table { border-collapse: collapse; width: 100%; }
+      #measured td, #measured th { padding: 1px 6px 1px 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      #measured th { color: var(--faint); font-weight: 500; }
+      #measured td:first-child, #measured th:first-child { text-align: left; color: var(--dim); }
+      #measured .was { color: var(--faint); }
+      .foot { flex: none; border-top: 1px solid var(--line); padding: 9px 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .btn { border: 1px solid var(--line); background: var(--panel2); border-radius: 5px; padding: 5px 11px; cursor: pointer; }
+      .btn:hover { border-color: var(--faint); }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: #1b1407; font-weight: 600; }
+      .btn:disabled { opacity: .45; cursor: default; }
+      #saveNote { color: var(--dim); font-size: 12px; flex-basis: 100%; min-height: 17px; }
+      #saveNote.dirty { color: var(--warn); }
+      #fatal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 13, 11, .92); z-index: 10; padding: 30px; }
+      #fatal div { max-width: 640px; white-space: pre-wrap; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="left" class="col">
+        <div class="head">
+          <h2>Who is wearing it</h2>
+          <div class="chips" id="catChips"></div>
+          <div class="chips" id="buildChips" style="margin-top: 5px"></div>
+          <input id="search" type="search" placeholder="Search a name or a word (stout, lean, giant...)" />
+        </div>
+        <div class="scroll" id="people"></div>
+      </div>
+
+      <div id="mid">
+        <canvas id="c"></canvas>
+        <div class="bar" id="top">
+          <select class="pick" id="outfit" title="What they are wearing"></select>
+          <div class="seg" id="poseSeg"><label>Pose</label></div>
+          <div class="seg" id="viewSeg"><label>View</label></div>
+          <div class="seg" id="frameSeg"><label>Frame</label></div>
+          <div class="seg" id="showSeg"></div>
+        </div>
+        <div id="who"><div class="n"></div><div class="d"></div></div>
+        <div id="busy"></div>
+        <div id="viewing">Yours</div>
+        <div class="bar" id="bottom">
+          <div id="tape"></div>
+          <div id="hint">Hold <kbd>Space</kbd> to see it as baked today &nbsp;·&nbsp; drag to turn, wheel to zoom, right-drag to slide &nbsp;·&nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</div>
+        </div>
+      </div>
+
+      <div id="right" class="col">
+        <div class="head">
+          <h2>What a change applies to</h2>
+          <div id="scope">
+            <span class="lab">Garment</span><select id="scopeG"></select>
+            <span class="lab">Build</span>
+            <div class="chips" id="scopeB"></div>
+            <div id="scopeNote"></div>
+          </div>
+        </div>
+        <div class="scroll">
+          <div id="measured"></div>
+          <div id="knobs"></div>
+        </div>
+        <div class="foot">
+          <button class="btn primary" id="save">Save</button>
+          <button class="btn" id="revert" title="Go back to what was last saved">Back to saved</button>
+          <button class="btn" id="clearScope" title="Remove every change made at the scope chosen above">Clear this scope</button>
+          <button class="btn" id="clearAll" title="Remove every change: the cut as baked today">Clear all</button>
+          <button class="btn" id="suggest" title="Load a starting point into your working set: looser cut halved, the hang mostly off, belts cinching, cloth resting on the shoulders. Nothing is saved until you press Save.">Suggested start</button>
+          <div id="saveNote"></div>
+        </div>
+      </div>
+    </div>
+    <div id="fatal"><div></div></div>
+    <script type="module" src="/src/dev/fitstudio/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,5845 @@
+{
+ "dyes": {
+  "archil violet": {
+   "hex": "#5a2d5e",
+   "tier": 2,
+   "word": "archil violet"
+  },
+  "azure": {
+   "hex": "#1c528a",
+   "tier": 2,
+   "word": "azure"
+  },
+  "bleached linen": {
+   "hex": "#f7f5f0",
+   "tier": 0,
+   "word": "bleached linen"
+  },
+  "brazilwood red": {
+   "hex": "#a33a32",
+   "tier": 2,
+   "word": "brazilwood red"
+  },
+  "chalk white": {
+   "hex": "#f4f1ea",
+   "tier": 0,
+   "word": "chalk white"
+  },
+  "crimson": {
+   "hex": "#7e1929",
+   "tier": 3,
+   "word": "crimson"
+  },
+  "deep green": {
+   "hex": "#244b2f",
+   "tier": 2,
+   "word": "deep forest green"
+  },
+  "green": {
+   "hex": "#4d6642",
+   "tier": 1,
+   "word": "woad-and-weld green"
+  },
+  "kermes scarlet": {
+   "hex": "#a81c1c",
+   "tier": 3,
+   "word": "kermes scarlet"
+  },
+  "madder red": {
+   "hex": "#9b382c",
+   "tier": 1,
+   "word": "madder red"
+  },
+  "murrey": {
+   "hex": "#6b2d42",
+   "tier": 2,
+   "word": "murrey"
+  },
+  "natural ecru": {
+   "hex": "#e3dac9",
+   "tier": 0,
+   "word": "natural ecru"
+  },
+  "oatmeal brown": {
+   "hex": "#9e8e7a",
+   "tier": 0,
+   "word": "oatmeal brown"
+  },
+  "raven black": {
+   "hex": "#111113",
+   "tier": 3,
+   "word": "deep raven black"
+  },
+  "royal purple": {
+   "hex": "#4b1e4a",
+   "tier": 4,
+   "word": "royal purple"
+  },
+  "russet": {
+   "hex": "#7a4b3a",
+   "tier": 1,
+   "word": "russet"
+  },
+  "saffron": {
+   "hex": "#e49b0f",
+   "tier": 3,
+   "word": "saffron yellow"
+  },
+  "sanguine": {
+   "hex": "#882d2d",
+   "tier": 2,
+   "word": "sanguine"
+  },
+  "sheep black": {
+   "hex": "#34312d",
+   "tier": 1,
+   "word": "sheep black"
+  },
+  "sheep grey": {
+   "hex": "#8b8984",
+   "tier": 0,
+   "word": "sheep grey"
+  },
+  "slate blue": {
+   "hex": "#435d75",
+   "tier": 2,
+   "word": "slate blue"
+  },
+  "tawny": {
+   "hex": "#a05a2c",
+   "tier": 1,
+   "word": "tawny"
+  },
+  "unbleached linen": {
+   "hex": "#d8cfb4",
+   "tier": 0,
+   "word": "unbleached linen"
+  },
+  "undyed fawn": {
+   "hex": "#b5a48b",
+   "tier": 0,
+   "word": "undyed fawn"
+  },
+  "violet-grey": {
+   "hex": "#5c5264",
+   "tier": 2,
+   "word": "violet-grey"
+  },
+  "walnut brown": {
+   "hex": "#5c4033",
+   "tier": 1,
+   "word": "walnut brown"
+  },
+  "weld yellow": {
+   "hex": "#c9a83e",
+   "tier": 1,
+   "word": "weld yellow"
+  },
+  "woad blue": {
+   "hex": "#3b6a88",
+   "tier": 1,
+   "word": "woad blue"
+  }
+ },
+ "fabrics": {
+  "canvas": {
+   "tier": 0,
+   "word": "rough canvas"
+  },
+  "cloth-of-gold": {
+   "tier": 4,
+   "word": "cloth-of-gold"
+  },
+  "damask": {
+   "tier": 3,
+   "word": "figured damask"
+  },
+  "fine wool": {
+   "tier": 2,
+   "word": "fine broadcloth"
+  },
+  "fur": {
+   "tier": 2,
+   "word": "fur"
+  },
+  "fustian": {
+   "tier": 1,
+   "word": "fustian"
+  },
+  "leather": {
+   "tier": 1,
+   "word": "leather"
+  },
+  "linen": {
+   "tier": 0,
+   "word": "linen"
+  },
+  "russet": {
+   "tier": 0,
+   "word": "coarse russet"
+  },
+  "samite": {
+   "tier": 3,
+   "word": "heavy samite"
+  },
+  "silk": {
+   "tier": 3,
+   "word": "silk"
+  },
+  "velvet": {
+   "tier": 3,
+   "word": "velvet"
+  },
+  "wool": {
+   "tier": 1,
+   "word": "wool"
+  },
+  "worsted": {
+   "tier": 1,
+   "word": "worsted"
+  }
+ },
+ "garments": {
+  "alb": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "linen alb",
+   "params": {
+    "len": [
+     "floor"
+    ],
+    "sleeve": [
+     "tight"
+    ]
+   },
+   "roles": [
+    "priest",
+    "bishop",
+    "abbot",
+    "metropolitan",
+    "court priest",
+    "chaplain"
+   ],
+   "sex": "any",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "almoner_purse": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "embroidered aumoniere",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "purse",
+   "slot": "purse",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "ankle_boots": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of ankle boots",
+   "params": {
+    "toe": [
+     "round",
+     "pointed"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "boot",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "apron_dress": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "linen"
+   ],
+   "faiths": [
+    "rel_norse"
+   ],
+   "noun": "smokkr apron dress",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "apron",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "arba_kanfot": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "linen"
+   ],
+   "faiths": [
+    "rel_jewish"
+   ],
+   "noun": "tallit katan",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "tabard",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "arm_ring": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "arm-ring",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "bangle",
+   "slot": "wrist",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "arming_cap": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "fustian"
+   ],
+   "faiths": null,
+   "noun": "padded arming cap",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "coif",
+   "slot": "head_under",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "arming_gambeson": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "canvas",
+    "linen",
+    "fustian",
+    "wool"
+   ],
+   "faiths": null,
+   "noun": "quilted arming gambeson",
+   "params": {
+    "collar": [
+     "high",
+     "low"
+    ],
+    "fitting": [
+     "close",
+     "loose"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "fitted",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "arming_sword": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "knightly arming sword",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "babouche": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather",
+    "silk"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "pair of babouche slippers",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "slipper",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "baldric": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather",
+    "fine wool",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "leather baldric",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "sash",
+   "slot": "girdle",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "ballock_dagger": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "ballock dagger",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "barbe": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "pleated linen barbe",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "veil",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "bascinet": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "pointed bascinet",
+   "params": {
+    "visor": [
+     "open",
+     "klappvisor",
+     "hounskull"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "helm",
+   "slot": "head",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "baselard": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "baselard",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial"
+   ]
+  },
+  "beaver_hat": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fur"
+   ],
+   "faiths": null,
+   "noun": "Flemish beaver hat",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "belt_pouch": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "sturdy belt pouch",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "purse",
+   "slot": "purse",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "boqta": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "silk",
+    "velvet",
+    "damask"
+   ],
+   "faiths": [
+    "rel_tengri"
+   ],
+   "noun": "boqta",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "boys_tunic": {
+   "ages": [
+    "child"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "boy's tunic",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "short",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "bracelet": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "bracelet",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "bangle",
+   "slot": "wrist",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "braies": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "pair of braies",
+   "params": {
+    "fit": [
+     "baggy",
+     "fitted"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "braies",
+   "slot": "smallclothes",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "breast_band": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "linen breast band",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "fitted",
+   "slot": "smallclothes",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "breastplate": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "steel breastplate",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "brigandine": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "brigandine",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "waist",
+     "hip"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "buttoned_gown": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask"
+   ],
+   "faiths": null,
+   "noun": "buttoned gown",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ],
+    "sleeve": [
+     "tight",
+     "tippet"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "gown",
+   "slot": "body",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "bycocket": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "bycocket hat",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "caftan": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "damask"
+   ],
+   "faiths": [
+    "rel_tengri",
+    "rel_slavic",
+    "rel_sunni"
+   ],
+   "noun": "caftan",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "wide",
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "robe",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "cap_of_estate": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "velvet",
+    "silk",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "cap of estate",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "cassock": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "worsted",
+    "fine wool"
+   ],
+   "faiths": [
+    "rel_catholic"
+   ],
+   "noun": "clerical cassock",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "ankle",
+     "floor"
+    ],
+    "sleeve": [
+     "tight"
+    ]
+   },
+   "roles": [
+    "priest",
+    "chaplain",
+    "court chaplain",
+    "cleric",
+    "shrine keeper"
+   ],
+   "sex": "m",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "cathar_robe": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "russet"
+   ],
+   "faiths": [
+    "rel_cathar"
+   ],
+   "noun": "robe of the Perfect",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "floor"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": [
+    "perfect",
+    "perfecta",
+    "elder",
+    "grand perfect"
+   ],
+   "sex": "any",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "chain": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "chain",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "chain",
+   "slot": "neck",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "chaperon": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "chaperon",
+   "params": {
+    "wear": [
+     "turban",
+     "draped"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "chasuble": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "liturgical chasuble",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": [
+    "priest",
+    "bishop",
+    "abbot",
+    "metropolitan",
+    "court priest"
+   ],
+   "sex": "any",
+   "shape": "robe",
+   "slot": "over",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "chatelaine_keys": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "bunch of household keys",
+   "params": {},
+   "roles": [
+    "steward",
+    "chamberlain",
+    "reeve",
+    "maid",
+    "innkeeper",
+    "keeper"
+   ],
+   "sex": "any",
+   "shape": "keys",
+   "slot": "hanging",
+   "stations": [
+    "servant",
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "chemise": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "linen chemise",
+   "params": {
+    "len": [
+     "knee",
+     "calf",
+     "ankle"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "shirt",
+   "slot": "shirt",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "child_frock": {
+   "ages": [
+    "child"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "child's frock",
+   "params": {
+    "len": [
+     "knee",
+     "ankle"
+    ],
+    "sleeve": [
+     "tight",
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "gown",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "circlet": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "circlet",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "circlet",
+   "slot": "circlet",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "clogs": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of wooden clogs",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant"
+   ]
+  },
+  "closed_surcoat": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "closed surcoat",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf",
+     "ankle"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ],
+    "sleeve": [
+     "sleeveless",
+     "short",
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "gown",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "cloth_sash": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_sunni",
+    "rel_tengri",
+    "rel_slavic"
+   ],
+   "noun": "woven cloth sash",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "sash",
+   "slot": "girdle",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "coat_of_plates": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "coat of plates",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "waist",
+     "hip"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "coin_bag": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "fustian"
+   ],
+   "faiths": null,
+   "noun": "linen coin bag",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "purse",
+   "slot": "purse",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "cope": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "silk",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "ceremonial cope",
+   "params": {
+    "len": [
+     "floor"
+    ]
+   },
+   "roles": [
+    "bishop",
+    "abbot",
+    "priest",
+    "metropolitan"
+   ],
+   "sex": "any",
+   "shape": "cloak",
+   "slot": "outer",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "cote": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "russet",
+    "wool",
+    "fustian",
+    "worsted"
+   ],
+   "faiths": null,
+   "noun": "cote",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "tight",
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "short",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "clergy"
+   ]
+  },
+  "cotehardie": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask"
+   ],
+   "faiths": null,
+   "noun": "cotehardie",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "hip",
+     "knee",
+     "calf",
+     "ankle",
+     "floor"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ],
+    "sleeve": [
+     "tight",
+     "buttoned",
+     "tippet",
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "fitted",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "crispinette": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "crispinette",
+   "params": {
+    "barbette": [
+     "without",
+     "with"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "coif",
+   "slot": "head_under",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "cuir_bouilli": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "boiled leather"
+   ],
+   "faiths": null,
+   "noun": "boiled leather cuirass",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "cyclas": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "cyclas",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "tabard",
+   "slot": "over",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "dagged_houppelande": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "dagged houppelande",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "floor"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "gown",
+   "slot": "outer",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "dalmatic": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "silk",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "vestment dalmatic",
+   "params": {
+    "len": [
+     "knee",
+     "calf"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": [
+    "priest",
+    "bishop",
+    "metropolitan",
+    "court chaplain"
+   ],
+   "sex": "any",
+   "shape": "robe",
+   "slot": "over",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "deel": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fustian",
+    "silk",
+    "damask"
+   ],
+   "faiths": [
+    "rel_tengri"
+   ],
+   "noun": "Tengri deel",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "doctors_cap": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "doctor's cap",
+   "params": {},
+   "roles": [
+    "physician",
+    "leech",
+    "apothecary",
+    "scholar"
+   ],
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "merchant",
+    "officer",
+    "clergy"
+   ]
+  },
+  "doublet": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fustian",
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "pourpoint doublet",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "hip",
+     "waist"
+    ],
+    "sleeve": [
+     "tight",
+     "buttoned"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "fitted",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "dress_pin": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "dress pin",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "brooch",
+   "slot": "brooch",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "eating_knife": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "sheathed eating knife",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "feather_hat": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "feathered noble hat",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "felt_cap": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool"
+   ],
+   "faiths": null,
+   "noun": "felt cap",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial"
+   ]
+  },
+  "fillet": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "fillet",
+   "params": {
+    "barbette": [
+     "without",
+     "with"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "coif",
+   "slot": "head_under",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "full_limb_harness": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "full plate limb harness",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "fur_hat": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_tengri",
+    "rel_slavic"
+   ],
+   "noun": "fur-brimmed cap",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "fur_mantle": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet",
+    "samite"
+   ],
+   "faiths": null,
+   "noun": "fur-lined mantle",
+   "params": {
+    "len": [
+     "ankle",
+     "floor"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "cloak",
+   "slot": "outer",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "gardecorps": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "gardecorps",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "hooded_cloak",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "gauntlets": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "pair of hourglass gauntlets",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "girdle": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "long woven girdle",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "girdle",
+   "slot": "girdle",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "girl_kirtle": {
+   "ages": [
+    "child"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "young girl's kirtle",
+   "params": {
+    "len": [
+     "ankle"
+    ],
+    "sleeve": [
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "kirtle",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "goffered_veil": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "goffered veil",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "veil",
+   "slot": "head",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "great_helm": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "great helm",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "helm",
+   "slot": "head",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "greaves": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate",
+    "boiled leather"
+   ],
+   "faiths": null,
+   "noun": "pair of plate greaves",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "gutul": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_tengri"
+   ],
+   "noun": "pair of gutul boots",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "boot",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "habit": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "russet"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "monastic habit",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "ankle",
+     "floor"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": [
+    "monk",
+    "abbot",
+    "friar",
+    "hegumen"
+   ],
+   "sex": "any",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "hair_shirt": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox",
+    "rel_cathar"
+   ],
+   "noun": "cilice hair shirt",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "shirt",
+   "slot": "shirt",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "hammer_pendant": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "iron",
+    "bronze",
+    "silver",
+    "gold"
+   ],
+   "faiths": [
+    "rel_norse"
+   ],
+   "noun": "hammer pendant",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "pendant",
+   "slot": "neck",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "haubergeon": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "mail"
+   ],
+   "faiths": null,
+   "noun": "mail haubergeon",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "hip"
+    ],
+    "sleeve": [
+     "tight",
+     "short"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "hauberk": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "mail"
+   ],
+   "faiths": null,
+   "noun": "mail hauberk",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee"
+    ],
+    "sleeve": [
+     "tight",
+     "short"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "herigaut": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "herigaut",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "gown",
+   "slot": "outer",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "hip_belt": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "fitted hip belt",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "girdle",
+   "slot": "girdle",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "holy_medallion": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "leather"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "devotional holy medallion",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "hose": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "pair of separate hose",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "houppelande": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "houppelande",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf",
+     "floor"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ],
+    "sleeve": [
+     "bagpipe",
+     "funnel",
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "gown",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "hunting_horn": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "hunting horn",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "servant",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "infant_biggin": {
+   "ages": [
+    "infant"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "linen biggin",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "coif",
+   "slot": "head_under",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "jack": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "canvas",
+    "linen",
+    "fustian"
+   ],
+   "faiths": null,
+   "noun": "padded jack",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_body",
+   "slot": "armour",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial"
+   ]
+  },
+  "jewelled_crespine": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "silk",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "jewelled crespine",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "coif",
+   "slot": "head",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "jewish_tunic": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "linen"
+   ],
+   "faiths": [
+    "rel_jewish"
+   ],
+   "noun": "long tunic",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "ankle"
+    ],
+    "sleeve": [
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "joined_hose": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "pair of joined hose",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "jubba": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "damask"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "jubba coat",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "robe",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "jupon": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "heraldic jupon",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "hip"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "fitted",
+   "slot": "over",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "kam_hat": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "fur",
+    "wool",
+    "leather"
+   ],
+   "faiths": [
+    "rel_tengri"
+   ],
+   "noun": "shamanic kam hat",
+   "params": {},
+   "roles": [
+    "kam",
+    "great kam",
+    "elder kam",
+    "court kam",
+    "udagan"
+   ],
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "kerchief": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "kerchief",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "coif",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant"
+   ]
+  },
+  "kettle_hat": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "kettle hat",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "helm",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial"
+   ]
+  },
+  "khimar": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "khimar",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "veil",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "kippah": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": [
+    "rel_jewish"
+   ],
+   "noun": "kippah",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "kirtle": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "kirtle",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "ankle",
+     "floor"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ],
+    "sleeve": [
+     "tight",
+     "buttoned"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "kirtle",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "klobuk": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_orthodox"
+   ],
+   "noun": "Orthodox klobuk",
+   "params": {},
+   "roles": [
+    "monk",
+    "hegumen",
+    "metropolitan"
+   ],
+   "sex": "m",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "knightly_belt": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "knightly plaque belt",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "girdle",
+   "slot": "girdle",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "kyrtill": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "linen"
+   ],
+   "faiths": [
+    "rel_norse"
+   ],
+   "noun": "Norse kyrtill",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "short",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "lapti": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "canvas"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "pair of woven lapti",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant"
+   ]
+  },
+  "leather_pouch": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "drawstring leather pouch",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "purse",
+   "slot": "purse",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "leg_wraps": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool",
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "pair of leg wraps",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "martial"
+   ]
+  },
+  "linen_apron": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "linen apron",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "apron",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant"
+   ]
+  },
+  "linen_coif": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "linen coif",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "coif",
+   "slot": "head_under",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "linen_hose": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "pair of linen hose",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "liripipe_hood": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "liripipe hood",
+   "params": {
+    "wear": [
+     "up",
+     "down"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "hood",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "livery_badge": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "cast livery badge",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "servant",
+    "officer",
+    "martial"
+   ]
+  },
+  "livery_tabard": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "livery tabard",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "hip",
+     "knee"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "tabard",
+   "slot": "over",
+   "stations": [
+    "servant",
+    "officer",
+    "martial"
+   ]
+  },
+  "long_gown": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask"
+   ],
+   "faiths": null,
+   "noun": "long gown",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "sleeve": [
+     "wide",
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "longsword": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "two-handed longsword",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "lunar_circlet": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "silk"
+   ],
+   "faiths": [
+    "rel_matriarchal"
+   ],
+   "noun": "silver lunar circlet",
+   "params": {},
+   "roles": [
+    "priestess",
+    "high priestess"
+   ],
+   "sex": "f",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "lunar_gown": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_matriarchal"
+   ],
+   "noun": "lunar priestess gown",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "floor"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ],
+    "sleeve": [
+     "wide",
+     "funnel"
+    ]
+   },
+   "roles": [
+    "priestess",
+    "high priestess",
+    "moon keeper",
+    "elder sister",
+    "sister"
+   ],
+   "sex": "f",
+   "shape": "gown",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "lunar_mantlet": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": [
+    "rel_matriarchal"
+   ],
+   "noun": "crescent mantlet",
+   "params": {
+    "len": [
+     "hip",
+     "waist"
+    ]
+   },
+   "roles": [
+    "priestess",
+    "high priestess",
+    "moon keeper"
+   ],
+   "sex": "f",
+   "shape": "shawl",
+   "slot": "over",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "lunar_talisman": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "silk"
+   ],
+   "faiths": [
+    "rel_matriarchal"
+   ],
+   "noun": "silver moon amulet",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "mail_chausses": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "mail"
+   ],
+   "faiths": null,
+   "noun": "pair of mail chausses",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "legs",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "mail_coif": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "mail"
+   ],
+   "faiths": null,
+   "noun": "mail coif",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "coif",
+   "slot": "head_under",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "mail_voiders": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "mail"
+   ],
+   "faiths": null,
+   "noun": "mail voiders",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "mantle": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "mantle",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "cloak",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "mitre": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": [
+    "rel_catholic"
+   ],
+   "noun": "bishop's mitre",
+   "params": {},
+   "roles": [
+    "bishop",
+    "abbot"
+   ],
+   "sex": "m",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "monastic_cord": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "russet"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox",
+    "rel_cathar"
+   ],
+   "noun": "knotted monastic cord",
+   "params": {},
+   "roles": [
+    "monk",
+    "nun",
+    "abbot",
+    "friar",
+    "hegumen",
+    "perfect",
+    "perfecta"
+   ],
+   "sex": "any",
+   "shape": "girdle",
+   "slot": "girdle",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "monk_cowl": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "russet"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "monastic cowl hood",
+   "params": {
+    "wear": [
+     "up",
+     "down"
+    ]
+   },
+   "roles": [
+    "monk",
+    "nun",
+    "abbot",
+    "hegumen"
+   ],
+   "sex": "any",
+   "shape": "hood",
+   "slot": "head",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "monk_sandals": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "pair of monastic sandals",
+   "params": {},
+   "roles": [
+    "monk",
+    "nun",
+    "abbot",
+    "friar",
+    "hegumen"
+   ],
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "mourning_cloak": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "mourning cloak",
+   "params": {
+    "len": [
+     "ankle",
+     "floor"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "hooded_cloak",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "nightcap": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool"
+   ],
+   "faiths": null,
+   "noun": "linen nightcap",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "norse_trousers": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "linen"
+   ],
+   "faiths": [
+    "rel_norse"
+   ],
+   "noun": "pair of baggy trousers",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "nun_habit": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "russet"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "nun's habit",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "floor"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": [
+    "nun",
+    "sister"
+   ],
+   "sex": "f",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "paternoster": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "silk",
+    "linen"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "paternoster cord",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "beads",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "pattens": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of wooden pattens",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "peasant_tunic": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool",
+    "canvas"
+   ],
+   "faiths": null,
+   "noun": "work tunic",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf"
+    ],
+    "sleeve": [
+     "short",
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "short",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant"
+   ]
+  },
+  "pendant": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "pendant",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "pendant",
+   "slot": "neck",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "pendant_cross": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "pendant cross",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "pendant",
+   "slot": "neck",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "penner": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "leather penner and inkhorn",
+   "params": {},
+   "roles": [
+    "clerk",
+    "scribe",
+    "notary",
+    "scholar",
+    "steward",
+    "reeve",
+    "bailiff"
+   ],
+   "sex": "any",
+   "shape": "purse",
+   "slot": "hanging",
+   "stations": [
+    "servant",
+    "merchant",
+    "officer",
+    "clergy"
+   ]
+  },
+  "phelonion": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "silk",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": [
+    "rel_orthodox"
+   ],
+   "noun": "Orthodox phelonion",
+   "params": {
+    "len": [
+     "ankle",
+     "floor"
+    ]
+   },
+   "roles": [
+    "priest",
+    "court priest",
+    "metropolitan"
+   ],
+   "sex": "m",
+   "shape": "robe",
+   "slot": "over",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "pigeon_pourpoint": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "pigeon-breasted pourpoint",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "fitted",
+   "slot": "body",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "pilgrim_badge": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "pewter pilgrim badge",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "pilgrim_hat": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "broad-brimmed felt hat",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "plain_ring": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "iron",
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "ring",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "ring",
+   "slot": "ring",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "podryasnik": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_orthodox"
+   ],
+   "noun": "Orthodox podryasnik",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "floor"
+    ],
+    "sleeve": [
+     "tight"
+    ]
+   },
+   "roles": [
+    "priest",
+    "court priest",
+    "metropolitan",
+    "hegumen",
+    "monk"
+   ],
+   "sex": "m",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "poleyns": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate",
+    "boiled leather"
+   ],
+   "faiths": null,
+   "noun": "steel poleyns",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "pomander": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "gilt pomander",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "poneva": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "worsted"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "Slavic poneva",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "apron",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "porty": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "pair of porty",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "poulaines": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of poulaines",
+   "params": {
+    "toe": [
+     "pointed",
+     "poulaine_short",
+     "poulaine_long"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "priests_cap": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": [
+    "rel_catholic"
+   ],
+   "noun": "priest's cap",
+   "params": {},
+   "roles": [
+    "priest",
+    "chaplain",
+    "court chaplain",
+    "cleric"
+   ],
+   "sex": "m",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "rason": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool"
+   ],
+   "faiths": [
+    "rel_orthodox"
+   ],
+   "noun": "monastic rason",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "floor"
+    ],
+    "sleeve": [
+     "wide"
+    ]
+   },
+   "roles": [
+    "monk",
+    "priest",
+    "hegumen",
+    "metropolitan"
+   ],
+   "sex": "m",
+   "shape": "robe",
+   "slot": "outer",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "rerebraces": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate",
+    "boiled leather"
+   ],
+   "faiths": null,
+   "noun": "pair of rerebraces",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "riding_boots": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of riding boots",
+   "params": {
+    "len": [
+     "calf",
+     "knee"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "boot",
+   "slot": "feet",
+   "stations": [
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "riding_trousers": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fustian",
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "riding trousers",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "ring_brooch": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "iron",
+    "pewter",
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "ring brooch",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "brooch",
+   "slot": "brooch",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "robe_of_estate": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "velvet",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "robe of estate",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "cloak",
+   "slot": "outer",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "rondel_dagger": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "rondel dagger",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "rubakha": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "fustian"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "Slavic rubakha",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf",
+     "ankle"
+    ],
+    "sleeve": [
+     "wide",
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "short",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "sabatons": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate"
+   ],
+   "faiths": null,
+   "noun": "pair of plate sabatons",
+   "params": {
+    "toe": [
+     "pointed",
+     "poulaine_short"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "scapular": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "russet"
+   ],
+   "faiths": [
+    "rel_catholic",
+    "rel_orthodox"
+   ],
+   "noun": "monastic scapular",
+   "params": {
+    "len": [
+     "ankle",
+     "floor"
+    ]
+   },
+   "roles": [
+    "monk",
+    "nun",
+    "abbot",
+    "hegumen"
+   ],
+   "sex": "any",
+   "shape": "tabard",
+   "slot": "over",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "scimitar": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "scimitar",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "seax": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_norse"
+   ],
+   "noun": "hearth seax",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "blade",
+   "slot": "blade",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "shaman_coat": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "leather",
+    "fur",
+    "fustian"
+   ],
+   "faiths": [
+    "rel_tengri"
+   ],
+   "noun": "fringed shaman coat",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "knee",
+     "calf"
+    ]
+   },
+   "roles": [
+    "kam",
+    "great kam",
+    "elder kam",
+    "court kam",
+    "udagan"
+   ],
+   "sex": "any",
+   "shape": "robe",
+   "slot": "over",
+   "stations": [
+    "clergy"
+   ]
+  },
+  "shears": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of steel shears",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "blade",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant"
+   ]
+  },
+  "shirt": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "linen shirt",
+   "params": {
+    "neck": [
+     "slit",
+     "drawstring"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "shirt",
+   "slot": "shirt",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "short_cloak": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool",
+    "fine wool"
+   ],
+   "faiths": null,
+   "noun": "short cloak",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "cloak",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "noble"
+   ]
+  },
+  "signet_ring": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "bronze",
+    "silver",
+    "gilt",
+    "gold"
+   ],
+   "faiths": null,
+   "noun": "signet ring",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "ring",
+   "slot": "ring",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "sirwal": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "pair of sirwal",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "slavic_boots": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "pair of soft boots",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "boot",
+   "slot": "feet",
+   "stations": [
+    "merchant",
+    "officer",
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "slavic_lunnitsa": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "leather"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "bronze lunnitsa pendant",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "soroka": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_slavic"
+   ],
+   "noun": "Slavic soroka",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "stockings": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "pair of stockings",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "hose",
+   "slot": "legs",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "straw_hat": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "linen"
+   ],
+   "faiths": null,
+   "noun": "wide-brimmed straw hat",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant"
+   ]
+  },
+  "studded_belt": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "studded belt",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "girdle",
+   "slot": "girdle",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial"
+   ]
+  },
+  "surcoat_sideless": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "sideless surcoat",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "floor"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "sideless",
+   "slot": "over",
+   "stations": [
+    "noble",
+    "royal"
+   ]
+  },
+  "swaddling": {
+   "ages": [
+    "infant"
+   ],
+   "fabrics": [
+    "linen",
+    "wool"
+   ],
+   "faiths": null,
+   "noun": "swaddling cloth",
+   "params": {
+    "len": [
+     "floor"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "swaddle",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "tabard": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "tabard",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "hip",
+     "knee"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "tabard",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "tallit": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_jewish"
+   ],
+   "noun": "tallit prayer shawl",
+   "params": {
+    "len": [
+     "calf"
+    ]
+   },
+   "roles": [
+    "rabbi",
+    "chief rabbi",
+    "rosh yeshiva",
+    "court rabbi",
+    "scholar",
+    "shammash"
+   ],
+   "sex": "m",
+   "shape": "shawl",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "tengri_talisman": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_tengri"
+   ],
+   "noun": "carved bone sky talisman",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "thobe": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "fustian",
+    "fine wool",
+    "silk"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "thobe",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "ankle",
+     "floor"
+    ],
+    "sleeve": [
+     "wide",
+     "tight"
+    ]
+   },
+   "roles": null,
+   "sex": "m",
+   "shape": "robe",
+   "slot": "body",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "thor_hammer": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": [
+    "rel_norse"
+   ],
+   "noun": "iron Mjolnir amulet",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "badge",
+   "slot": "hanging",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "trained_gown": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "fine wool",
+    "silk",
+    "velvet",
+    "damask",
+    "samite",
+    "cloth-of-gold"
+   ],
+   "faiths": null,
+   "noun": "trained gown",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "neckline": [
+     "high",
+     "round",
+     "low"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "gown",
+   "slot": "over",
+   "stations": [
+    "merchant",
+    "officer",
+    "noble",
+    "royal"
+   ]
+  },
+  "travel_cloak": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool",
+    "fustian"
+   ],
+   "faiths": null,
+   "noun": "hooded travel cloak",
+   "params": {
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "hooded_cloak",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "travellers_scrip": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "canvas",
+    "russet",
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "traveller's scrip",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "purse",
+   "slot": "purse",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "turban": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "fustian",
+    "silk"
+   ],
+   "faiths": [
+    "rel_sunni"
+   ],
+   "noun": "wrapped turban",
+   "params": {},
+   "roles": null,
+   "sex": "m",
+   "shape": "hat",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "turnshoes": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "pair of leather turnshoes",
+   "params": {
+    "toe": [
+     "round",
+     "pointed"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "shoe",
+   "slot": "feet",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "vambraces": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "plate",
+    "boiled leather"
+   ],
+   "faiths": null,
+   "noun": "pair of vambraces",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "armour_limb",
+   "slot": "limb_armour",
+   "stations": [
+    "martial",
+    "noble",
+    "royal"
+   ]
+  },
+  "veil": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "veil",
+   "params": {
+    "len": [
+     "shoulder",
+     "waist"
+    ]
+   },
+   "roles": null,
+   "sex": "f",
+   "shape": "veil",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "veil_wimple": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "veil and wimple",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "veil",
+   "slot": "head",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "waist_belt": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather"
+   ],
+   "faiths": null,
+   "noun": "leather waist belt",
+   "params": {},
+   "roles": null,
+   "sex": "any",
+   "shape": "girdle",
+   "slot": "girdle",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "wimple": {
+   "ages": [
+    "adult"
+   ],
+   "fabrics": [
+    "linen",
+    "silk"
+   ],
+   "faiths": null,
+   "noun": "linen wimple",
+   "params": {},
+   "roles": null,
+   "sex": "f",
+   "shape": "veil",
+   "slot": "head_under",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "winter_coat": {
+   "ages": [
+    "child",
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "russet",
+    "wool",
+    "fine wool",
+    "velvet"
+   ],
+   "faiths": null,
+   "noun": "winter coat",
+   "params": {
+    "fitting": [
+     "close",
+     "loose"
+    ],
+    "len": [
+     "calf",
+     "ankle"
+    ]
+   },
+   "roles": null,
+   "sex": "any",
+   "shape": "cloak",
+   "slot": "outer",
+   "stations": [
+    "commoner",
+    "servant",
+    "merchant",
+    "officer",
+    "martial",
+    "clergy",
+    "noble",
+    "royal"
+   ]
+  },
+  "work_apron": {
+   "ages": [
+    "youth",
+    "adult"
+   ],
+   "fabrics": [
+    "leather",
+    "canvas"
+   ],
+   "faiths": null,
+   "noun": "work apron",
+   "params": {
+    "len": [
+     "knee",
+     "calf"
+    ]
+   },
+   "roles": [
+    "smith",
+    "butcher",
+    "cobbler",
+    "cook",
+    "carpenter",
+    "tanner",
+    "baker",
+    "armorer"
+   ],
+   "sex": "any",
+   "shape": "apron",
+   "slot": "over",
+   "stations": [
+    "commoner",
+    "servant"
+   ]
+  }
+ },
+ "open_front": [
+  "apron_dress",
+  "cope",
+  "fur_mantle",
+  "jubba",
+  "linen_apron",
+  "lunar_mantlet",
+  "mantle",
+  "mourning_cloak",
+  "poneva",
+  "robe_of_estate",
+  "scapular",
+  "short_cloak",
+  "tallit",
+  "travel_cloak",
+  "work_apron"
+ ],
+ "patterns": [
+  "plain",
+  "striped",
+  "checked",
+  "mi-parti",
+  "embroidered",
+  "heraldic"
+ ],
+ "slots": [
+  "shirt",
+  "smallclothes",
+  "body",
+  "armour",
+  "over",
+  "outer",
+  "head_under",
+  "head",
+  "legs",
+  "limb_armour",
+  "feet",
+  "girdle",
+  "blade",
+  "purse",
+  "hanging",
+  "circlet",
+  "neck",
+  "brooch",
+  "wrist",
+  "ring",
+  "ring_2"
+ ],
+ "source": "backend/db/outfit_catalogue.py",
+ "trims": {
+  "budge": {
+   "tier": 1,
+   "word": "trimmed with black lamb budge"
+  },
+  "coney fur": {
+   "tier": 1,
+   "word": "lined with soft coney fur"
+  },
+  "dagged edges": {
+   "tier": 1,
+   "word": "with dagged edges"
+  },
+  "embroidered hem": {
+   "tier": 1,
+   "word": "embroidered at the hem"
+  },
+  "ermine": {
+   "tier": 4,
+   "word": "trimmed with black-tailed royal ermine"
+  },
+  "fox fur": {
+   "tier": 1,
+   "word": "edged with red fox fur"
+  },
+  "gilt buttons": {
+   "tier": 2,
+   "word": "fastened with gilt buttons"
+  },
+  "miniver": {
+   "tier": 3,
+   "word": "bordered with pure white miniver"
+  },
+  "pearls": {
+   "tier": 3,
+   "word": "sewn with freshwater pearls"
+  },
+  "sable": {
+   "tier": 3,
+   "word": "bordered with dark sable"
+  },
+  "silk lining": {
+   "tier": 2,
+   "word": "lined with contrasting silk"
+  },
+  "tippets": {
+   "tier": 2,
+   "word": "with long hanging tippets"
+  },
+  "vair": {
+   "tier": 2,
+   "word": "lined with grey squirrel vair"
+  }
+ }
+}

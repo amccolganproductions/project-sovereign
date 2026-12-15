@@ -1,0 +1,8 @@
+{
+ "_doc": "Per-soul head values for the sample souls that the world copy predates. The game's new beard code rolled each man's beard (scratchpad beards_8.json, 2026-09-26); `beard` is its style ('clean-shaven' = none). `hair_colour` is set only where that code's head phrase names the hair differently from the world copy's physique sheet (Thorstein: 'shorn straight greying fair hair', sheet 'grey'). Read by head_plan.py.",
+ "bf53633f-171a-48bf-963e-856dd23dcf43": {"name": "King Harald de Valerius", "beard": "full beard"},
+ "ch_719b2718915a": {"name": "Sir Baldwin of Nessford", "beard": "long beard"},
+ "b518042f-2cc0-479c-a071-71c32aadd365": {"name": "Thorstein Mason", "beard": "full beard", "hair_colour": "greying fair"},
+ "ch_4ae3ba0e1cd1": {"name": "Odo Chandler", "beard": "clean-shaven"},
+ "0258c2c6-0dd7-4962-9c0f-303286ccf585": {"name": "Vali Weaver", "beard": "clean-shaven"}
+}

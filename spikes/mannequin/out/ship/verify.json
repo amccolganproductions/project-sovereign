@@ -1,0 +1,684 @@
+[
+ {
+  "cid": "d9e44bce-c356-407f-835a-f5b4e367efd5",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.145,
+  "dihedral_max": 162.6,
+  "dihedral_grow_max": 62.7,
+  "edges_dihedral_gt_90": 39,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "9487f506-7e07-4f04-9952-143799a82c4e",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.157,
+  "dihedral_max": 151.8,
+  "dihedral_grow_max": 70.3,
+  "edges_dihedral_gt_90": 42,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "5fb541c1-f10c-4095-962c-38feca49fdc5",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.13,
+  "dihedral_max": 145.7,
+  "dihedral_grow_max": 43.7,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "78bc360b-3573-496d-b707-9ea42e14fbc5",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.146,
+  "dihedral_max": 178.5,
+  "dihedral_grow_max": 98.5,
+  "edges_dihedral_gt_90": 42,
+  "self_intersections": 5,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "torso"
+  ]
+ },
+ {
+  "cid": "dd8487f1-b9f6-41e3-bc64-3d2203cc6b39",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.931,
+  "dihedral_max": 158.1,
+  "dihedral_grow_max": 148.9,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "7d553d23-7156-4322-a2d4-7174c34a18cb",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.61,
+  "dihedral_max": 160.5,
+  "dihedral_grow_max": 83.9,
+  "edges_dihedral_gt_90": 39,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "a43b8f27-a4cd-405a-930a-b03a420cb48b",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.396,
+  "dihedral_max": 154.9,
+  "dihedral_grow_max": 107.1,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "5914f16e-fbe3-4d1c-a976-2a66408e7cda",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.145,
+  "dihedral_max": 149.3,
+  "dihedral_grow_max": 119.7,
+  "edges_dihedral_gt_90": 48,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "e108899f-0700-40de-a8e2-99c4920118a6",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.135,
+  "dihedral_max": 146.7,
+  "dihedral_grow_max": 56.4,
+  "edges_dihedral_gt_90": 33,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "b2e1c939-75f8-47d5-814d-a4c4b4019a74",
+  "flipped_faces": 6,
+  "min_face_vs_normal": -0.805,
+  "dihedral_max": 174.1,
+  "dihedral_grow_max": 133.0,
+  "edges_dihedral_gt_90": 43,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "13d6e43c-a530-4d32-921f-114f7496f0cd",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.134,
+  "dihedral_max": 177.6,
+  "dihedral_grow_max": 63.9,
+  "edges_dihedral_gt_90": 40,
+  "self_intersections": 2,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "torso"
+  ]
+ },
+ {
+  "cid": "dba6b26d-fd8c-4ca9-8ab8-d366077d585b",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.824,
+  "dihedral_max": 163.5,
+  "dihedral_grow_max": 141.3,
+  "edges_dihedral_gt_90": 60,
+  "self_intersections": 32,
+  "full_skin_intersections_nearby": 28,
+  "intersection_regions": [
+   "torso"
+  ]
+ },
+ {
+  "cid": "5db17a93-2129-441e-be8d-252a7f9bca1c",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.846,
+  "dihedral_max": 170.0,
+  "dihedral_grow_max": 137.2,
+  "edges_dihedral_gt_90": 41,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "1ac5a430-4625-46e8-b3e2-dc2bd511ade7",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.133,
+  "dihedral_max": 163.5,
+  "dihedral_grow_max": 77.2,
+  "edges_dihedral_gt_90": 39,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "ae43acda-e107-4529-abb5-0ef8f555a6e5",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.837,
+  "dihedral_max": 170.8,
+  "dihedral_grow_max": 136.2,
+  "edges_dihedral_gt_90": 42,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "d2c82ebe-cd33-4a4b-b592-0e21b36b252e",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.984,
+  "dihedral_max": 168.7,
+  "dihedral_grow_max": 167.4,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 6,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "13c16a2e-0492-4bd1-8da2-bfa434b56ce4",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.866,
+  "dihedral_max": 167.4,
+  "dihedral_grow_max": 139.6,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "46683b44-78a3-4ebe-bc3b-60360fb9abdf",
+  "flipped_faces": 6,
+  "min_face_vs_normal": -0.508,
+  "dihedral_max": 143.7,
+  "dihedral_grow_max": 119.4,
+  "edges_dihedral_gt_90": 46,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "415fd389-167f-4d15-b423-2cd3afbda360",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.897,
+  "dihedral_max": 172.4,
+  "dihedral_grow_max": 142.0,
+  "edges_dihedral_gt_90": 45,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "273cfc26-ad9c-4c7b-ae9a-0e34653b0fea",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.243,
+  "dihedral_max": 162.3,
+  "dihedral_grow_max": 140.1,
+  "edges_dihedral_gt_90": 45,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "fce88177-0b57-4fb1-98ab-171ec55ec2be",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.825,
+  "dihedral_max": 172.0,
+  "dihedral_grow_max": 134.9,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "aba3aa13-d087-4f59-8faa-e41cc739ca30",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.984,
+  "dihedral_max": 168.4,
+  "dihedral_grow_max": 167.2,
+  "edges_dihedral_gt_90": 45,
+  "self_intersections": 6,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "587b09f1-18c8-44cc-9a5f-d777f5dca0fd",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.816,
+  "dihedral_max": 162.9,
+  "dihedral_grow_max": 132.5,
+  "edges_dihedral_gt_90": 46,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "3c71c421-10e5-4e0a-83e6-4d53d6f7fa12",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.904,
+  "dihedral_max": 173.9,
+  "dihedral_grow_max": 143.6,
+  "edges_dihedral_gt_90": 45,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "9156f33b-0903-4e3a-8a34-297bdc172077",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.98,
+  "dihedral_max": 163.7,
+  "dihedral_grow_max": 162.4,
+  "edges_dihedral_gt_90": 42,
+  "self_intersections": 6,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "b518042f-2cc0-479c-a071-71c32aadd365",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.984,
+  "dihedral_max": 169.5,
+  "dihedral_grow_max": 168.2,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 6,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "80a1eb56-06ce-47c4-9403-49ab106aebb2",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.946,
+  "dihedral_max": 155.2,
+  "dihedral_grow_max": 152.0,
+  "edges_dihedral_gt_90": 35,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "997cd42b-0405-48d6-94ce-db4630f31027",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.983,
+  "dihedral_max": 166.6,
+  "dihedral_grow_max": 165.4,
+  "edges_dihedral_gt_90": 40,
+  "self_intersections": 6,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "8ae1b3d6-eec1-448f-99f6-80ad77d66540",
+  "flipped_faces": 6,
+  "min_face_vs_normal": -0.658,
+  "dihedral_max": 172.9,
+  "dihedral_grow_max": 125.1,
+  "edges_dihedral_gt_90": 43,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "6095a6ed-273d-4122-a4d9-a8b87972ddcf",
+  "flipped_faces": 12,
+  "min_face_vs_normal": -0.907,
+  "dihedral_max": 179.6,
+  "dihedral_grow_max": 157.9,
+  "edges_dihedral_gt_90": 62,
+  "self_intersections": 56,
+  "full_skin_intersections_nearby": 442,
+  "intersection_regions": [
+   "arm",
+   "foot",
+   "hand"
+  ]
+ },
+ {
+  "cid": "grid_F_thin_narrow_wide",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 158.2,
+  "dihedral_grow_max": 38.3,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_F_thin_average_average",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 149.0,
+  "dihedral_grow_max": 42.6,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_F_thin_thick_narrow",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 148.5,
+  "dihedral_grow_max": 45.0,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_F_average_narrow_wide",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 171.5,
+  "dihedral_grow_max": 61.3,
+  "edges_dihedral_gt_90": 39,
+  "self_intersections": 2,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "torso"
+  ]
+ },
+ {
+  "cid": "grid_F_average_average_average",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 148.5,
+  "dihedral_grow_max": 58.9,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_F_average_thick_narrow",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 148.8,
+  "dihedral_grow_max": 56.1,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_F_heavy_narrow_wide",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 166.3,
+  "dihedral_grow_max": 136.8,
+  "edges_dihedral_gt_90": 49,
+  "self_intersections": 8,
+  "full_skin_intersections_nearby": 14,
+  "intersection_regions": [
+   "arm",
+   "torso"
+  ]
+ },
+ {
+  "cid": "grid_F_heavy_average_average",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.41,
+  "dihedral_max": 160.5,
+  "dihedral_grow_max": 131.1,
+  "edges_dihedral_gt_90": 52,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_F_heavy_thick_narrow",
+  "flipped_faces": 6,
+  "min_face_vs_normal": -0.773,
+  "dihedral_max": 168.5,
+  "dihedral_grow_max": 153.5,
+  "edges_dihedral_gt_90": 54,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "grid_M_thin_narrow_wide",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.881,
+  "dihedral_max": 165.5,
+  "dihedral_grow_max": 141.4,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_thin_average_average",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.881,
+  "dihedral_max": 165.5,
+  "dihedral_grow_max": 141.5,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_thin_thick_narrow",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.882,
+  "dihedral_max": 165.4,
+  "dihedral_grow_max": 141.5,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_average_narrow_wide",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.88,
+  "dihedral_max": 165.6,
+  "dihedral_grow_max": 141.3,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_average_average_average",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.88,
+  "dihedral_max": 165.6,
+  "dihedral_grow_max": 141.3,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_average_thick_narrow",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.881,
+  "dihedral_max": 165.5,
+  "dihedral_grow_max": 141.4,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_heavy_narrow_wide",
+  "flipped_faces": 6,
+  "min_face_vs_normal": -0.88,
+  "dihedral_max": 170.3,
+  "dihedral_grow_max": 141.3,
+  "edges_dihedral_gt_90": 43,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_heavy_average_average",
+  "flipped_faces": 6,
+  "min_face_vs_normal": -0.88,
+  "dihedral_max": 170.1,
+  "dihedral_grow_max": 164.0,
+  "edges_dihedral_gt_90": 44,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "grid_M_heavy_thick_narrow",
+  "flipped_faces": 8,
+  "min_face_vs_normal": -0.881,
+  "dihedral_max": 172.2,
+  "dihedral_grow_max": 141.4,
+  "edges_dihedral_gt_90": 43,
+  "self_intersections": 14,
+  "full_skin_intersections_nearby": 10,
+  "intersection_regions": [
+   "foot",
+   "torso"
+  ]
+ },
+ {
+  "cid": "tone_F_frail",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 148.9,
+  "dihedral_grow_max": 44.9,
+  "edges_dihedral_gt_90": 37,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "tone_F_ordinary",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 149.1,
+  "dihedral_grow_max": 53.6,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "tone_F_wiry",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 148.7,
+  "dihedral_grow_max": 45.6,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "tone_F_strong",
+  "flipped_faces": 2,
+  "min_face_vs_normal": -0.142,
+  "dihedral_max": 148.6,
+  "dihedral_grow_max": 72.0,
+  "edges_dihedral_gt_90": 36,
+  "self_intersections": 0,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": []
+ },
+ {
+  "cid": "tone_M_frail",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.879,
+  "dihedral_max": 165.7,
+  "dihedral_grow_max": 141.2,
+  "edges_dihedral_gt_90": 39,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "tone_M_ordinary",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.88,
+  "dihedral_max": 165.6,
+  "dihedral_grow_max": 141.3,
+  "edges_dihedral_gt_90": 38,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "tone_M_wiry",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.88,
+  "dihedral_max": 165.7,
+  "dihedral_grow_max": 141.3,
+  "edges_dihedral_gt_90": 35,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ },
+ {
+  "cid": "tone_M_strong",
+  "flipped_faces": 4,
+  "min_face_vs_normal": -0.881,
+  "dihedral_max": 165.5,
+  "dihedral_grow_max": 141.4,
+  "edges_dihedral_gt_90": 35,
+  "self_intersections": 4,
+  "full_skin_intersections_nearby": 0,
+  "intersection_regions": [
+   "foot"
+  ]
+ }
+]

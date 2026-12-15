@@ -1,0 +1,89 @@
+{
+  "world_name": "Tutoria",
+  "seed": null,
+  "map": {
+    "width": 1600,
+    "height": 900,
+    "num_counties": 60,
+    "num_duchies": 6,
+    "num_kingdoms": 2
+  },
+  "player": {
+    "first_name": "Begin",
+    "dynasty": "",
+    "age": 20,
+    "gender": "Male",
+    "marital_status": "single",
+    "religion_id": "rel_catholic",
+    "family_preset": "custom",
+    "family_custom": {
+      "father": true,
+      "mother": true,
+      "brothers": 1,
+      "sisters": 1,
+      "children": 0,
+      "concubines": 0,
+      "twin": "none",
+      "father_age": 47,
+      "mother_age": 41,
+      "brother_ages": [
+        17
+      ],
+      "sister_ages": [
+        15
+      ],
+      "child_ages": [],
+      "child_parents": [],
+      "lover_child_known": null
+    },
+    "traits": [
+      "Honest",
+      "Diligent",
+      "Shy"
+    ],
+    "physical_traits": [],
+    "hidden_traits": [],
+    "sexuality": "Heterosexual",
+    "backstory": "",
+    "spouse": {},
+    "household": {
+      "extra_wives": 0,
+      "concubines": 0,
+      "wife_ages": [],
+      "concubine_ages": []
+    },
+    "realm_religion_id": "rel_catholic",
+    "ruler_tier": "Count",
+    "starting_wealth": "modest",
+    "capital_name": "Firstina",
+    "country_style": "default",
+    "scandal_level": "sleepy",
+    "romantic_past": "none",
+    "appearance": {
+      "body_shape": "average",
+      "body_fat": "lean",
+      "shoulders": "broad",
+      "chest": "deep",
+      "arms": "thick",
+      "waist": "average",
+      "hips": "average",
+      "legs": "proportionate",
+      "feet": "average",
+      "buttocks": "average",
+      "complexion": "fair",
+      "hair_colour": "dark-brown",
+      "hair_length": "cropped",
+      "hair_texture": "wavy",
+      "facial_hair": "full beard"
+    },
+    "tastes": {
+      "body_type": "slender",
+      "age_min": 18,
+      "age_max": 28
+    }
+  },
+  "enrich": true,
+  "portraits": true,
+  "kin_marriages": true,
+  "world_faith_mix": "historical"
+}

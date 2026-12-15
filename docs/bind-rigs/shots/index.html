@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bind Rigs Stills</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #ffffff; --ink: #221f1a; --muted: #6b6457; --line: #ddd6c8;
+    --tag-before: #8a6d3b; --tag-after: #2f6b4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17161a; --panel: #212026; --ink: #ece8df; --muted: #a39d90; --line: #34323a;
+      --tag-before: #d0a864; --tag-after: #7cc7a0;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17161a; --panel: #212026; --ink: #ece8df; --muted: #a39d90; --line: #34323a;
+    --tag-before: #d0a864; --tag-after: #7cc7a0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p.lede { color: var(--muted); margin: 0 0 20px; max-width: 900px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 24px; font-size: 13px; }
+  nav a { color: var(--muted); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+            padding: 16px; margin-bottom: 20px; }
+  h2 { font-size: 18px; margin: 0 0 4px; font-family: ui-monospace, Consolas, monospace; }
+  .how { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid var(--line); }
+  figcaption { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+               margin-top: 4px; }
+  .b { color: var(--tag-before); } .a { color: var(--tag-after); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bind rigs: before and after</h1>
+  <p class="lede">Each Epic B bind variant staged in a real room of the testbed world (Count Ketil and his
+    wife Fiona, in his solar and the great hall), shot twice with the same camera. <b>Before</b> is the
+    branch base (the approximate placement, commit c47dfa3 plus the staging hook); <b>after</b> is the
+    rigs. The stills are the tier's own staging, forced through the look-bench hook; bystanders and
+    name plates are hidden.</p>
+  <p class="lede"><b>What to judge.</b> The standing, kneeling and lap poses are the clear gain: bodies
+    now sit on the lap, kneel at the feet, stand behind. The bed poses (lying, on_top, underneath,
+    handhold_lying) still read as one translucent sheet, because the figure is a cloak with no limbs;
+    a fuller roll onto the side made the hem stand up like a sail, so it was held to a third of a turn.
+    The long white bars past the bed's foot are in the <i>before</i> shots too (the base figure).
+    <b>spin</b> is a motion and needs a hand-test. Nothing here is merged: approve, or name the
+    variants to hold back.</p>
+  <nav id="toc"></nav>
+  <div id="list"></div>
+</main>
+<script>
+  const V = [
+    ['lap_sideways', 'Across his lap on the bed’s foot edge, turned 90° with her chest turned in, the arm on his side up about his shoulders; his arms about her waist. (Before: she sat on the bed’s far end, not on him.)'],
+    ['lap_facing', 'Facing him on his lap, knees drawn up either side, both arms up about his neck.'],
+    ['lap_away', 'Sitting back against him, facing his way; her hands on his arms about her.'],
+    ['kneel_before_seated', 'Kneeling at the seated one’s feet, facing her, hands forward on her lap; her hands come down to him.'],
+    ['astride', 'Upright on the lying partner’s hips facing the pillow, knees down either side, hands low on the chest; the one beneath raises her arms about him.'],
+    ['on_top', 'Face down on the lower one’s bed place, raised by her depth, a hand’s breadth down the bed and toward its middle; her arms up about him.'],
+    ['underneath', 'The same hold with the roles swapped (the mover is the one beneath).'],
+    ['lying', 'Each in their own half of the bed, turned toward each other (a third of a turn) and drawn in, the upper arm over.'],
+    ['handhold_lying', 'Hand in hand abed: both on their backs, hands out toward each other.'],
+    ['handhold_seated', 'Hand in hand on a bench: turned slightly in, hands low and out.'],
+    ['kiss_seated', 'A kiss on a bench (variant beside): turned well in and leaning.'],
+    ['handhold_standing', 'The existing standing hand-in-hand, unchanged (for reference).'],
+    ['from_behind', 'She has turned away, hands forward over his; he stands close behind her, arms wrapped round.'],
+    ['waist', 'Kneeling close before the standing one, arms up about her waist; her hands come down to him.'],
+    ['kneel_before_standing', 'Kneeling before the standing one, hands raised to hers.'],
+    ['kneeling', 'Both kneel face to face, holding.'],
+    ['kneeling_forward', 'One bent forward on hands and knees, facing away; the other kneels close behind, hands at her waist.'],
+    ['spin', 'The dance turn: the joined hands raised (twirl), and the spinner turns once as the spin begins (a one-shot emote, shot mid-turn; never looped).'],
+    ['facing_away', 'A single body turned away outside any hold: back to him, arms drawn in (aloof).'],
+  ];
+  const toc = document.getElementById('toc');
+  const list = document.getElementById('list');
+  for (const [name, how] of V) {
+    const a = document.createElement('a');
+    a.href = '#' + name; a.textContent = name;
+    toc.appendChild(a);
+    const s = document.createElement('section');
+    s.id = name;
+    s.innerHTML = `<h2>${name}</h2><p class="how">${how}</p>
+      <div class="pair">
+        <figure><img loading="lazy" src="${name}-before.png" alt="${name} before">
+          <figcaption class="b">Before</figcaption></figure>
+        <figure><img loading="lazy" src="${name}-after.png" alt="${name} after">
+          <figcaption class="a">After</figcaption></figure>
+      </div>`;
+    list.appendChild(s);
+  }
+</script>
+</body>
+</html>

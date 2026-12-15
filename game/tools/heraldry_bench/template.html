@@ -1,0 +1,224 @@
+<title>Heraldry Bench</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap">
+<style>
+/* Layout: a folio of cards (one per coat), grouped by what is being judged;
+   a card opens into a lightbox; each card carries its own note. One dark
+   look, deliberately: the game's own folio, where these arms will live. */
+:root {
+  color-scheme: dark;
+  --ground: #17120e;
+  --leaf: #231b15;
+  --leaf-2: #2d241c;
+  --rule: #3a2f25;
+  --ink: #ece2cc;
+  --ink-dim: #b5a68a;
+  --gilt: #c9a24d;
+  --wax: #8c2f23;
+  --ok: #7fa36a;
+  --display: 'Cormorant Garamond', Georgia, serif;
+  --body: 'EB Garamond', Georgia, serif;
+}
+body { background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header h1 { font: 700 clamp(30px, 5vw, 44px)/1.05 var(--display); margin: 0 0 8px;
+  letter-spacing: 0.01em; text-wrap: balance; }
+header p { max-width: 68ch; margin: 0 0 10px; color: var(--ink-dim); }
+header p b { color: var(--ink); font-weight: 500; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0 6px;
+  font-size: 14px; color: var(--ink-dim); }
+.legend span::before { content: ''; display: inline-block; width: 10px; height: 10px;
+  border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+nav { display: flex; gap: 6px; flex-wrap: wrap; margin: 22px 0 6px; position: sticky;
+  top: env(safe-area-inset-top, 0px); background: var(--ground); padding-block: 10px; z-index: 5;
+  border-bottom: 1px solid var(--rule); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--ground); }
+nav a { color: var(--ink); text-decoration: none; font: 600 15px/1 var(--display);
+  letter-spacing: 0.06em; text-transform: uppercase; padding: 8px 12px; border: 1px solid var(--rule);
+  border-radius: 999px; }
+nav a:hover, nav a:focus-visible { border-color: var(--gilt); outline: none; }
+nav .count { color: var(--ink-dim); font-weight: 500; margin-left: 4px; }
+nav .notes { margin-left: auto; color: var(--ink-dim); font: 400 14px/1 var(--body); align-self: center; }
+section { margin-top: 30px; }
+section h2 { font: 600 26px/1.1 var(--display); margin: 0 0 4px; }
+section > p { margin: 0 0 14px; color: var(--ink-dim); max-width: 70ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 12px; }
+.card { background: var(--leaf); border: 1px solid var(--rule); border-radius: 8px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.card.has-note { border-color: var(--gilt); }
+.art { display: flex; align-items: center; justify-content: center; gap: 10px; cursor: zoom-in;
+  background: none; border: 0; padding: 4px 0; color: inherit; }
+.art:focus-visible { outline: 1px solid var(--gilt); outline-offset: 2px; border-radius: 4px; }
+.sizes { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.name { font: 600 17px/1.2 var(--display); }
+.blazon { font-style: italic; font-size: 14px; line-height: 1.35; color: var(--ink-dim); }
+.fam { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gilt); }
+.note { display: flex; flex-direction: column; gap: 4px; margin-top: auto; }
+.note textarea { width: 100%; box-sizing: border-box; min-height: 34px; resize: vertical;
+  background: var(--leaf-2); color: var(--ink); border: 1px solid var(--rule); border-radius: 5px;
+  font: 400 14px/1.35 var(--body); padding: 6px 8px; }
+.note textarea:focus { outline: none; border-color: var(--gilt); }
+.note .st { font-size: 12px; color: var(--ink-dim); min-height: 1em; }
+.note .st.ok { color: var(--ok); }
+dialog { background: var(--leaf); color: var(--ink); border: 1px solid var(--gilt); border-radius: 10px;
+  padding: 22px; max-width: min(760px, calc(100vw - 32px)); width: 100%; box-sizing: border-box; }
+dialog::backdrop { background: rgba(10, 7, 5, 0.78); }
+.big { display: flex; gap: 24px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.big .lbl { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-dim);
+  text-align: center; margin-top: 6px; }
+dialog h3 { font: 700 26px/1.1 var(--display); margin: 18px 0 4px; }
+dialog .words { color: var(--ink-dim); margin: 4px 0 0; }
+dialog .close { float: right; background: none; border: 1px solid var(--rule); color: var(--ink);
+  border-radius: 999px; padding: 4px 12px; font: 600 14px var(--display); cursor: pointer; }
+.signin { color: var(--ink-dim); font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) { .card { transition: border-color .2s; } }
+</style>
+
+<div class="wrap">
+<header>
+  <h1>Heraldry Bench</h1>
+  <p>Every coat of arms one real world (<b>blackwatergard</b>) mints for its houses and titles, drawn by the game's own renderer. Each card shows the shield at 60 px, its wax seal at 40 px, and the shield at 18 px, the size of the smallest faces in the game. Click any card to see it full size, with the large seal and its legend.</p>
+  <p>What to judge: <b>does it read as real medieval heraldry</b>, can you tell any two seals apart at a glance, and which charges are badly drawn. The charges sheet shows each charge alone at every size. Leave a note on any card and I will read them all back.</p>
+  <p><b>Revised after your notes:</b>
+    <br>The beasts are redrawn as real silhouettes (a chest, waist and haunch, jointed legs, flame manes) instead of ovals.
+    <br>Every charge is now fitted and centred by its actual ink, which fixes the crescents and the beasts drifting low and left.
+    <br>The shield fills the round seal down to its point.
+    <br>The pointed-oval seal now takes the arms on a lozenge, as a lady's arms were borne.</p>
+  <div class="legend" id="legend"></div>
+</header>
+<nav aria-label="Sections">
+  <a href="#charges">Charges<span class="count" id="n-charges"></span></a>
+  <a href="#houses">Houses<span class="count" id="n-houses"></span></a>
+  <a href="#titles">Titles<span class="count" id="n-titles"></span></a>
+  <span class="notes" id="notes-count"></span>
+</nav>
+<section id="charges">
+  <h2>The charges</h2>
+  <p>All 32, each alone on silver. Its family is the group whose silhouettes could be confused at 16 px; two coats with charges from different families always count as different seals.</p>
+  <div class="grid" id="g-charges"></div>
+</section>
+<section id="houses">
+  <h2>The houses</h2>
+  <p>A noble's shield, seal and portrait fallback. No two are allowed closer than the shape rule permits.</p>
+  <div class="grid" id="g-houses"></div>
+</section>
+<section id="titles">
+  <h2>The titles</h2>
+  <p>Territorial arms: each title's field takes its realm's colour on the map.</p>
+  <div class="grid" id="g-titles"></div>
+</section>
+</div>
+
+<dialog id="lb" aria-labelledby="lb-title">
+  <button class="close" id="lb-close" type="button">Close</button>
+  <div class="big" id="lb-art"></div>
+  <h3 id="lb-title"></h3>
+  <p class="blazon" id="lb-blazon"></p>
+  <p class="words" id="lb-words"></p>
+</dialog>
+
+<script>/*__LIB__*/</script>
+<script>
+const A = /*__DATA__*/;
+const H = window.Heraldry;
+const $ = (id) => document.getElementById(id);
+
+const PLAIN = { or: 'gold', argent: 'silver', gules: 'red', azure: 'blue', vert: 'green',
+  sable: 'black', purpure: 'purple', tenne: 'tawny' };
+$('legend').innerHTML = Object.entries(H.TINCTURE_RGB).map(([t, c]) =>
+  `<span style="--c: rgb(${c.map((v) => Math.round(v * 255)).join(',')})">${t === 'tenne' ? 'tenné' : t} (${PLAIN[t]})</span>`).join('');
+
+const cards = [];
+A.charges.forEach((k, i) => {
+  const t = ['gules', 'azure', 'vert', 'sable', 'purpure'][i % 5];
+  cards.push({ id: 'charge-' + k, sec: 'charges', name: k.replace(/_/g, ' '), fam: A.families[k],
+    arms: { v: 1, field: { div: 'plain', t: ['argent'] }, ordinary: null,
+      charge: { kind: k, t, n: 1, arr: 'centre' }, diff: null }, blazon: '', words: '' });
+});
+A.houses.forEach((h) => cards.push({ id: 'house-' + h.name.replace(/\W+/g, '_'), sec: 'houses',
+  name: h.name, arms: h.arms, blazon: h.blazon, words: h.words, legend: 'SIGILLVM DOMVS ' + h.name.replace(/^(of|de) /, '') }));
+A.titles.forEach((t) => cards.push({ id: 'title-' + t.id, sec: 'titles', name: t.name,
+  arms: t.arms, blazon: t.blazon, words: '', fam: t.tier, legend: 'SIGILLVM ' + t.name.replace(/^(The )?(Kingdom|Duchy|County|Empire) of /i, '') }));
+
+for (const s of ['charges', 'houses', 'titles']) $('n-' + s).textContent = cards.filter((c) => c.sec === s).length;
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+for (const c of cards) {
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.id = 'card-' + c.id;
+  el.innerHTML =
+    `<button class="art" type="button" aria-label="Open ${esc(c.name)} full size">` +
+    `<div>${H.shieldSvg(c.arms, 60)}</div>` +
+    `<div class="sizes">${H.sealSvg(c.arms, { px: 40 })}${H.shieldSvg(c.arms, 18)}</div></button>` +
+    (c.fam ? `<div class="fam">${esc(c.fam)}</div>` : '') +
+    `<div class="name">${esc(c.name)}</div>` +
+    (c.blazon ? `<div class="blazon">${esc(c.blazon)}</div>` : '') +
+    `<div class="note"><textarea id="note-${c.id}" placeholder="A note for Claude" aria-label="Note on ${esc(c.name)}"></textarea>` +
+    `<div class="st" id="st-${c.id}"></div></div>`;
+  el.querySelector('.art').addEventListener('click', () => open(c));
+  $('g-' + c.sec).appendChild(el);
+}
+
+function open(c) {
+  $('lb-art').innerHTML =
+    `<div>${H.shieldSvg(c.arms, 300, { title: c.blazon })}<div class="lbl">Shield</div></div>` +
+    `<div>${H.sealSvg(c.arms, { px: 180, legend: c.legend })}<div class="lbl">Seal, lay lord</div></div>` +
+    `<div>${H.sealSvg(c.arms, { px: 180, shape: 'vesica', wax: 'green' })}<div class="lbl">Seal, a lady or a cleric</div></div>`;
+  $('lb-title').textContent = c.name;
+  $('lb-blazon').textContent = c.blazon;
+  $('lb-words').textContent = c.words;
+  $('lb').showModal();
+}
+$('lb-close').addEventListener('click', () => $('lb').close());
+$('lb').addEventListener('click', (e) => { if (e.target === $('lb')) $('lb').close(); });
+
+// ---- notes: one doc per card in the shared `notes` collection
+const notes = {};
+function paintCount() {
+  const n = Object.values(notes).filter((v) => v && v.trim()).length;
+  $('notes-count').textContent = n ? `${n} note${n === 1 ? '' : 's'} left` : '';
+  for (const c of cards) document.getElementById('card-' + c.id).classList.toggle('has-note', !!(notes[c.id] || '').trim());
+}
+(async () => {
+  const db = window.claude ? await window.claude.use('db') : null;
+  if (!db) {
+    for (const c of cards) { const t = $('note-' + c.id); t.disabled = true; t.placeholder = 'Notes need you signed in to claude.ai'; }
+    return;
+  }
+  db.collection('notes').onSnapshot((snap) => {
+    for (const d of snap.docs) {
+      const v = d.data().text || '';
+      notes[d.id] = v;
+      const t = $('note-' + d.id);
+      if (t && document.activeElement !== t) t.value = v;
+    }
+    paintCount();
+  });
+  for (const c of cards) {
+    const t = $('note-' + c.id);
+    const st = $('st-' + c.id);
+    let last = null;
+    const save = async () => {
+      const v = t.value;
+      if (v === (notes[c.id] || '') || v === last) return;
+      last = v;
+      st.className = 'st'; st.textContent = 'Saving';
+      try {
+        await db.doc('notes/' + c.id).set({ text: v, name: c.name, section: c.sec, at: new Date().toISOString() });
+        notes[c.id] = v; st.className = 'st ok'; st.textContent = 'Saved'; paintCount();
+      } catch (e) {
+        st.className = 'st'; st.textContent = 'Not saved: ' + (e && e.message ? e.message : 'try again');
+        last = null;
+      }
+    };
+    t.addEventListener('blur', save);
+    let timer = 0;
+    t.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 1500); });
+  }
+})();
+</script>

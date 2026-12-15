@@ -1,0 +1,2360 @@
+/* ========================================================================== */
+/* Project Sovereign — THE WIZARD BOOK (plans/wizard-book.md)                  */
+/* The new-world wizard as a two-page spread in the folio's flat ink and gilt: */
+/* running heads, drop capitals, a marginal gloss, folio numerals, leaf tabs.  */
+/* Lifted from the approved mockup (plans/wizard-book/mockup-book.html).       */
+/*                                                                            */
+/* EVERY class here is `bk-` and every token lives on `.bk-root`. The folio's  */
+/* `--fo-*` tokens are declared on #ui (theme.css) and the wizard lives in     */
+/* #menu, so they are REDECLARED below rather than hoisted. `.wz-*` / `.mm-*`  */
+/* are shared with Settings/Load/Saves — nothing here restyles them.           */
+/*                                                                            */
+/* SIZING. #menu carries the user's uiScale as `zoom` and publishes it as      */
+/* --ui-scale (core/settings.ts). A px length in here is a UI unit; a raw      */
+/* vw/vh is NOT (Chromium does not scale it to a zoomed box), so it is divided */
+/* back out as --bk-vw / --bk-vh. The book is 1180x760 at 1600x900, 1416x900   */
+/* at 1920x1080, and a centred 1440x900 book on anything wider.                */
+/* ========================================================================== */
+
+.bk-root {
+  --fo-serif: 'Cormorant Garamond', Georgia, 'Segoe UI Symbol', serif;
+  --fo-sc: 'Cormorant SC', 'Cormorant Garamond', Georgia, serif;
+  --fo-sans: 'Alegreya Sans', 'Segoe UI', 'Segoe UI Symbol', sans-serif;
+  --fo-bg: #1a1612;
+  --fo-band: #17130f;
+  --fo-well: #1f1a15;
+  --fo-tile: #241e18;
+  --fo-tile-on: #2a231c;
+  --fo-ink: #ece2cc;
+  --fo-muted: #b3a48a;
+  --fo-dim: #8a7a5c;
+  --fo-beat: #a8997f;
+  --fo-rule: #2e261f;
+  --fo-line: #3b3128;
+  --fo-edge: #574d42;
+  --fo-gold: #d6ab52;
+  --fo-gilt: #c99a3b;
+  --fo-gilt-in: #6e5627;
+  --fo-rubric: #d9725a;
+  --fo-input: #211b16;
+  --bk-warn-bg: #2a1714;
+  --bk-warn-in: #5a2a22;
+  --bk-gold-hi: #f0c86e;
+  --bk-dis: #75694f;
+  --fo-dim2: #9a8a6c; /* small-print dim: the folio's dim, lifted for 13px text */
+
+  /* the viewport in UI units (see SIZING above) */
+  --bk-vw: calc(1vw / var(--ui-scale, 1));
+  --bk-vh: calc(1vh / var(--ui-scale, 1));
+
+  --bk-po: 44px; /* page margin, outer */
+  --bk-pi: 36px; /* page margin, toward the gutter */
+
+  /* THE RIGHT PAGE — six type roles, one row grid. Every right page is set
+     from these and nothing else. */
+  --t-label: 700 17px/24px var(--fo-sc); /* SECTION LABEL */
+  --ls-label: 0.04em;
+  --t-row: 500 15px/20px var(--fo-sans); /* ROW: row labels, pills, capsules, links */
+  --t-input: 500 16px/20px var(--fo-sans); /* INPUT: typed values */
+  --t-body: 400 15px/21px var(--fo-sans); /* BODY: running text */
+  --t-note: italic 500 16px/20px var(--fo-serif); /* NOTE: under its own control */
+  --t-tag: italic 600 14px/20px var(--fo-serif); /* TAG: row ends, tallies, rule note */
+  --c-label: var(--fo-ink);
+  --c-row: var(--fo-ink);
+  --c-note: var(--fo-muted);
+  --c-tag: var(--fo-muted);
+  --c-quiet: var(--fo-dim2);
+  --r-head: 34px; /* a section label's line; a hairline closes it */
+  --r-head-gap: 6px; /* label line -> its control */
+  --r-note-gap: 6px; /* control -> its own note */
+  --r-sec: clamp(16px, calc(2.2 * var(--bk-vh)), 28px); /* section -> section */
+  --r-row: clamp(34px, calc(4 * var(--bk-vh)), 42px); /* every person / attribute row */
+  --r-lab: 80px; /* label column of a full row */
+  --r-lab2: 28px; /* label column of a two-up row */
+  --r-ctl: 116px; /* the stepper column */
+  --r-die: 28px; /* the die column: the row's right edge */
+  --r-gap: 8px;
+  --r-bleed: 8px; /* a row's highlight reaches this far past the text edge */
+
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--fo-sans);
+  font-size: 16px;
+  color: var(--fo-ink);
+  text-align: left;
+}
+
+.bk-root *,
+.bk-root *::before,
+.bk-root *::after {
+  box-sizing: border-box;
+}
+
+/* The resets are :where()-wrapped (no specificity), so every widget rule
+   below wins over them without a `.bk-root` prefix. */
+:where(.bk-root) :where(button) {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+:where(.bk-root) :where(button[aria-disabled='true']) {
+  cursor: default;
+}
+
+:where(.bk-root) :where(input, textarea) {
+  font: inherit;
+}
+
+:where(.bk-root) :focus-visible {
+  outline: 2px solid var(--fo-gold);
+  outline-offset: 2px;
+}
+
+.bk-ico {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.bk-ico svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- the book: a two-page spread in the folio frame ---------------------- */
+
+.bk-book {
+  position: relative;
+  width: clamp(min(1040px, calc(100 * var(--bk-vw) - 32px)), calc(73.75 * var(--bk-vw)), 1440px);
+  height: clamp(min(700px, calc(100 * var(--bk-vh) - 32px)), calc(84.5 * var(--bk-vh)), 900px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) 64px;
+  background: var(--fo-bg);
+  border: 1px solid var(--fo-gilt);
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 10px 44px rgba(0, 0, 0, 0.6);
+}
+
+.bk-book::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 5px var(--fo-bg), inset 0 0 0 6px var(--fo-gilt-in);
+}
+
+.bk-corner {
+  position: absolute;
+  top: 10px;
+  width: 34px;
+  height: 34px;
+  color: var(--fo-gilt);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.bk-corner svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+}
+
+.bk-corner-l {
+  left: 10px;
+}
+
+.bk-corner-r {
+  right: 10px;
+  transform: scaleX(-1);
+}
+
+.bk-gutter {
+  position: absolute;
+  left: 50%;
+  top: 30px;
+  bottom: 94px;
+  width: 1px;
+  background: var(--fo-gilt-in);
+  z-index: 2;
+}
+
+.bk-gutter::before,
+.bk-gutter::after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  width: 7px;
+  height: 7px;
+  background: var(--fo-bg);
+  border: 1px solid var(--fo-gilt-in);
+  transform: rotate(45deg);
+}
+
+.bk-gutter::before {
+  top: -8px;
+}
+
+.bk-gutter::after {
+  bottom: -8px;
+}
+
+/* A page turn: out ~90ms, swap, in ~90ms — under 200ms in all. */
+.bk-page {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  transition: opacity 0.09s ease, transform 0.09s ease;
+}
+
+.bk-page.bk-out {
+  opacity: 0;
+  transform: translateX(var(--bk-sx, -10px));
+}
+
+.bk-page.bk-in-start {
+  opacity: 0;
+  transform: translateX(var(--bk-sx2, 10px));
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bk-page {
+    transition: none !important;
+  }
+}
+
+.bk-rh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 19px;
+  text-align: center;
+  font: 600 14px var(--fo-sc);
+  letter-spacing: 0.2em;
+  color: var(--fo-dim2);
+  pointer-events: none;
+}
+
+/* Each page's text block. Wider than 600 + margins, the 600px measure is
+   centred in its page (the mockup's >=1700px rule, written as max() because a
+   media query cannot see the zoom). */
+.bk-pl .bk-in,
+.bk-pr .bk-in {
+  position: absolute;
+  top: 50px;
+  bottom: 46px;
+  display: flex;
+  flex-direction: column;
+}
+
+.bk-pl .bk-in {
+  left: max(var(--bk-po), calc(var(--bk-po) + (100% - 600px - var(--bk-po) - var(--bk-pi)) / 2));
+  right: var(--bk-pi);
+}
+
+.bk-pr .bk-in {
+  left: max(calc(var(--bk-pi) - var(--r-bleed)),
+    calc(var(--bk-pi) - var(--r-bleed) + (100% - 600px - var(--bk-po) - var(--bk-pi)) / 2));
+  right: calc(var(--bk-po) - var(--r-bleed));
+  bottom: 48px;
+  padding: 0 var(--r-bleed);
+  overflow: hidden;
+}
+
+.bk-pl .bk-in > *,
+.bk-pr .bk-in > * {
+  max-width: 600px;
+}
+
+/* ---- left page: the chapter ---------------------------------------------- */
+
+.bk-kick {
+  font: 600 15px var(--fo-sc);
+  letter-spacing: 0.18em;
+  color: var(--fo-dim2);
+}
+
+.bk-ttl {
+  margin: 2px 0 6px;
+  font: 700 36px/1.05 var(--fo-sc);
+  letter-spacing: 0.03em;
+  color: var(--fo-gold);
+  outline: none;
+}
+
+.bk-div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.bk-div > i {
+  flex: 1;
+  height: 1px;
+  background: var(--fo-gilt-in);
+}
+
+.bk-div .bk-ico {
+  width: 13px;
+  height: 13px;
+  color: var(--fo-gilt);
+}
+
+.bk-passage {
+  margin: 0;
+  font: italic 500 19px/1.5 var(--fo-serif);
+  color: var(--fo-beat);
+}
+
+.bk-passage::first-letter {
+  font: 700 44px/0.82 var(--fo-serif);
+  font-style: normal;
+  color: var(--fo-gold);
+  float: left;
+  margin: 4px 4px 0 0;
+}
+
+.bk-gloss {
+  margin-top: 20px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--fo-rule);
+  min-height: 0;
+}
+
+.bk-gloss h4,
+.bk-ledger h4 {
+  margin: 0 0 6px;
+  font: 700 14px var(--fo-sc);
+  letter-spacing: 0.14em;
+  color: var(--fo-dim2);
+}
+
+.bk-gloss .bk-gb {
+  font: 400 16px/1.45 var(--fo-sans);
+  color: var(--fo-muted);
+  min-height: 70px;
+}
+
+.bk-gloss .bk-gb b {
+  font: 700 17px var(--fo-sc);
+  letter-spacing: 0.03em;
+  color: var(--fo-ink);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.bk-gloss ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bk-gloss li {
+  position: relative;
+  padding-left: 16px;
+  margin: 2px 0;
+}
+
+.bk-gloss li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  background: var(--fo-gilt-in);
+  transform: rotate(45deg);
+}
+
+.bk-ledger {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--fo-rule);
+}
+
+.bk-ledger dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 1px 12px;
+}
+
+.bk-ledger dt,
+.bk-ledger dd {
+  margin: 0;
+  padding: 3px 0;
+  text-align: left;
+}
+
+.bk-ledger dt {
+  font: 600 14px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-dim2);
+}
+
+.bk-ledger dd {
+  font: 400 15.5px/1.3 var(--fo-sans);
+  color: var(--fo-ink);
+  /* A long line (the fullest Kin) wraps to two lines, then ends in an
+     ellipsis; the row's tip holds the whole of it. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.bk-ledger .bk-lr {
+  display: contents;
+  cursor: pointer;
+}
+
+.bk-ledger .bk-lr:hover dt,
+.bk-ledger .bk-lr:hover dd,
+.bk-ledger .bk-lr:focus-visible dt,
+.bk-ledger .bk-lr:focus-visible dd {
+  color: var(--fo-gold);
+}
+
+.bk-ledger .bk-empty {
+  font: italic 500 16px var(--fo-serif);
+  color: var(--fo-dim2);
+}
+
+/* The page-level die: "Roll the Dice" fills only what is empty. */
+.bk-dice {
+  position: absolute;
+  left: max(var(--bk-po), calc(var(--bk-po) + (100% - 600px - var(--bk-po) - var(--bk-pi)) / 2));
+  bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--fo-dim2);
+  font: 500 14px var(--fo-sans);
+  padding: 4px 2px;
+}
+
+.bk-root .bk-dice:hover {
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-dice[aria-disabled='true'],
+.bk-root .bk-dice[aria-disabled='true']:hover {
+  color: var(--bk-dis);
+}
+
+/* ---- right page: sections, labels, notes ----------------------------------- */
+
+/* The right page's body scrolls INSIDE itself only when a small window leaves
+   it no room (no compact tier yet — a known gap). Never sideways. */
+.bk-rbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  margin: 0 calc(var(--r-bleed) * -1);
+  padding: 0 var(--r-bleed);
+  scrollbar-width: thin;
+  scrollbar-color: var(--fo-edge) transparent;
+}
+
+/* More below the fold: the page fades out at its foot (BookShell.markMore). */
+.bk-rbody.bk-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+}
+
+.bk-rbody > * {
+  flex: none;
+}
+
+/* The element a page's right() returns: a column that fills the page, so a
+   rule note (.bk-krule, margin-top:auto) sits at its foot. */
+.bk-rbody > .bk-rpage {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.bk-rpage > * {
+  flex: none;
+}
+
+.bk-q {
+  flex: none;
+  margin-bottom: var(--r-sec);
+}
+
+.bk-rbody > .bk-q:last-child,
+.bk-rpage > .bk-q:last-child {
+  margin-bottom: 0;
+}
+
+.bk-ql {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--r-gap);
+  height: var(--r-head);
+  border-bottom: 1px solid var(--fo-rule);
+  margin-bottom: var(--r-head-gap);
+}
+
+.bk-lab {
+  font: var(--t-label);
+  letter-spacing: var(--ls-label);
+  color: var(--c-label);
+}
+
+.bk-note {
+  margin: var(--r-note-gap) 0 0;
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+.bk-note.bk-lead {
+  margin: calc(var(--r-note-gap) - var(--r-head-gap)) 0 var(--r-note-gap);
+}
+
+.bk-err {
+  margin: var(--r-note-gap) 0 0;
+  font: var(--t-note);
+  color: var(--fo-rubric);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.bk-err .bk-ico {
+  width: 15px;
+  height: 15px;
+}
+
+.bk-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 30px;
+  align-items: start;
+}
+
+/* ---- text fields ------------------------------------------------------------ */
+
+.bk-txt,
+.bk-ta {
+  display: block;
+  width: 100%;
+  background: var(--fo-input);
+  color: var(--fo-ink);
+  border: 1px solid var(--fo-edge);
+  border-radius: 6px;
+  padding: 0 12px;
+  height: 38px;
+  font: var(--t-input);
+  outline: none;
+}
+
+.bk-ta {
+  height: auto;
+  padding: 10px 12px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.bk-txt:focus,
+.bk-ta:focus {
+  border-color: var(--fo-gilt);
+}
+
+.bk-txt::placeholder,
+.bk-ta::placeholder {
+  color: var(--fo-dim);
+  font-style: italic;
+}
+
+.bk-txt.bk-bad {
+  border-color: var(--fo-rubric);
+  background: var(--bk-warn-bg);
+}
+
+/* ---- pill: the one pick-one widget ------------------------------------------- */
+
+.bk-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bk-pill {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 17px;
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  color: var(--fo-muted);
+  font: var(--t-row);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.bk-root .bk-pill {
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  color: var(--fo-muted);
+  font: var(--t-row);
+}
+
+.bk-root .bk-pill:hover {
+  background: var(--fo-tile-on);
+  border-color: var(--fo-gilt);
+  color: var(--fo-ink);
+}
+
+.bk-root .bk-pill.bk-on {
+  background: var(--fo-tile-on);
+  border-color: var(--fo-gilt);
+  color: var(--fo-gold);
+  box-shadow: inset 0 0 0 1px var(--fo-gilt);
+}
+
+.bk-root .bk-pill.bk-dis,
+.bk-root .bk-pill.bk-dis:hover {
+  background: transparent;
+  border: 1px dashed var(--fo-line);
+  color: var(--bk-dis);
+  box-shadow: none;
+}
+
+.bk-root .bk-pill.bk-bad {
+  background: var(--bk-warn-bg);
+  border-color: var(--fo-rubric);
+  color: var(--fo-rubric);
+  box-shadow: inset 0 0 0 1px var(--fo-rubric);
+}
+
+.bk-pill .bk-ico {
+  width: 15px;
+  height: 15px;
+}
+
+.bk-pills.bk-sm .bk-pill {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 15px;
+}
+
+/* a soul's face circle leading a "toward whom" pill (Span, user 11-03) */
+.bk-pill.bk-has-lead,
+.bk-pills.bk-sm .bk-pill.bk-has-lead {
+  padding-left: 4px;
+  gap: 7px;
+}
+.bk-pill.bk-has-lead > .hud-portrait {
+  width: 22px;
+  height: 22px;
+  font-size: 9px;
+  letter-spacing: 0;
+  border-color: var(--fo-line);
+}
+.bk-root .bk-pill.bk-on > .hud-portrait {
+  border-color: var(--fo-gilt);
+}
+
+/* ---- capsule: one JOINED pill per opposed pair (mockup A's) ------------------- */
+
+.bk-caps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 16px;
+}
+
+.bk-caps + .bk-q {
+  margin-top: var(--r-sec);
+}
+
+.bk-capcol {
+  display: grid;
+  gap: 7px;
+}
+
+.bk-cap {
+  display: flex;
+  padding: 2px;
+  background: var(--fo-band);
+  border: 1px solid var(--fo-line);
+  border-radius: 16px;
+  min-width: 0;
+}
+
+.bk-cap.bk-span {
+  grid-column: 1 / -1;
+}
+
+.bk-root .bk-copt {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 13px;
+  color: var(--fo-muted);
+  font: var(--t-row);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.bk-root .bk-copt:hover {
+  background: var(--fo-tile-on);
+  color: var(--fo-ink);
+}
+
+.bk-root .bk-copt.bk-on {
+  background: var(--fo-gold);
+  color: var(--fo-bg);
+  font-weight: 700;
+}
+
+.bk-root .bk-copt.bk-on:hover {
+  background: var(--bk-gold-hi);
+  color: var(--fo-bg);
+}
+
+.bk-copt .bk-ico {
+  width: 13px;
+  height: 13px;
+}
+
+.bk-copt .bk-ico svg {
+  stroke-width: 2.6;
+}
+
+.bk-root .bk-copt.bk-mate,
+.bk-root .bk-copt.bk-soft {
+  color: var(--bk-dis);
+  background: transparent;
+}
+
+.bk-root .bk-copt.bk-mate:hover {
+  background: transparent;
+  color: var(--fo-muted);
+}
+
+.bk-root .bk-copt.bk-soft:hover {
+  background: transparent;
+  color: var(--bk-dis);
+}
+
+.bk-root .bk-copt.bk-bad {
+  background: var(--bk-warn-bg);
+  color: var(--fo-rubric);
+  box-shadow: inset 0 0 0 1px var(--fo-rubric);
+}
+
+.bk-meter {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 10px;
+  vertical-align: middle;
+}
+
+.bk-meter i {
+  width: 15px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fo-line);
+}
+
+.bk-meter i.bk-on {
+  background: var(--fo-gold);
+}
+
+/* ---- leave to fate: the one die link ------------------------------------------ */
+
+.bk-root .bk-fate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--c-quiet);
+  font: var(--t-row);
+  padding: 3px 2px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.bk-root .bk-fate:hover,
+.bk-root .bk-fate.bk-on {
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-fate[aria-disabled='true']:hover {
+  color: var(--c-quiet);
+}
+
+.bk-root .bk-fate.bk-die-only {
+  width: var(--r-die);
+  height: 30px;
+  padding: 0;
+}
+
+.bk-fate .bk-ico {
+  width: 17px;
+  height: 17px;
+}
+
+/* ---- stepper: a number field with − / + that also takes typing ---------------- */
+
+.bk-step {
+  display: inline-flex;
+  height: 36px;
+  border: 1px solid var(--fo-edge);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--fo-input);
+  vertical-align: middle;
+}
+
+.bk-step:focus-within {
+  border-color: var(--fo-gilt);
+}
+
+.bk-root .bk-sb {
+  width: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--fo-tile);
+  color: var(--fo-ink);
+}
+
+.bk-root .bk-sb:hover {
+  background: var(--fo-tile-on);
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-sb[aria-disabled='true'],
+.bk-root .bk-sb[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--bk-dis);
+}
+
+.bk-sb .bk-ico {
+  width: 14px;
+  height: 14px;
+}
+
+.bk-step input {
+  width: 54px;
+  border: 0;
+  border-left: 1px solid var(--fo-line);
+  border-right: 1px solid var(--fo-line);
+  background: transparent;
+  color: var(--fo-ink);
+  text-align: center;
+  font: var(--t-input);
+  outline: none;
+  padding: 0;
+  min-width: 0;
+  border-radius: 0;
+}
+
+.bk-step input::placeholder {
+  color: var(--fo-dim);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.bk-step.bk-bad {
+  border-color: var(--fo-rubric);
+}
+
+.bk-step.bk-bad input {
+  color: var(--fo-rubric);
+  background: var(--bk-warn-bg);
+}
+
+.bk-step.bk-sm {
+  height: 32px;
+  width: var(--r-ctl);
+}
+
+.bk-step.bk-sm .bk-sb {
+  width: 30px;
+}
+
+.bk-step.bk-sm input {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.bk-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bk-ns .bk-nl {
+  display: block;
+  font: var(--t-row);
+  color: var(--c-quiet);
+  margin-bottom: 4px;
+}
+
+.bk-ns .bk-nh {
+  display: block;
+  margin-top: var(--r-note-gap);
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+/* ---- toggle: the one On/Off switch -------------------------------------------- */
+
+.bk-root .bk-sw {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: var(--t-row);
+  color: var(--fo-muted);
+}
+
+.bk-sw .bk-trk {
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-edge);
+  position: relative;
+  flex: none;
+}
+
+.bk-sw .bk-trk::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--fo-dim);
+}
+
+.bk-root .bk-sw[aria-checked='true'] {
+  color: var(--fo-gold);
+}
+
+.bk-sw[aria-checked='true'] .bk-trk {
+  background: var(--fo-gilt-in);
+  border-color: var(--fo-gilt);
+}
+
+.bk-sw[aria-checked='true'] .bk-trk::after {
+  left: 23px;
+  background: var(--fo-gold);
+}
+
+.bk-sw:hover .bk-trk {
+  border-color: var(--fo-gilt);
+}
+
+.bk-swrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 20px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--fo-rule);
+}
+
+.bk-swrow:first-of-type,
+.bk-swrow.bk-f {
+  border-top: 0;
+}
+
+.bk-swrow.bk-f {
+  padding-top: 0;
+}
+
+.bk-swrow > .bk-lab {
+  grid-column: 1;
+}
+
+.bk-swrow > p {
+  grid-column: 1;
+  margin: 0;
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+.bk-swrow > .bk-sw {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+.bk-swrow.bk-off > .bk-lab,
+.bk-swrow.bk-off > .bk-sw {
+  opacity: 0.45;
+}
+
+/* ---- leaf tabs (thumb-index) --------------------------------------------------- */
+
+.bk-leaves {
+  flex: none;
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--fo-rule);
+  margin-bottom: var(--r-head-gap);
+}
+
+.bk-root .bk-leaf {
+  height: 34px;
+  padding: 0 1px;
+  font: var(--t-label);
+  letter-spacing: var(--ls-label);
+  color: var(--fo-beat);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.bk-root .bk-leaf:hover {
+  color: var(--fo-ink);
+}
+
+.bk-root .bk-leaf.bk-on {
+  color: var(--fo-gold);
+  border-bottom-color: var(--fo-gold);
+}
+
+.bk-leaf small {
+  font: var(--t-tag);
+  letter-spacing: 0;
+  color: var(--c-quiet);
+  display: inline-flex;
+  align-items: center;
+}
+
+.bk-leaf.bk-on small {
+  color: var(--fo-muted);
+}
+
+.bk-leaf.bk-bad small {
+  color: var(--fo-rubric);
+}
+
+.bk-leaf small .bk-ico {
+  width: 13px;
+  height: 13px;
+}
+
+.bk-tally {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 28px;
+  margin: 0 0 var(--r-head-gap);
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+.bk-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- ROWS: one grid for every person and attribute ------------------------------
+   label | stepper | extras + tag | die */
+
+.bk-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--bk-lab, var(--r-lab)) var(--r-ctl) minmax(0, 1fr) var(--r-die);
+  column-gap: var(--r-gap);
+  align-items: center;
+  min-height: var(--r-row);
+  margin: 0 calc(var(--r-bleed) * -1);
+  padding: 0 var(--r-bleed);
+  border-radius: 6px;
+}
+
+.bk-row.bk-two {
+  --bk-lab: var(--r-lab2);
+}
+
+.bk-row.bk-n {
+  min-height: 0;
+  grid-template-rows: var(--r-row) auto;
+}
+
+.bk-row.bk-hl {
+  background: var(--fo-tile-on);
+  box-shadow: inset 2px 0 0 var(--fo-gilt);
+}
+
+.bk-row.bk-bad {
+  background: var(--bk-warn-bg);
+  box-shadow: inset 2px 0 0 var(--fo-rubric);
+}
+
+.bk-rl {
+  font: var(--t-row);
+  color: var(--c-row);
+  white-space: nowrap;
+  word-spacing: 0.14em;
+}
+
+.bk-row.bk-bad .bk-rl {
+  color: var(--fo-rubric);
+}
+
+.bk-rx {
+  display: flex;
+  align-items: center;
+  gap: var(--r-gap);
+  min-width: 0;
+}
+
+.bk-tag {
+  margin-left: auto;
+  font: var(--t-tag);
+  color: var(--c-tag);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bk-tag.bk-you {
+  color: var(--fo-gold);
+}
+
+.bk-tag.bk-flag {
+  color: var(--fo-rubric);
+}
+
+.bk-tag .bk-ico {
+  width: 14px;
+  height: 14px;
+}
+
+.bk-rn {
+  grid-column: 2 / 4;
+  margin: 0;
+  padding-bottom: 6px;
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+.bk-row.bk-bad .bk-rn {
+  color: var(--fo-rubric);
+}
+
+.bk-kcols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+}
+
+.bk-agefate {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  width: var(--r-ctl);
+  padding: 0 2px;
+  border: 1px dashed var(--fo-line);
+  border-radius: 6px;
+  font: var(--t-tag);
+  color: var(--c-quiet);
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.bk-krow {
+  display: grid;
+  grid-template-columns: var(--r-lab) minmax(0, 1fr);
+  column-gap: var(--r-gap);
+  align-items: center;
+  min-height: var(--r-row);
+}
+
+.bk-krow > .bk-rn {
+  grid-column: 2;
+  padding-bottom: 0;
+  margin-top: var(--r-note-gap);
+}
+
+.bk-crow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--r-gap);
+}
+
+.bk-agerow {
+  display: flex;
+  align-items: center;
+  gap: var(--r-gap);
+  flex-wrap: wrap;
+}
+
+.bk-agerow .bk-nl {
+  font: var(--t-row);
+  color: var(--c-quiet);
+}
+
+.bk-agerow .bk-fate {
+  margin-left: auto;
+}
+
+/* "by" — who bore this child (the Kin page) */
+.bk-root .bk-bybtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 11px;
+  border-radius: 15px;
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  font: var(--t-row);
+  color: var(--fo-ink);
+  white-space: nowrap;
+}
+
+.bk-bybtn .bk-lead {
+  color: var(--c-quiet);
+}
+
+.bk-bybtn .bk-bv.bk-fatev {
+  font: var(--t-tag);
+  color: var(--c-quiet);
+}
+
+.bk-bybtn .bk-ico {
+  width: 13px;
+  height: 13px;
+  color: var(--c-quiet);
+}
+
+.bk-root .bk-bybtn:hover,
+.bk-root .bk-bybtn.bk-open {
+  border-color: var(--fo-gilt);
+  background: var(--fo-tile-on);
+  color: var(--fo-gold);
+}
+
+.bk-bybtn.bk-named .bk-bv {
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-bybtn.bk-bad {
+  border-color: var(--fo-rubric);
+  background: var(--bk-warn-bg);
+  color: var(--fo-rubric);
+}
+
+.bk-bybtn.bk-bad .bk-bv,
+.bk-bybtn.bk-bad .bk-lead {
+  color: var(--fo-rubric);
+}
+
+/* body / face rows (the Body page) */
+.bk-row.bk-brow {
+  grid-template-columns: var(--r-lab) minmax(0, 1fr) var(--r-die);
+  align-items: start;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.bk-brow > .bk-rl {
+  line-height: 30px;
+}
+
+.bk-brow > .bk-fate,
+.bk-brow > .bk-lk {
+  align-self: start;
+}
+
+.bk-brow .bk-lk {
+  display: grid;
+  place-items: center;
+  width: var(--r-die);
+  height: 30px;
+  color: var(--c-quiet);
+}
+
+.bk-bc {
+  min-width: 0;
+}
+
+.bk-bc.bk-h {
+  display: flex;
+  align-items: center;
+  gap: var(--r-gap);
+  min-height: 30px;
+}
+
+.bk-bc.bk-h .bk-tag {
+  margin-left: auto;
+}
+
+.bk-lockrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+.bk-lockrow b {
+  font: var(--t-input);
+  font-style: normal;
+  color: var(--fo-ink);
+}
+
+.bk-lockrow .bk-ico {
+  width: 15px;
+  height: 15px;
+}
+
+.bk-kmsg {
+  flex: none;
+  margin: 0 0 var(--r-note-gap);
+}
+
+.bk-kmsg p {
+  margin: 0 0 3px;
+  font: var(--t-note);
+  color: var(--fo-rubric);
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.bk-kmsg .bk-ico {
+  margin-top: 3px;
+}
+
+/* the closing rule note — a quiet footer pinned to the foot of the page; it
+   steps aside while the validation note speaks */
+.bk-krule {
+  flex: none;
+  margin: auto 0 0;
+  padding-top: var(--r-note-gap);
+  border-top: 1px solid var(--fo-rule);
+  font: var(--t-tag);
+  color: var(--c-quiet);
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.bk-krule .bk-ico {
+  width: 11px;
+  height: 11px;
+  color: var(--fo-gilt);
+}
+
+.bk-pr.bk-hasnote .bk-krule {
+  visibility: hidden;
+}
+
+/* ---- popovers (the age ruler, the "by" menu): position:fixed inside #menu ------ */
+
+.bk-pop {
+  position: fixed;
+  z-index: 50;
+  padding: 10px 10px 8px;
+  background: #14100c;
+  border: 1px solid var(--fo-edge);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.bk-pop[hidden] {
+  display: none;
+}
+
+.bk-ruler {
+  width: 346px;
+}
+
+.bk-bypop {
+  width: 318px;
+}
+
+.bk-rtop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font: 600 14px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-muted);
+}
+
+.bk-bypop .bk-rtop {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.bk-root .bk-rnav {
+  width: 28px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  border: 1px solid var(--fo-line);
+  background: var(--fo-tile);
+}
+
+.bk-root .bk-rnav:hover {
+  border-color: var(--fo-gilt);
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-rnav[aria-disabled='true'] {
+  color: var(--bk-dis);
+  border-style: dashed;
+  background: transparent;
+}
+
+.bk-rgrid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+
+.bk-root .bk-rc {
+  height: 30px;
+  border-radius: 5px;
+  background: var(--fo-tile);
+  border: 1px solid var(--fo-line);
+  color: var(--fo-ink);
+  font: 500 15px var(--fo-sans);
+  display: grid;
+  place-items: center;
+}
+
+.bk-root .bk-rc:hover {
+  border-color: var(--fo-gilt);
+  background: var(--fo-tile-on);
+}
+
+.bk-root .bk-rc.bk-on {
+  border-color: var(--fo-gilt);
+  color: var(--fo-gold);
+  box-shadow: inset 0 0 0 1px var(--fo-gilt);
+}
+
+.bk-root .bk-rc.bk-dis {
+  background: transparent;
+  border: 1px dashed var(--fo-line);
+  color: var(--bk-dis);
+  text-decoration: line-through;
+  text-decoration-color: #4a4032;
+}
+
+.bk-root .bk-rc.bk-dis:hover {
+  border-color: var(--fo-edge);
+}
+
+.bk-rc.bk-def {
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+
+.bk-rfoot {
+  margin: 7px 2px 0;
+  font: italic 500 14px var(--fo-serif);
+  color: var(--fo-dim2);
+}
+
+.bk-bypop .bk-pills {
+  gap: 6px;
+}
+
+.bk-bypop .bk-rfoot {
+  margin-top: 9px;
+}
+
+/* ---- the kin figure (genogram), an inline SVG -------------------------------- */
+
+.bk-tree {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-top: 2px;
+}
+
+.bk-tree text {
+  font-family: var(--fo-sans);
+}
+
+.bk-tree .bk-fg {
+  cursor: default;
+  outline: none;
+}
+
+.bk-tree .bk-shape {
+  fill: var(--fo-tile);
+  stroke: #8a7a5c;
+  stroke-width: 1.5;
+}
+
+.bk-tree .bk-tring {
+  fill: none;
+  stroke: var(--fo-gilt-in);
+  stroke-width: 1.2;
+}
+
+.bk-tree .bk-you .bk-shape {
+  stroke: var(--fo-gilt);
+  stroke-width: 2;
+  fill: var(--fo-tile-on);
+}
+
+.bk-tree .bk-ghost .bk-shape {
+  stroke-dasharray: 3 3;
+  fill: transparent;
+}
+
+.bk-tree .bk-dead .bk-slash {
+  stroke: var(--fo-muted);
+  stroke-width: 1.6;
+}
+
+.bk-tree .bk-lnk {
+  stroke: #7a6c55;
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.bk-tree .bk-lnk.bk-dim {
+  stroke: #5e5344;
+  stroke-dasharray: 2 4;
+}
+
+.bk-tree .bk-lnk.bk-dot {
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.bk-tree .bk-lnk.bk-dash {
+  stroke: #6e6250;
+  stroke-dasharray: 6 4;
+}
+
+.bk-tree .bk-node {
+  fill: #8a7a5c;
+}
+
+.bk-tree .bk-node.bk-multi {
+  fill: var(--fo-bg);
+  stroke: var(--fo-gilt);
+  stroke-width: 1.5;
+}
+
+.bk-tree .bk-node.bk-mid {
+  fill: var(--fo-gilt);
+}
+
+.bk-tree .bk-node.bk-dimmid {
+  fill: var(--fo-bg);
+  stroke: #7a6c55;
+  stroke-width: 1.3;
+}
+
+.bk-tree .bk-l1 {
+  font: 700 13px var(--fo-sc);
+  letter-spacing: 0.03em;
+  fill: var(--fo-ink);
+}
+
+.bk-tree .bk-l2 {
+  font: 500 13px var(--fo-sans);
+  fill: var(--fo-muted);
+}
+
+.bk-tree .bk-l3 {
+  fill: var(--fo-gold);
+  font-style: italic;
+  font-family: var(--fo-serif);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
+.bk-tree .bk-fg.bk-hl .bk-shape {
+  stroke: var(--fo-gold);
+  fill: var(--fo-tile-on);
+  stroke-width: 2;
+}
+
+.bk-tree .bk-fg.bk-hl .bk-l1 {
+  fill: var(--fo-gold);
+}
+
+.bk-tree .bk-fg.bk-flag .bk-shape {
+  stroke: var(--fo-rubric);
+  fill: var(--bk-warn-bg);
+}
+
+.bk-tree .bk-fg.bk-flag .bk-l1,
+.bk-tree .bk-fg.bk-flag .bk-l2,
+.bk-tree .bk-fg.bk-flag .bk-l3 {
+  fill: var(--fo-rubric);
+}
+
+.bk-tree .bk-tcap {
+  font: italic 500 14px var(--fo-serif);
+  fill: var(--fo-dim2);
+}
+
+.bk-tree .bk-zone {
+  font: 700 12.5px var(--fo-sc);
+  letter-spacing: 0.14em;
+  fill: var(--fo-dim2);
+}
+
+.bk-tree .bk-keyg {
+  fill: none;
+  stroke: var(--fo-gold);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bk-tree .bk-keyg.bk-maybe {
+  stroke-dasharray: 1.6 1.8;
+  opacity: 0.75;
+}
+
+.bk-tree .bk-baton,
+.bk-tag .bk-baton {
+  fill: var(--fo-gold);
+  stroke: none;
+}
+
+.bk-tag .bk-baton {
+  width: 8px;
+  height: 12px;
+  flex: none;
+}
+
+/* ---- leftover blocks (all on the tokens) --------------------------------------- */
+
+.bk-plate {
+  border: 1px dashed var(--fo-line);
+  border-radius: 6px;
+  padding: 14px 16px;
+  background: var(--fo-band);
+}
+
+.bk-plate h3 {
+  margin: 0 0 4px;
+  font: var(--t-label);
+  letter-spacing: var(--ls-label);
+  color: var(--c-label);
+}
+
+.bk-plate p {
+  margin: 0;
+  font: var(--t-body);
+  color: var(--c-note);
+}
+
+.bk-means {
+  display: grid;
+  grid-template-columns: var(--r-lab) 1fr;
+  gap: 6px var(--r-gap);
+  margin: 0;
+  padding: 0;
+}
+
+.bk-means dt {
+  font: var(--t-row);
+  color: var(--c-quiet);
+}
+
+.bk-means dd {
+  margin: 0;
+  font: var(--t-body);
+  color: var(--c-row);
+}
+
+.bk-root .bk-link {
+  color: var(--fo-gold);
+  border-bottom: 1px solid var(--fo-gilt-in);
+  font: var(--t-row);
+}
+
+.bk-root .bk-link:hover {
+  color: var(--bk-gold-hi);
+  border-bottom-color: var(--fo-gold);
+}
+
+.bk-rl-gap {
+  margin-top: var(--r-note-gap);
+}
+
+/* The dynasty rolls. The [hidden] rule is the fix for the old wizard's live
+   defect (a `.wz-chips{display:flex}` beat `rolls.hidden = true`): a hidden
+   bk- block stays hidden whatever display its class gives it. */
+.bk-rolls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--r-note-gap);
+  padding-top: var(--r-note-gap);
+  border-top: 1px solid var(--fo-rule);
+  align-items: center;
+}
+
+.bk-rolls .bk-pill {
+  height: 30px;
+  padding: 0 12px;
+}
+
+.bk-root [hidden] {
+  display: none !important;
+}
+
+/* the charter (the Seal): each article is a section — label line, hairline, text */
+.bk-charter {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  font: var(--t-body);
+  color: var(--c-row);
+}
+
+.bk-art {
+  margin-bottom: 12px;
+}
+
+.bk-ah {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--r-gap);
+  height: 32px;
+  border-bottom: 1px solid var(--fo-rule);
+  margin-bottom: 6px;
+}
+
+.bk-ah h5 {
+  margin: 0;
+  font: var(--t-label);
+  letter-spacing: var(--ls-label);
+  color: var(--c-label);
+}
+
+.bk-art p {
+  margin: 0;
+  color: var(--c-row);
+}
+
+.bk-art p em {
+  font-style: italic;
+  color: var(--c-note);
+}
+
+.bk-amends {
+  display: flex;
+  gap: 14px;
+}
+
+.bk-root .bk-amend {
+  font: var(--t-row);
+  color: var(--c-quiet);
+  border-bottom: 1px solid var(--fo-rule);
+}
+
+.bk-root .bk-amend:hover {
+  color: var(--fo-gold);
+  border-bottom-color: var(--fo-gilt);
+}
+
+.bk-sealline {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: var(--r-note-gap);
+  border-top: 1px solid var(--fo-gilt-in);
+  font: var(--t-note);
+  color: var(--c-note);
+}
+
+.bk-sealline .bk-ico {
+  width: 28px;
+  height: 28px;
+  color: var(--fo-gilt);
+}
+
+.bk-sealline b {
+  font: var(--t-label);
+  letter-spacing: var(--ls-label);
+  font-style: normal;
+  color: var(--c-label);
+}
+
+/* a crowded page tightens itself before it scrolls: only the tokens shrink */
+.bk-dense {
+  --r-sec: 14px;
+  --r-row: 33px;
+  --r-head: 32px;
+  --r-head-gap: 6px;
+}
+
+.bk-dense .bk-caps {
+  gap: 5px 16px;
+}
+
+.bk-dense .bk-copt {
+  height: 24px;
+}
+
+.bk-dense .bk-leaf {
+  height: 30px;
+}
+
+.bk-dense .bk-pill {
+  height: 30px;
+}
+
+.bk-dense .bk-tally {
+  min-height: 26px;
+}
+
+/* the validation note: the foot of the right page */
+.bk-vnote {
+  position: absolute;
+  left: max(var(--bk-pi), calc(var(--bk-pi) + (100% - 600px - var(--bk-po) - var(--bk-pi)) / 2));
+  right: var(--bk-po);
+  bottom: 7px;
+  min-height: 22px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  font: var(--t-note);
+  line-height: 20px;
+  color: var(--fo-rubric);
+  pointer-events: none;
+}
+
+.bk-vnote.bk-ok {
+  color: var(--fo-gold);
+}
+
+.bk-vnote .bk-ico {
+  width: 15px;
+  height: 15px;
+  margin-bottom: 2px;
+}
+
+/* the placeholder plate of a page still being built */
+.bk-building {
+  margin-top: 4px;
+}
+
+/* ---- the foot: back, folio strip, next ----------------------------------------- */
+
+.bk-foot {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 24px 6px;
+  background: var(--fo-band);
+  border-top: 1px solid var(--fo-rule);
+  z-index: 4;
+}
+
+.bk-fr {
+  justify-self: end;
+}
+
+.bk-root .bk-btn {
+  height: 42px;
+  padding: 0 20px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 17px var(--fo-sc);
+  letter-spacing: 0.05em;
+}
+
+.bk-btn .bk-ico {
+  width: 17px;
+  height: 17px;
+}
+
+.bk-root .bk-btn.bk-ghost {
+  border: 1px solid var(--fo-edge);
+  color: var(--fo-ink);
+  background: transparent;
+}
+
+.bk-root .bk-btn.bk-ghost:hover {
+  border-color: var(--fo-gilt);
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-btn.bk-ghost[aria-disabled='true'],
+.bk-root .bk-btn.bk-ghost[aria-disabled='true']:hover {
+  border: 1px dashed var(--fo-line);
+  color: var(--bk-dis);
+}
+
+.bk-root .bk-btn.bk-next {
+  border: 1px solid var(--fo-gilt);
+  color: var(--fo-gold);
+  background: var(--fo-tile);
+}
+
+.bk-root .bk-btn.bk-next:hover {
+  background: var(--fo-tile-on);
+  color: var(--bk-gold-hi);
+  border-color: var(--fo-gold);
+}
+
+.bk-root .bk-btn.bk-gold {
+  background: var(--fo-gold);
+  color: var(--fo-bg);
+  border: 0;
+  padding: 0 24px;
+  height: 46px;
+  font-size: 19px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.bk-root .bk-btn.bk-gold:hover {
+  background: var(--bk-gold-hi);
+}
+
+.bk-root .bk-btn.bk-gold[aria-disabled='true'],
+.bk-root .bk-btn.bk-gold[aria-disabled='true']:hover {
+  background: var(--fo-gilt-in);
+  color: var(--fo-ink);
+}
+
+.bk-btn.bk-gold .bk-ico {
+  width: 22px;
+  height: 22px;
+}
+
+.bk-btn.bk-gold .bk-ico svg {
+  stroke-width: 1.6;
+}
+
+.bk-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 20px;
+}
+
+.bk-grp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.bk-gl {
+  font: 600 13px var(--fo-sc);
+  letter-spacing: 0.1em;
+  color: var(--fo-dim2);
+}
+
+.bk-gi {
+  display: flex;
+  gap: 1px;
+}
+
+.bk-root .bk-fi {
+  position: relative;
+  min-width: 28px;
+  height: 30px;
+  padding: 0 5px 3px;
+  border-radius: 5px;
+  font: 700 15px var(--fo-sc);
+  letter-spacing: 0.02em;
+  color: var(--fo-beat);
+}
+
+.bk-root .bk-fi:hover {
+  color: var(--fo-ink);
+  background: var(--fo-well);
+}
+
+.bk-fi .bk-pip {
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  border: 1px solid var(--fo-edge);
+  background: transparent;
+}
+
+.bk-root .bk-fi.bk-done {
+  color: var(--fo-ink);
+}
+
+.bk-fi.bk-done .bk-pip {
+  background: var(--fo-gilt);
+  border-color: var(--fo-gilt);
+}
+
+.bk-fi.bk-bad .bk-pip {
+  background: var(--fo-rubric);
+  border-color: var(--fo-rubric);
+}
+
+.bk-root .bk-fi.bk-cur {
+  color: var(--fo-gold);
+  background: var(--fo-tile-on);
+}
+
+.bk-fi.bk-cur .bk-pip {
+  width: 18px;
+  margin-left: -9px;
+  border-radius: 3px;
+  background: var(--fo-gold);
+  border-color: var(--fo-gold);
+}
+
+.bk-root .bk-fi.bk-lock,
+.bk-root .bk-fi.bk-lock:hover,
+.bk-root .bk-fi.bk-skip,
+.bk-root .bk-fi.bk-skip:hover {
+  color: var(--bk-dis);
+  background: none;
+  cursor: default;
+}
+
+.bk-fi.bk-lock .bk-pip {
+  border-style: dashed;
+  border-color: var(--fo-line);
+}
+
+.bk-fi.bk-skip {
+  text-decoration: line-through;
+  text-decoration-color: var(--fo-line);
+}
+
+.bk-fi.bk-skip .bk-pip {
+  display: none;
+}
+
+/* ---- tooltip -------------------------------------------------------------------- */
+
+.bk-tip {
+  position: fixed;
+  z-index: 100;
+  max-width: 300px;
+  padding: 7px 10px;
+  background: #120e0b;
+  border: 1px solid var(--fo-edge);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  font: 400 14px/1.35 var(--fo-sans);
+  color: var(--fo-ink);
+  pointer-events: none;
+  display: none;
+}
+
+.bk-tip.bk-show {
+  display: block;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   PER-OWNER BLOCKS. Three page builders work in parallel; each adds CSS ONLY
+   inside its own block below (never above it, never in another's), so no two
+   edits ever touch the same lines. Everything above this comment is the shell
+   and the shared widget vocabulary — change it only to fix a bug, and say so.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ══ OWNER A: consort · household · family · kin ═══════════════════════════ */
+
+/* The Kin's family diagram fills what the passage leaves of the left page and
+   scales to it (viewBox + meet): the fullest household shrinks, never spills
+   past the page foot or under Roll the Dice. */
+.bk-gwrap {
+  flex: 1 1 0;
+  min-height: 140px;
+  position: relative;
+  margin-top: 10px;
+}
+
+.bk-gwrap > .bk-tree {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.bk-tree .bk-fg.bk-act {
+  cursor: pointer;
+}
+
+.bk-tree .bk-fg.bk-act:hover .bk-shape,
+.bk-tree .bk-fg.bk-act:focus-visible .bk-shape {
+  stroke: var(--fo-gold);
+  stroke-width: 2;
+}
+
+.bk-tree .bk-fg.bk-hl .bk-keyg {
+  stroke: var(--fo-gold);
+}
+
+/* ══ OWNER B: soul · body ══════════════════════════════════════════════════ */
+
+/* the secrets drawer: a pill at the pick limit stays clickable (it says why)
+   but goes soft, as a capsule option does */
+.bk-root .bk-pill.bk-soft,
+.bk-root .bk-pill.bk-soft:hover {
+  background: transparent;
+  border-color: var(--fo-line);
+  color: var(--bk-dis);
+  box-shadow: none;
+}
+
+.bk-truths {
+  margin-top: var(--r-sec);
+}
+
+/* the look rows: a column of body rows on the one row grid */
+.bk-brows {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Weight: a note in the control column (the one note style) */
+.bk-bnote {
+  font: var(--t-note);
+  color: var(--c-note);
+  line-height: 30px;
+}
+
+.bk-lockrow span {
+  min-width: 0;
+}
+
+/* ══ OWNER C: tastes · seal ════════════════════════════════════════════════ */
+
+/* THE SEAL, left page — the charter, set in the ledger's own form: a small-caps
+   block name (with its Amend links beneath) | the old Review's lines, run on
+   and parted by the book's lozenge. Scrolls inside itself only when a small
+   window leaves it no room. */
+.bk-sc {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fo-rule);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fo-edge) transparent;
+}
+
+.bk-sc.bk-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+}
+
+.bk-sc h4 {
+  margin: 0 0 6px;
+  font: 700 14px var(--fo-sc);
+  letter-spacing: 0.14em;
+  color: var(--fo-dim2);
+}
+
+.bk-sc dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 8px 12px;
+}
+
+.bk-sc dt {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.bk-sc-l {
+  font: 600 14px/20px var(--fo-sc);
+  letter-spacing: 0.06em;
+  color: var(--fo-dim2);
+}
+
+.bk-sc-am {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.bk-root .bk-sc .bk-amend {
+  font: 500 14px/20px var(--fo-sans);
+}
+
+.bk-sc dd {
+  margin: 0;
+  font: 400 15px/20px var(--fo-sans);
+  color: var(--fo-ink);
+}
+
+.bk-scl + .bk-scl::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 8px 2px 7px;
+  background: var(--fo-gilt-in);
+  transform: rotate(45deg);
+  vertical-align: middle;
+}
+
+/* THE SEAL, right page. The switches keep the shared toggle row; its first
+   label sits where every other right page's first label sits. */
+.bk-seal-r > .bk-swrow:first-child {
+  /* a section label line is 34px with a 1px hairline: its label sits 4.5px down */
+  padding-top: 4.5px;
+}
+
+.bk-seal-r > .bk-swrow + .bk-q {
+  margin-top: var(--r-sec);
+}
+
+/* forge-readiness: one numeral + pip per chapter (the folio strip's marks) */
+.bk-rd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+}
+
+.bk-root .bk-rdp {
+  position: relative;
+  min-width: 32px;
+  height: 34px;
+  padding: 0 6px 6px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 15px var(--fo-sc);
+  letter-spacing: 0.02em;
+  color: var(--fo-ink);
+}
+
+.bk-rdp i {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--fo-gilt);
+  border: 1px solid var(--fo-gilt);
+}
+
+.bk-root .bk-rdp:not([aria-disabled='true']):hover {
+  background: var(--fo-well);
+  color: var(--fo-gold);
+}
+
+.bk-root .bk-rdp.bk-bad {
+  color: var(--fo-rubric);
+}
+
+.bk-rdp.bk-bad i {
+  background: var(--fo-rubric);
+  border-color: var(--fo-rubric);
+}
+
+.bk-root .bk-rdp.bk-skip {
+  color: var(--bk-dis);
+  text-decoration: line-through;
+  text-decoration-color: var(--fo-line);
+}
+
+.bk-rdp.bk-skip i {
+  display: none;
+}
+
+.bk-rd-err {
+  align-items: flex-start;
+}
+
+.bk-rd-err .bk-ico {
+  margin-top: 3px;
+}
+
+.bk-root .bk-rd-err .bk-link {
+  font: var(--t-note);
+}
+
+/* A tall page sets each of the old Review's lines on a line of its own
+   (seal.ts measures: it drops back to the run-on form when they would not
+   fit). */
+.bk-sc.bk-sc-lines .bk-scl {
+  display: block;
+}
+
+.bk-sc.bk-sc-lines .bk-scl + .bk-scl::before {
+  display: none;
+}
+
+/* ══ end OWNER C ══ */
+
+/* ══ OWNER A1: consort · household · family (new rules go HERE; the OWNER A
+   block above belongs to the kin page and the genogram) ═════════════════════ */
