@@ -332,21 +332,64 @@ def levy_relief(conn, title_id: str, heir_cid: str, day, *,
 def forgive_relief(conn, title_id: str, day=None, *, state: dict | None = None) -> dict:
     """Forgive any pending relief on `title_id` and grant the liege the heir's opinion."""
     from db import finance_engine as fe
-    own_state = state is None
-    st = fe._load_state(conn) if own_state else state
-    due_map = st.setdefault("relief_due", {})
-    rec = due_map.pop(title_id, None) or {}
+    own_state, st = state is None, fe._load_state(conn) if state is None else state
+    rec = st.setdefault("relief_due", {}).pop(title_id, None) or {}
+    owed_d = int(rec.get("owed_d") or 0)
     liege_tid = str(rec.get("liege_tid") or lieges.title_liege(conn, title_id) or "")
-    liege_cid = lieges.holder_of(conn, liege_tid) if liege_tid else None
-    heir_cid = lieges.holder_of(conn, title_id) if title_id else None
-    if heir_cid and liege_cid:
-        _bump_opinion(conn, heir_cid, liege_cid, RELIEF_FORGIVE_OPINION)
-    if own_state:
-        fe._save_state(conn, st)
-    if heir_cid and liege_cid and int(rec.get("owed_d") or 0) > 0:
-        _relief_deed(conn, heir_cid, liege_cid, 0, True, _day_ord(conn, day))
-    return {"ok": True, "title_id": title_id, "liege_tid": liege_tid,
-            "forgiven_d": int(rec.get("owed_d") or 0)}
+    liege_cid, heir_cid = (lieges.holder_of(conn, liege_tid) if liege_tid else None), (lieges.holder_of(conn, title_id) if title_id else None)
+    if owed_d <= 0:
+        if own_state and rec: fe._save_state(conn, st)
+        return {"ok": False, "reason": "no_relief_due", "title_id": title_id, "liege_tid": liege_tid, "forgiven_d": 0}
+    if heir_cid and liege_cid: _bump_opinion(conn, heir_cid, liege_cid, RELIEF_FORGIVE_OPINION)
+    if own_state: fe._save_state(conn, st)
+    if heir_cid and liege_cid: _relief_deed(conn, heir_cid, liege_cid, 0, True, _day_ord(conn, day))
+    return {"ok": True, "title_id": title_id, "liege_tid": liege_tid, "forgiven_d": owed_d}
+
+
+def player_reliefs_due(conn, pid: str, *, state: dict | None = None) -> list[dict]:
+    """Pure reader: pending relief_due entries owed by vassals to player `pid`."""
+    if not pid: return []
+    from db import finance_engine as fe
+    st = state if state is not None else fe._load_state(conn)
+    out: list[dict] = []
+    for tid, rec in sorted(((st or {}).get("relief_due") or {}).items()):
+        if not isinstance(rec, dict) or rec.get("player_stance") == "collect": continue
+        owed_d, liege_tid = int(rec.get("owed_d") or 0), str(rec.get("liege_tid") or "")
+        heir_cid = lieges.holder_of(conn, tid) if (owed_d > 0 and liege_tid and lieges.holder_of(conn, liege_tid) == pid) else None
+        if not heir_cid or heir_cid == pid: continue
+        trow = _one(conn, "MATCH (t:TitleNode {id: $t}) RETURN coalesce(t.name, t.id)", {"t": tid})
+        inst_d = int(rec.get("inst_d") or (owed_d + RELIEF_INSTALMENTS - 1) // RELIEF_INSTALMENTS)
+        out.append({"title_id": tid, "title_name": str(trow[0]) if trow else tid, "liege_tid": liege_tid,
+                    "heir_cid": heir_cid, "owed_d": owed_d, "inst_d": min(owed_d, max(1, inst_d)), "since": int(rec.get("since") or 0)})
+    return out
+
+
+def collect_relief(conn, title_id: str, day=None, *, state: dict | None = None) -> dict:
+    """Confirm instalment collection on `title_id`, collecting this month's instalment coin-conservingly."""
+    from db import finance_engine as fe
+    own_state, st = state is None, fe._load_state(conn) if state is None else state
+    due_map = st.setdefault("relief_due", {})
+    rec = due_map.get(title_id)
+    if not isinstance(rec, dict) or int(rec.get("owed_d") or 0) <= 0:
+        return {"ok": False, "reason": "no_relief_due", "title_id": title_id, "paid_d": 0, "owed_d": 0}
+    liege_tid, d = str(rec.get("liege_tid") or lieges.title_liege(conn, title_id) or ""), _date_of(conn, day)
+    d_ord, mkey = d.toordinal(), f"{d.year:04d}-{d.month:02d}"
+    m_ord, inst_rows = datetime.date(d.year, d.month, 1).toordinal(), relief_instalments(st, [title_id])
+    amt = 0 if rec.get("last_inst_m") == mkey else (int(inst_rows[0][2]) if inst_rows else 0)
+    paid = int(purse.transfer(conn, ("title", title_id), ("title", liege_tid), amt, "feudal relief instalment",
+                              partial=True, key=f"relief_inst|{title_id}|{mkey}", day_ord=m_ord) or 0) if (amt > 0 and liege_tid) else 0
+    owed_left = max(0, int(rec.get("owed_d") or 0) - paid)
+    if owed_left <= 0: due_map.pop(title_id, None)
+    else:
+        rec["owed_d"], rec["player_stance"] = owed_left, "collect"
+        if paid > 0: rec["last_inst_m"] = mkey
+    if own_state: fe._save_state(conn, st)
+    if paid > 0 and liege_tid:
+        hc, lc = lieges.holder_of(conn, title_id), lieges.holder_of(conn, liege_tid)
+        if hc and lc:
+            try: from db import life_deeds; life_deeds.relief(conn, hc, lc, paid, False, d_ord)
+            except Exception as exc: print(f"[relief] deed skipped: {exc}")
+    return {"ok": True, "title_id": title_id, "liege_tid": liege_tid, "paid_d": paid, "owed_d": owed_left}
 
 
 def on_succession(conn, successions: list, day, *, state: dict | None = None) -> list[dict]:
@@ -719,16 +762,19 @@ def ask_aid(conn, lord_cid: str, occasion: str, key: str, day, *,
     # the player asked but too poor to give still hears he was asked (OI-2165), even
     # when no one else paid either
     _pid_asked = False
+    _pid_a = ""
     try:
         from db import life_deeds as _ld_aid
-        _pid_a = _ld_aid._player(conn)
+        _pid_a = _ld_aid._player(conn) or ""
         _pid_asked = bool(_pid_a) and _pid_a != lord_cid and any(
             _vassal_holders.get(t) == _pid_a for t, _p in vassal_payers)
     except Exception:
         _pid_asked = False
-    if total_d > 0 or _pid_asked:
+    if total_d > 0 or _pid_asked or (bool(_pid_a) and lord_cid == _pid_a and bool(vassal_payers)):
         _aid_deed(conn, lord_cid, occasion, d_ord, vassal_payers, household_payers,
                   _vassal_holders)
+    if isinstance(st.get("player_aids_due"), dict):
+        st["player_aids_due"].pop(key, None)
     asked[key] = {
         "lord_cid": lord_cid,
         "title_id": top_tid,
@@ -829,14 +875,18 @@ def on_wedding_aid(conn, payer: str, bride: str, groom: str, day, *,
 
     key = f"aid_marry|{payer}|{bride}"
     if payer and payer == lieges.player_id(conn):
-        # the player's aid is asked by his own chip (OPEN_ITEMS: player aid chip) - never levied for him
-        if own_state:
-            fe._save_state(conn, st)
+        _queue_player_aid(st, "marriage", key, d_ord, bride or "")
+        if own_state: fe._save_state(conn, st)
         return {"ok": False, "reason": "player_asks_by_chip", "total_d": 0, "key": key}
     res = ask_aid(conn, payer, "marriage", key, d_ord, state=st, econ_st=econ_st, by_temper=True)
-    if own_state:
-        fe._save_state(conn, st)
+    if own_state: fe._save_state(conn, st)
     return res
+
+
+def _queue_player_aid(st: dict, occasion: str, key: str, d_ord: int, subject_cid: str) -> bool:
+    if key in (st.get("aids_asked") or {}) or key in (st.get("aids_declined") or {}): return False
+    st.setdefault("player_aids_due", {})[key] = {"occasion": occasion, "key": key, "day": int(d_ord), "subject_cid": subject_cid}
+    return True
 
 
 def on_ransom_aid(conn, cid: str, captivity_day, *, day=None,
@@ -846,12 +896,52 @@ def on_ransom_aid(conn, cid: str, captivity_day, *, day=None,
     if not cid or not lieges.top_title(conn, cid):
         return {"ok": False, "reason": "not_ruler", "total_d": 0}
     cap_d = _day_ord(conn, captivity_day)
-    d_ord = _day_ord(conn, day if day is not None else cap_d)
-    key = f"aid_ransom|{cid}|{cap_d}"
+    d_ord, key = _day_ord(conn, day if day is not None else cap_d), f"aid_ransom|{cid}|{cap_d}"
     if cid == lieges.player_id(conn):
-        # the player's aid is asked by his own chip (OPEN_ITEMS: player aid chip) - never levied for him
+        from db import finance_engine as fe
+        own_state, st = state is None, fe._load_state(conn) if state is None else state
+        if _queue_player_aid(st, "ransom", key, d_ord, cid) and own_state: fe._save_state(conn, st)
         return {"ok": False, "reason": "player_asks_by_chip", "total_d": 0, "key": key}
     return ask_aid(conn, cid, "ransom", key, d_ord, state=state, econ_st=econ_st, by_temper=True)
+
+
+def decline_aid(conn, lord_cid: str, occasion: str, key: str, day=None, *, state: dict | None = None) -> dict:
+    """Spare vassals on a customary aid occasion: clears trigger cleanly with no coin moved."""
+    if not lord_cid or not key: return {"ok": False, "reason": "invalid"}
+    from db import finance_engine as fe
+    own_state, st = state is None, fe._load_state(conn) if state is None else state
+    st.setdefault("aids_declined", {})[key] = {"lord_cid": lord_cid, "occasion": str(occasion), "day": _day_ord(conn, day)}
+    if isinstance(st.get("player_aids_due"), dict): st["player_aids_due"].pop(key, None)
+    if own_state: fe._save_state(conn, st)
+    return {"ok": True, "key": key, "occasion": str(occasion), "declined": True}
+
+
+def player_aid_occasions(conn, pid: str, day=None, *, state: dict | None = None) -> list[dict]:
+    """Pure reader: open customary aid triggers for player `pid` (dubbed eldest son, eldest daughter marriage, ransom)."""
+    top_tid = lieges.top_title(conn, pid) if pid else None
+    if not pid or not top_tid: return []
+    from db import finance_engine as fe
+    st = state if state is not None else fe._load_state(conn)
+    skip = set((st or {}).get("aids_asked") or ()) | set((st or {}).get("aids_declined") or ())
+    d_ord, found = _day_ord(conn, day), {}
+    def _add(occ, k, dy, sub):
+        if k not in skip and k not in found and occ in AID_OCCASION_NOUN:
+            found[k] = {"occasion": occ, "key": k, "day": int(dy or d_ord), "subject_cid": sub, "title_id": top_tid, "noun": AID_OCCASION_NOUN[occ]}
+    for k, rec in sorted(((st or {}).get("player_aids_due") or {}).items()):
+        if isinstance(rec, dict): _add(str(rec.get("occasion") or ""), k, rec.get("day"), str(rec.get("subject_cid") or ""))
+    sons = _rows(conn, "MATCH (:Character {id: $p})-[:IS_PARENT_OF]->(s:Character) "
+                       "WHERE coalesce(s.gender, '') = 'Male' AND coalesce(s.is_dead, false) = false "
+                       "RETURN s.id ORDER BY s.dob ASC, s.id ASC", {"p": pid})
+    if sons and (k_kn := f"aid_heir|{pid}|{sons[0][0]}") not in skip and k_kn not in found:
+        kd = _one(conn, "MATCH (s:Character {id: $s})-[r:INVOLVED_IN]->(d:Deed) "
+                        "WHERE r.role = 'actor' AND d.kind = 'knighting' AND d.origin = 'play' "
+                        "RETURN d.id, coalesce(d.minute, 0) ORDER BY d.minute DESC, d.id ASC LIMIT 1", {"s": sons[0][0]})
+        if kd: _add("knighting", k_kn, int(kd[1] // 1440) if kd[1] else d_ord, sons[0][0])
+    try:
+        from db import dungeon
+        if (edge := dungeon.edge_of(conn, pid)): _add("ransom", f"aid_ransom|{pid}|{int(edge[2])}", int(edge[2]), pid)
+    except Exception: pass
+    return [found[k] for k in sorted(found)]
 
 
 def aid_occasions_due(conn, day, state: dict | None = None) -> list[dict]:

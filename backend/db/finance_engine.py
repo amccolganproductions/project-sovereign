@@ -1293,14 +1293,18 @@ def _pay_relief_instalments(conn, state, titles, mkey, d_ord):
         for ptid, ltid, amt in _fd.relief_instalments(state, list(titles)):
             if ltid not in titles:
                 continue
+            rec = rdue.get(ptid)
+            if isinstance(rec, dict) and rec.get("last_inst_m") == mkey:
+                continue
             paid = int(_purse_rel.transfer(
                 conn, ("title", ptid), ("title", ltid), int(amt), "feudal relief instalment",
                 partial=True, key=f"relief_inst|{ptid}|{mkey}", day_ord=d_ord) or 0)
-            rec = rdue.get(ptid)
             if isinstance(rec, dict) and paid > 0:
                 rec["owed_d"] = max(0, int(rec.get("owed_d") or 0) - paid)
                 if rec["owed_d"] <= 0:
                     rdue.pop(ptid, None)
+                else:
+                    rec["last_inst_m"] = mkey
                 total += paid
     except Exception as exc:
         print(f"[finance] relief instalments skipped: {exc}")
@@ -1372,6 +1376,9 @@ def _run_month(conn, d, today_ord, events, state, econ=None):
                                # (scarcity v2.15 B); applied to the econ state right after the commit
     folk_taken = {}            # county -> pence the commons paid of the coin render (review-fix B1);
                                # debited from folk_d with the credits, after the commit
+    extra_folk_taken = {}      # county -> off-the-books commodity skim sale debits (never touches render_paid_d)
+    comm_skims = []            # (title, flag, fort_id, county) recorded post-commit
+    marshal_skims_paid = []    # (title, flag, fort_id, county) recorded post-commit
     church_credit = {}         # county -> pence an abbey loan's repayment / gage put back in its church_d
                                # (comb f1); applied to the econ state with the folk's credits
     mkey_r = _month_key(d)
@@ -2204,6 +2211,22 @@ def _run_month(conn, d, today_ord, events, state, econ=None):
         if skim:
             gold_delta[_ptop_tid] -= int(skim["pence"])
             module_stmts.extend(aud.get("stmts") or [])
+            if skim.get("alibi_text"): lines.append({"label": f"Steward's note: {skim['alibi_text']}", "amount": 0})
+        if r and not r.get("occupied") and _fa and pcounty:
+            try:
+                _cf = _fa.plan_commodity_skim(
+                    conn, state, econ, t, t.get("_seat") or "", pcounty, mkey_r, d_ord, h01,
+                    folk_taken={k: folk_taken.get(k, 0) + extra_folk_taken.get(k, 0) for k in set(folk_taken) | set(extra_folk_taken)})
+                if _cf:
+                    extra_folk_taken[_cf["county_id"]] = extra_folk_taken.get(_cf["county_id"], 0) + int(_cf["pence"])
+                    module_stmts.append(("MATCH (c:Character {id: $cid}) SET c.gold = coalesce(c.gold, 0) + $d",
+                                         {"cid": _cf["cid"], "d": int(_cf["pence"])}))
+                    if _cf.get("from_barn") and t.get("_seat"):
+                        ledger_creates.append(("larder", t["_seat"], _econ.barn_food_pd(econ, t["_seat"])))
+                    lines.append({"label": f"Steward's note: {_cf['alibi_text']}", "amount": 0})
+                    comm_skims.append((t, _cf, t.get("_seat") or "", pcounty))
+            except Exception as exc:
+                print(f"[finance] commodity skim skipped ({t['id']}): {exc}")
         # Tribute received from vassals:
         trib_in = sum(rr["tribute"] for tid2, rr in render_of.items()
                       if lieges.get(tid2) == t["id"] and rr["tribute"])
@@ -2239,6 +2262,13 @@ def _run_month(conn, d, today_ord, events, state, econ=None):
             if step == "debt" and src and src.get("key"):
                 paid_by_key[src["key"]] = pay       # the loan this line serves
             gold_delta[_ptop_tid] -= pay
+            if pay and src and src.get("marshal_skim"):
+                _ms = dict(src["marshal_skim"], pence=int(pay),
+                           reported_d=int(src["marshal_skim"].get("real_d") or 0) + int(pay))
+                module_stmts.append(("MATCH (c:Character {id: $cid}) SET c.gold = coalesce(c.gold, 0) + $d",
+                                     {"cid": _ms["cid"], "d": int(pay)}))
+                marshal_skims_paid.append((t, _ms, t.get("_seat") or _seat_fort(conn, _ptop_tid) or "",
+                                           pcounty or _hcounty(t, by_holder.get(t.get("holder"), [t]))))
             # What was paid to the household's own people reaches them (scarcity v2.15 A): the
             # wages to the named earners and the rest to the seat county's folk; the retinue and
             # the envoys' stipends to the men they name; the drill and the companies' pay to the
@@ -2378,10 +2408,11 @@ def _run_month(conn, d, today_ord, events, state, econ=None):
             _bmonths = int(_fpol.BARN_SALE_MONTHS.get(_bpol.get("barn_sales"), 0))
             sold_sacks, sold_d = 0.0, 0
             if _bmonths > 0:
+                _pending_folk = {k: folk_taken.get(k, 0) + extra_folk_taken.get(k, 0) for k in set(folk_taken) | set(extra_folk_taken)}
                 sold_sacks, sold_d = _sell_barns(
                     conn, state, econ, titles, _estep_c._county_titles_map(conn), top, t.get("holder"), _sales,
                     _barn_heads(top, cs_plan["castles"].get(t.get("holder")), seat), _bmonths,
-                    _bpol.get("focus") == "stores", mkey_r, folk_taken, gold_delta, income_of,
+                    _bpol.get("focus") == "stores", mkey_r, _pending_folk, gold_delta, income_of,
                     seed_info_fn=_seed_info_fn, top_of=_top_of)
             seat_heads = int(top.get("_heads") or 0)
             seat_mil_days = int(
@@ -2719,6 +2750,11 @@ def _run_month(conn, d, today_ord, events, state, econ=None):
             _fr["folk_d"] = max(0, int(_fr.get("folk_d") or 0) - int(_fn))
             _fr["render_mk"] = mkey_r
             _fr["render_paid_d"] = max(0, int(_fn) - int(tallage_paid.get(_fc, 0)))   # (the render's own: a tallage rode _fn too)
+    for _fc, _fn in sorted(extra_folk_taken.items()):
+        _fr = (econ.get("counties") or {}).get(_fc)
+        if isinstance(_fr, dict) and _fn > 0 and _fr.get("comm_skim_mk") != mkey_r:
+            _fr["folk_d"] = max(0, int(_fr.get("folk_d") or 0) - int(_fn))
+            _fr["comm_skim_mk"] = mkey_r
     # The month's purchases from local folk reach their purses (scarcity v2.15 B): the titles'
     # debits are committed, so the credits land now, in the econ state saved just below.
     for _fc, _fn in sorted(folk_credit.items()):
@@ -2757,6 +2793,15 @@ def _run_month(conn, d, today_ord, events, state, econ=None):
     try:
         fsw.after_commit(conn, _this_module(), state, mods, title_list, d, d_ord, today_ord,
                          econ=econ)
+        _fa_ac = fsw._mod("finance_audit")
+        if _fa_ac and (comm_skims or marshal_skims_paid):
+            for _t_sk, _sk_fl, _sk_fid, _sk_cty in comm_skims + marshal_skims_paid:
+                try:
+                    _fa_ac.record_skim_deed(conn, state, _t_sk["id"], _sk_fl, d_ord,
+                                            _t_sk.get("holder") or "", _sk_fid, _sk_cty,
+                                            is_player=bool(_t_sk.get("is_player")))
+                except Exception as exc:
+                    print(f"[finance] extra skim deed skipped ({_t_sk['id']}): {exc}")
         # The render ride's deeds and the steward's word of them (db/render_ride.py): the month
         # is committed, so the deeds can exist and be told.
         for _t in title_list:

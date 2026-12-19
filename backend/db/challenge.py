@@ -558,6 +558,8 @@ def _mod_condition(actor_cards, target_cards, ctype, actor_levels=None, actor=No
         add("sun-sick", -15)
     if "Drained" in a:
         add("drained", -10)
+    if "Withdrawal" in a:
+        add("withdrawal", -1)
     # The earned bonus: no negative condition cards AND strong vitals.
     if not a and _in_good_fettle(actor_levels, actor=actor):
         add("in good fettle", 3)

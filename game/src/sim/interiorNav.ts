@@ -51,10 +51,18 @@ export interface OrientedRect {
   hw: number;
   hl: number;
   yaw: number;
+  /** Optional circular radius (m) for round furniture (e.g. Round Table). */
+  radius?: number;
   /** Optional group label so a family of obstacles (the night's laid-out
    *  pallets) can be cleared and re-added as the hour turns. */
   tag?: string;
 }
+
+export interface StandNearOpts {
+  minDist?: number; maxDist?: number; roomId?: string;
+  taken?: readonly { x: number; z: number }[]; preferFaceYaw?: number;
+}
+export interface NearestFreeOpts { roomId?: string; minClear?: number; from?: Vector3; }
 
 /** A walkable room polygon on a given floor. */
 export interface NavRoom {
@@ -71,6 +79,10 @@ export interface NavField {
   slide(from: Vector3, to: Vector3): Vector3;
   /** True when `pos` stands inside a known doorway opening on its storey. */
   inDoorway?(pos: Vector3): boolean;
+  /** Nearest clear floor point to `pos` within `maxR` metres. */
+  nearestFree?(pos: Vector3, maxR?: number): Vector3 | null;
+  /** True when `pos` clears every non-wall obstacle on its storey by `minClear`. */
+  isObstacleClear?(pos: Vector3, minClear?: number): boolean;
 }
 
 interface RoomGrid {
@@ -81,12 +93,17 @@ interface RoomGrid {
   cell: number;
   blocked: Uint8Array;
   clear: Float32Array; // distance to nearest blocked cell, in cells
+  comp?: Int32Array;   // lazy 8-connected walkable component ids (1-based; 0 = blocked)
 }
+
+type GridMode = 'normal' | 'tight' | 'seatless';
 
 type Cell = { ix: number; iz: number };
 
 const CELL_SIZES = [0.3, 0.4, 0.5, 0.6, 0.8]; // candidate resolutions (metres), smallest under MAX_CELLS
 const WISP_R = 0.36; // how far a wisp keeps off walls/props
+const WISP_R_TIGHT = 0.16; // tight-aisle clearance (keeps all seats/tables solid before seatless)
+const STAND_CLEAR = 0.28; // minimum continuous furniture edge clearance for standing stops
 const DOOR_R = 0.7; // doorway cells forced walkable so gaps never seal
 const DESIRED_CLEAR = 0.8; // clearance distance (metres) the centre-bias aims for
 const MAX_POPS = 6000; // A* node cap → fall back to a straight leg
@@ -167,6 +184,7 @@ export class InteriorNav implements NavField {
   private readonly obstacles = new Map<number, OrientedRect[]>();
   private readonly doors: NavDoor[] = [];
   private readonly gridCache = new Map<string, RoomGrid | null>();
+  private readonly tightGridCache = new Map<string, RoomGrid | null>();
   private readonly seatlessGridCache = new Map<string, RoomGrid | null>();
   private crowd: (() => Array<{ x: number; y: number; z: number }>) | null = null;
   private terrain: NavTerrain | null = null;
@@ -177,6 +195,7 @@ export class InteriorNav implements NavField {
 
   private clearGridCaches(): void {
     this.gridCache.clear();
+    this.tightGridCache.clear();
     this.seatlessGridCache.clear();
   }
 
@@ -184,6 +203,7 @@ export class InteriorNav implements NavField {
     for (const rm of this.rooms) {
       if (rm.level !== level) continue;
       this.gridCache.delete(rm.id);
+      this.tightGridCache.delete(rm.id);
       this.seatlessGridCache.delete(rm.id);
     }
   }
@@ -296,14 +316,55 @@ export class InteriorNav implements NavField {
     }
     return inside;
   }
-  private static inRect(r: OrientedRect, x: number, z: number): boolean {
-    const dx = x - r.x;
-    const dz = z - r.z;
-    const c = Math.cos(-r.yaw);
-    const s = Math.sin(-r.yaw);
-    const lx = dx * c - dz * s;
-    const lz = dx * s + dz * c;
-    return Math.abs(lx) <= r.hw && Math.abs(lz) <= r.hl;
+  private static distToObs(r: OrientedRect, x: number, z: number): number {
+    const dx = x - r.x, dz = z - r.z;
+    if (r.radius !== undefined) return Math.max(0, Math.hypot(dx, dz) - r.radius);
+    const c = Math.cos(-r.yaw), s = Math.sin(-r.yaw);
+    return Math.hypot(Math.max(Math.abs(dx * c - dz * s) - r.hw, 0), Math.max(Math.abs(dx * s + dz * c) - r.hl, 0));
+  }
+  private static obsReach(r: OrientedRect): number { return r.radius ?? Math.hypot(r.hw, r.hl); }
+  isObstacleClear(pos: Vector3, minClear = 0.14): boolean {
+    for (const r of this.obstacles.get(this.levelAt(pos)) ?? []) {
+      if (r.tag !== 'wall' && InteriorNav.distToObs(r, pos.x, pos.z) < minClear) return false;
+    }
+    return true;
+  }
+  private isPointClear(room: NavRoom, grid: RoomGrid, x: number, z: number, minClear: number): boolean {
+    if (!InteriorNav.inPoly(room.poly, x, z) || this.cellBlocked(grid, x, z)) return false;
+    const terrain = this.isTerrainRoom(room) ? this.terrain : null;
+    if (terrain && (!terrain.outdoorAt(x, z) || !terrain.standable(x, z))) return false;
+    const obs = this.obstacles.get(room.level);
+    if (!obs?.length) return true;
+    const atDoor = this.inDoorwayOnLevel(room.level, x, z), wallClear = Math.min(minClear, 0.24);
+    for (const r of obs) {
+      if (r.tag === 'wall') { if (!atDoor && InteriorNav.distToObs(r, x, z) < wallClear) return false; }
+      else if (InteriorNav.distToObs(r, x, z) < minClear) return false;
+    }
+    return true;
+  }
+  private static compOf(grid: RoomGrid): Int32Array {
+    if (grid.comp) return grid.comp;
+    const { nx, nz, blocked } = grid, N = nx * nz, comp = new Int32Array(N), q = new Int32Array(N);
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    let curId = 0;
+    for (let i = 0; i < N; i++) {
+      if (blocked[i] || comp[i]) continue;
+      comp[i] = ++curId;
+      for (let h = 0, t = (q[0] = i, 1); h < t; ) {
+        const cur = q[h++], cx = cur % nx, cz = (cur - cx) / nx;
+        for (const [dx, dz] of dirs) {
+          const jx = cx + dx, jz = cz + dz, j = jz * nx + jx;
+          if (jx < 0 || jz < 0 || jx >= nx || jz >= nz || blocked[j] || comp[j]) continue;
+          if (dx && dz && (blocked[cz * nx + jx] || blocked[jz * nx + cx])) continue;
+          comp[j] = curId; q[t++] = j;
+        }
+      }
+    }
+    return (grid.comp = comp);
+  }
+  private compAt(grid: RoomGrid, x: number, z: number): number {
+    const s = this.nearestWalkable(grid, x, z);
+    return s ? InteriorNav.compOf(grid)[s.iz * grid.nx + s.ix] : 0;
   }
 
   private roomAt(level: number, x: number, z: number): NavRoom | null {
@@ -324,44 +385,80 @@ export class InteriorNav implements NavField {
     return !!this.terrain?.rooms.has(room.id);
   }
 
-  /** The nearest open floor to a clicked destination — the sanity pass for
-   *  PLAYER clicks. A* already routes AROUND the furniture, but refine()'s
-   *  exact-endpoint law then plants the body back on the raw click — which
-   *  is how a player ended up standing halfway inside a dining table. Run
-   *  the click through here first: inside a footprint (or hugging a wall)
-   *  it slides to the nearest cell a body actually fits on. Returns `pos`
-   *  untouched when already walkable or the room has no grid (fail open);
-   *  null when no floor exists within `maxR` metres — refuse that walk. */
-  nearestFree(pos: Vector3, maxR = 2.5): Vector3 | null {
+  /** Nearest clear open floor to `pos` (returns `pos` untouched if already clear). */
+  nearestFree(pos: Vector3, maxR = 2.5, opts?: NearestFreeOpts): Vector3 | null {
     const level = this.levelAt(pos);
-    const room = this.roomAt(level, pos.x, pos.z);
-    if (!room) return this.drape(pos);
-    const grid = this.gridFor(room);
-    if (!grid) return this.drape(pos);
-    if (this.isTerrainRoom(room)) {
-      // Out of doors the cells are a metre and a half: look a cell further,
-      // and stand the answer on the ground.
-      maxR = Math.max(maxR, grid.cell * 2);
-      pos = this.drape(pos);
-    }
-    const free = (ix: number, iz: number): boolean =>
-      ix >= 0 && iz >= 0 && ix < grid.nx && iz < grid.nz &&
-      !grid.blocked[iz * grid.nx + ix];
-    const ix0 = Math.floor((pos.x - grid.minX) / grid.cell);
-    const iz0 = Math.floor((pos.z - grid.minZ) / grid.cell);
-    if (free(ix0, iz0)) return pos;
-    const rCells = Math.ceil(maxR / grid.cell);
-    let best: { x: number; z: number; d2: number } | null = null;
-    for (let iz = iz0 - rCells; iz <= iz0 + rCells; iz++) {
-      for (let ix = ix0 - rCells; ix <= ix0 + rCells; ix++) {
-        if (!free(ix, iz)) continue;
-        const x = grid.minX + (ix + 0.5) * grid.cell;
-        const z = grid.minZ + (iz + 0.5) * grid.cell;
-        const d2 = (x - pos.x) ** 2 + (z - pos.z) ** 2;
-        if (d2 <= maxR * maxR && (!best || d2 < best.d2)) best = { x, z, d2 };
+    const room = (opts?.roomId ? this.rooms.find((r) => r.id === opts.roomId && r.level === level) : null)
+      ?? this.roomAt(level, pos.x, pos.z);
+    const grid = room ? this.gridFor(room, 'normal') : null;
+    if (!room || !grid) return this.drape(pos);
+    const wild = this.isTerrainRoom(room);
+    if (wild) { maxR = Math.max(maxR, grid.cell * 2); pos = this.drape(pos); }
+    const minClear = opts?.minClear ?? (wild ? 0.15 : STAND_CLEAR);
+    if (this.isPointClear(room, grid, pos.x, pos.z, minClear)) return pos;
+    const search = (g: RoomGrid, clearReq: number): Vector3 | null => {
+      const ix0 = Math.floor((pos.x - g.minX) / g.cell), iz0 = Math.floor((pos.z - g.minZ) / g.cell);
+      const rCells = Math.ceil(maxR / g.cell), fromComp = opts?.from ? this.compAt(g, opts.from.x, opts.from.z) : 0;
+      const comp = fromComp > 0 ? InteriorNav.compOf(g) : null;
+      let best: { x: number; z: number; score: number } | null = null;
+      for (let iz = iz0 - rCells; iz <= iz0 + rCells; iz++) {
+        for (let ix = ix0 - rCells; ix <= ix0 + rCells; ix++) {
+          if (ix < 0 || iz < 0 || ix >= g.nx || iz >= g.nz) continue;
+          const idx = iz * g.nx + ix;
+          if (g.blocked[idx]) continue;
+          const x = g.minX + (ix + 0.5) * g.cell, z = g.minZ + (iz + 0.5) * g.cell;
+          const d2 = (x - pos.x) ** 2 + (z - pos.z) ** 2;
+          if (d2 > maxR * maxR || !this.isPointClear(room, g, x, z, clearReq)) continue;
+          const score = d2 + (comp && comp[idx] !== fromComp ? 100 : 0) - Math.min(g.clear[idx], 3) * 0.008;
+          if (!best || score < best.score) best = { x, z, score };
+        }
       }
-    }
-    return best ? this.drape(new Vector3(best.x, pos.y, best.z)) : null;
+      return best ? this.drape(new Vector3(best.x, pos.y, best.z)) : null;
+    };
+    const hit = search(grid, minClear);
+    if (hit || wild) return hit;
+    const tight = this.gridFor(room, 'tight');
+    return tight ? search(tight, Math.min(minClear, WISP_R_TIGHT)) : null;
+  }
+
+  /** Choose a clear standing point around `target` for a walker from `from`. */
+  standNear(target: Vector3, from: Vector3, desiredDist: number, opts?: StandNearOpts): Vector3 {
+    const level = this.levelAt(target);
+    const minDist = opts?.minDist ?? Math.max(0.55, desiredDist * 0.6), maxDist = opts?.maxDist ?? desiredDist + 1.2;
+    let dx0 = from.x - target.x, dz0 = from.z - target.z;
+    const len0 = Math.hypot(dx0, dz0);
+    if (len0 > 1e-3) { dx0 /= len0; dz0 /= len0; }
+    else if (opts?.preferFaceYaw !== undefined) { dx0 = Math.sin(opts.preferFaceYaw); dz0 = Math.cos(opts.preferFaceYaw); }
+    else { dx0 = 0; dz0 = 1; }
+    const wish = new Vector3(target.x + dx0 * desiredDist, from.y, target.z + dz0 * desiredDist);
+    const room = (opts?.roomId ? this.rooms.find((r) => r.id === opts.roomId && r.level === level) : null)
+      ?? this.roomAt(level, target.x, target.z) ?? this.roomAt(level, from.x, from.z);
+    if (!room) return this.drape(wish);
+    const wild = this.isTerrainRoom(room), degs = [0, 25, -25, 50, -50, 75, -75, 105, -105, 135, -135, 165, -165, 180];
+    const pfx = opts?.preferFaceYaw !== undefined ? Math.sin(opts.preferFaceYaw) : 0;
+    const pfz = opts?.preferFaceYaw !== undefined ? Math.cos(opts.preferFaceYaw) : 0;
+    const pickOn = (g: RoomGrid, clearReq: number, extraR: number): Vector3 | null => {
+      const fromComp = this.compAt(g, from.x, from.z), comp = fromComp > 0 ? InteriorNav.compOf(g) : null, hi = maxDist + extraR;
+      const radii = [...new Set([desiredDist, desiredDist * 0.8, desiredDist + 0.5, hi].map((r) => Math.max(minDist, Math.min(hi, r))))];
+      let best: { x: number; z: number; score: number } | null = null;
+      for (const r of radii) for (const deg of degs) {
+        const a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+        const ux = dx0 * ca - dz0 * sa, uz = dx0 * sa + dz0 * ca, cx = target.x + ux * r, cz = target.z + uz * r;
+        if (!this.isPointClear(room, g, cx, cz, clearReq)) continue;
+        const idx = Math.floor((cz - g.minZ) / g.cell) * g.nx + Math.floor((cx - g.minX) / g.cell);
+        let score = (Math.abs(deg) / 180) * 1.4 + Math.abs(r - desiredDist) * 1.1 - Math.min(g.clear[idx] * g.cell, 1) * 0.35
+          - (opts?.preferFaceYaw !== undefined ? (ux * pfx + uz * pfz) * 0.25 : 0)
+          + (this.inDoorwayOnLevel(level, cx, cz) ? 2.5 : 0) + (comp && comp[idx] !== fromComp ? 12 : 0);
+        if (opts?.taken) for (const t of opts.taken) { const td = Math.hypot(cx - t.x, cz - t.z); if (td < 0.72) score += (0.72 - td) * 8; }
+        if (!best || score < best.score) best = { x: cx, z: cz, score };
+      }
+      return best ? this.drape(new Vector3(best.x, from.y, best.z)) : null;
+    };
+    const normal = this.gridFor(room, 'normal'), hit = normal ? pickOn(normal, wild ? 0.15 : STAND_CLEAR, 0) : null;
+    if (hit) return hit;
+    const tight = wild ? null : this.gridFor(room, 'tight');
+    return (tight ? pickOn(tight, WISP_R_TIGHT, 0.8) : null)
+      ?? this.nearestFree(wish, Math.max(2.5, maxDist + 1), { roomId: room.id, from }) ?? this.drape(wish);
   }
 
   /** The id of the room a point stands in (by its level and the room polygons; the wild room
@@ -372,8 +469,10 @@ export class InteriorNav implements NavField {
   }
 
   // ---- per-room grid (built lazily, cached until geometry changes) ----
-  private gridFor(room: NavRoom, ignoreSeats = false): RoomGrid | null {
-    const cache = ignoreSeats ? this.seatlessGridCache : this.gridCache;
+  private gridFor(room: NavRoom, mode: GridMode = 'normal'): RoomGrid | null {
+    const cache = mode === 'seatless'
+      ? this.seatlessGridCache
+      : mode === 'tight' ? this.tightGridCache : this.gridCache;
     const cached = cache.get(room.id);
     if (cached !== undefined) return cached;
 
@@ -424,17 +523,19 @@ export class InteriorNav implements NavField {
     minX = gridMinX;
     minZ = gridMinZ;
 
-    // Only what can reach this grid: a keep's storey carries every one of its
-    // wall boxes as an obstacle (a tall castle's walls stand in its rooms —
-    // InteriorTier, CASTLE_WALL), hundreds of them, and every cell of every
-    // room grid used to test them all.
-    const gx1 = minX + nx * cell;
-    const gz1 = minZ + nz * cell;
-    const obs = (this.obstacles.get(room.level) ?? []).filter((r) => {
-      if (ignoreSeats && r.tag === 'seat') return false;
-      const reach = Math.hypot(r.hw, r.hl);
-      return r.x + reach >= minX && r.x - reach <= gx1 && r.z + reach >= minZ && r.z - reach <= gz1;
-    });
+    // Partition walls vs furniture: doorway reopening only clears wall inflation
+    // and never erases interior furniture standing near a door.
+    const gx1 = minX + nx * cell, gz1 = minZ + nz * cell;
+    const furnMargin = terrain ? cell * 0.5 : mode === 'tight' ? WISP_R_TIGHT : mode === 'seatless' ? 0.22 : WISP_R;
+    const wallMargin = terrain ? cell * 0.5 : mode === 'tight' ? WISP_R_TIGHT : WISP_R;
+    const wallObs: OrientedRect[] = [], furnObs: OrientedRect[] = [];
+    for (const r of this.obstacles.get(room.level) ?? []) {
+      if (mode === 'seatless' && r.tag === 'seat') continue;
+      const reach = InteriorNav.obsReach(r) + Math.max(furnMargin, wallMargin);
+      if (r.x + reach < minX || r.x - reach > gx1 || r.z + reach < minZ || r.z - reach > gz1) continue;
+      if (r.tag === 'wall') wallObs.push(r); else furnObs.push(r);
+    }
+
     const base = new Uint8Array(nx * nz);
     for (let iz = 0; iz < nz; iz++) {
       for (let ix = 0; ix < nx; ix++) {
@@ -444,29 +545,6 @@ export class InteriorNav implements NavField {
         // Out of doors: the sea, the river (but a ford), a cliff face, a rock
         // and the landmark's walls are no ground to stand on (the host says).
         if (!blocked && terrain) blocked = !terrain.outdoorAt(x, z) || !terrain.standable(x, z);
-        if (!blocked) {
-          for (const r of obs) {
-            if (InteriorNav.inRect(r, x, z)) {
-              blocked = true;
-              break;
-            }
-            // OUT OF DOORS THE CELL IS 1.5-3 m and sampled at its centre, so a
-            // set-piece smaller than a cell (a standing stone, a cairn, a
-            // block) fell between samples and was walked through. Here a cell
-            // is also shut when its centre is within half a cell of the
-            // obstacle's rectangle (a stone can then never slip between).
-            if (terrain) {
-              const c = Math.cos(-r.yaw);
-              const sn = Math.sin(-r.yaw);
-              const lx = (x - r.x) * c - (z - r.z) * sn;
-              const lz = (x - r.x) * sn + (z - r.z) * c;
-              if (Math.hypot(Math.max(Math.abs(lx) - r.hw, 0), Math.max(Math.abs(lz) - r.hl, 0)) <= cell * 0.5) {
-                blocked = true;
-                break;
-              }
-            }
-          }
-        }
         base[iz * nx + ix] = blocked ? 1 : 0;
       }
     }
@@ -475,8 +553,23 @@ export class InteriorNav implements NavField {
     // would shut every gap a body can pass, the landmark's door among them.
     const infl = terrain ? 0 : Math.max(1, Math.round(WISP_R / cell));
     const blocked = infl > 0 ? InteriorNav.dilate(base, nx, nz, infl) : base;
+    const stamp = (list: OrientedRect[], margin: number, doorMask?: Uint8Array): void => {
+      for (const r of list) {
+        const reach = InteriorNav.obsReach(r) + margin;
+        const ix0 = Math.max(0, Math.floor((r.x - reach - minX) / cell)), ix1 = Math.min(nx - 1, Math.floor((r.x + reach - minX) / cell));
+        const iz0 = Math.max(0, Math.floor((r.z - reach - minZ) / cell)), iz1 = Math.min(nz - 1, Math.floor((r.z + reach - minZ) / cell));
+        for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+          const idx = iz * nx + ix;
+          if (blocked[idx]) continue;
+          const req = doorMask?.[idx] ? Math.min(margin, 0.14) : margin;
+          if (InteriorNav.distToObs(r, minX + (ix + 0.5) * cell, minZ + (iz + 0.5) * cell) <= req) blocked[idx] = 1;
+        }
+      }
+    };
+    stamp(wallObs, wallMargin);
     // A doorway re-opens at least the cell it stands in, out of doors.
     const doorR = terrain ? Math.max(DOOR_R, cell) : DOOR_R;
+    const doorOpened = new Uint8Array(nx * nz);
 
     // Re-open the doorways so inflation can never wall off a threshold.
     for (const d of this.doors) {
@@ -490,7 +583,7 @@ export class InteriorNav implements NavField {
             if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) continue;
             const x = minX + (ix + 0.5) * cell;
             const z = minZ + (iz + 0.5) * cell;
-            if (Math.hypot(x - d.x, z - d.z) <= doorR) blocked[iz * nx + ix] = 0;
+            if (Math.hypot(x - d.x, z - d.z) <= doorR) { blocked[iz * nx + ix] = 0; doorOpened[iz * nx + ix] = 1; }
           }
         }
       } else {
@@ -503,7 +596,7 @@ export class InteriorNav implements NavField {
         // walls with CASTLE_WALL.outer = 1.0m) so dilated wall obstacles never
         // seal a doorway mouth into an isolated pocket.
         const wallHalf = (d.thickness ?? 0) * 0.5;
-        const ha = Math.max(0.7, wallHalf + Math.abs(d.offset ?? 0) + infl * cell + 0.15);
+        const ha = Math.max(0.7, wallHalf + Math.abs(d.offset ?? 0) + Math.max(wallMargin, infl * cell) + 0.15);
         const maxR = Math.hypot(hw, ha);
         const dr = Math.ceil(maxR / cell);
         const cix = Math.floor((d.x - minX) / cell);
@@ -517,11 +610,12 @@ export class InteriorNav implements NavField {
             const dz = z - d.z;
             const along = Math.abs(dx * ux + dz * uz);
             const across = Math.abs(-dx * uz + dz * ux);
-            if (along <= hw && across <= ha) blocked[iz * nx + ix] = 0;
+            if (along <= hw && across <= ha) { blocked[iz * nx + ix] = 0; doorOpened[iz * nx + ix] = 1; }
           }
         }
       }
     }
+    stamp(furnObs, furnMargin, doorOpened);
 
     const clear = InteriorNav.chamfer(blocked, nx, nz);
     const grid: RoomGrid = { minX, minZ, nx, nz, cell, blocked, clear };
@@ -743,7 +837,9 @@ export class InteriorNav implements NavField {
 
   // ---- NavField ----
   inDoorway(pos: Vector3): boolean {
-    const level = this.levelAt(pos);
+    return this.inDoorwayOnLevel(this.levelAt(pos), pos.x, pos.z);
+  }
+  private inDoorwayOnLevel(level: number, px: number, pz: number): boolean {
     for (const d of this.doors) {
       if (d.level !== level) continue;
       if (d.ux !== undefined && d.uz !== undefined) {
@@ -753,15 +849,15 @@ export class InteriorNav implements NavField {
           const uz = d.uz / ulen;
           const hw = (d.halfWidth ?? 0.75) + 0.35;
           const ha = Math.max(0.85, (d.thickness ?? 0) * 0.5 + Math.abs(d.offset ?? 0) + WISP_R + 0.25);
-          const dx = pos.x - d.x;
-          const dz = pos.z - d.z;
+          const dx = px - d.x;
+          const dz = pz - d.z;
           const along = Math.abs(dx * ux + dz * uz);
           const across = Math.abs(-dx * uz + dz * ux);
           if (along <= hw && across <= ha) return true;
           continue;
         }
       }
-      if (Math.hypot(pos.x - d.x, pos.z - d.z) <= (d.halfWidth ?? DOOR_R) + 0.35) return true;
+      if (Math.hypot(px - d.x, pz - d.z) <= (d.halfWidth ?? DOOR_R) + 0.35) return true;
     }
     return false;
   }
@@ -907,19 +1003,14 @@ export class InteriorNav implements NavField {
     let activeGrid = grid;
     let cells = this.astar(grid, sa.x, sa.z, sb.x, sb.z, level, pops);
     if (!cells) {
-      // Chairs tucked beside tables fuse into impassable barriers when dilated.
-      // Retry on the seat-less grid: routes between chairs rather than cutting
-      // straight through tables.
-      const seatless = this.gridFor(room, true);
-      if (seatless) {
-        const sa2 = wild ? sa : this.nudgeInward(room, seatless, a.x, a.z);
-        const sb2 = wild ? sb : this.nudgeInward(room, seatless, b.x, b.z);
-        cells = this.astar(seatless, sa2.x, sa2.z, sb2.x, sb2.z, level, pops);
-        if (cells) {
-          activeGrid = seatless;
-          sa = sa2;
-          sb = sb2;
-        }
+      // Try tight clearance (all chairs/benches still solid!) before dropping seats.
+      for (const mode of ['tight', 'seatless'] as const) {
+        const alt = this.gridFor(room, mode);
+        if (!alt) continue;
+        const sa2 = wild ? sa : this.nudgeInward(room, alt, a.x, a.z);
+        const sb2 = wild ? sb : this.nudgeInward(room, alt, b.x, b.z);
+        cells = this.astar(alt, sa2.x, sa2.z, sb2.x, sb2.z, level, pops);
+        if (cells) { activeGrid = alt; sa = sa2; sb = sb2; break; }
       }
     }
     if (!cells) {
@@ -1010,10 +1101,8 @@ export class InteriorNav implements NavField {
   slide(from: Vector3, to: Vector3): Vector3 {
     const level = this.levelAt(from);
     const room = this.roomAt(level, from.x, from.z);
-    if (!room) return to.clone();
-    const grid = this.gridFor(room);
-    if (!grid) return to.clone();
-    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / (grid.cell * 0.5)));
+    const grid = room ? this.gridFor(room, 'normal') : null;
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / (grid ? grid.cell * 0.5 : 0.15)));
     let lastX = from.x;
     let lastZ = from.z;
     let moved = false;
@@ -1021,7 +1110,7 @@ export class InteriorNav implements NavField {
       const t = i / steps;
       const x = from.x + (to.x - from.x) * t;
       const z = from.z + (to.z - from.z) * t;
-      if (this.cellBlocked(grid, x, z)) break;
+      if (grid ? this.cellBlocked(grid, x, z) : !this.isObstacleClear(new Vector3(x, from.y, z), 0.2)) break;
       lastX = x;
       lastZ = z;
       moved = true;

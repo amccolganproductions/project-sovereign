@@ -3,9 +3,9 @@ import { fmtLSD } from '../core/money';
 import { fetchPendingProposals, openLetterGate, overruleBatch, proposeBatch, withdrawBatch, type PendingBatch, type ProposalOp } from '../net/officerProposals';
 import { clockPhrase } from './CalendarSheet';
 import { ECONOMY_INFO } from './EconomyPanel';
-import { FolioWindow, dateText, esc, faceSlot, ico, titleArmsSlot, type InfoCard, type Note } from './folioWindow';
+import { FolioWindow, dateText, esc, faceSlot, ico, sentence, titleArmsSlot, type InfoCard, type Note } from './folioWindow';
 import { fetchOffers, offerNarration, openOfferForm, type OfferItem } from './offerForms';
-import { pageLine } from './orderByLetter';
+import { openAnswerByLetter, pageLine } from './orderByLetter';
 import { musterRecruit, musterState, type MusterYardState } from '../net/townServicesApi';
 import { sortByLabel } from './listToolbar';
 
@@ -2286,11 +2286,12 @@ export class MilitaryPanel extends FolioWindow {
     if (yp) {
       const chips: string[] = [];
       if (!yp.answered && !yp.closed) {
+        const wAttr = ` data-war="${esc(yp.war_id)}"`;
         chips.push(
-          '<button type="button" class="tp-chip ew-gold" data-act="war" data-action="answer_call" title="Ride to your liege’s war with your men">Answer the call</button>',
-          '<button type="button" class="tp-chip" data-act="war" data-action="send_banners" title="Send your men without going yourself">Send your banners</button>',
-          '<button type="button" class="tp-chip" data-act="war" data-action="beg_off" title="Pay coin in place of service">Pay scutage</button>',
-          '<button type="button" class="tp-chip ew-grave" data-act="war" data-action="refuse" title="Refuse your liege’s summons">Refuse</button>',
+          `<button type="button" class="tp-chip ew-gold" data-act="war" data-action="answer_call"${wAttr} title="Ride to your liege’s war with your men">Answer the call</button>`,
+          `<button type="button" class="tp-chip" data-act="war" data-action="send_banners"${wAttr} title="Send your men without going yourself">Send your banners</button>`,
+          `<button type="button" class="tp-chip" data-act="war" data-action="beg_off"${wAttr} title="Pay coin in place of service">Pay scutage</button>`,
+          `<button type="button" class="tp-chip ew-grave" data-act="war" data-action="refuse"${wAttr} title="Refuse your liege’s summons">Refuse</button>`,
         );
       }
       if (yp.front?.target_id && !yp.front.at_front) {
@@ -3046,15 +3047,17 @@ export class MilitaryPanel extends FolioWindow {
         return;
       }
       case 'price-answer': {
-        const inst = d.inst ?? '';
-        const choice = d.choice ?? '';
+        const inst = d.inst ?? '', choice = d.choice ?? '';
         if (!inst || !choice) return;
-        if (d.arm && !this.arm(el)) return;
-        void this.act(`price:${inst}`, async () => {
+        const direct = () => this.act(`price:${inst}`, async () => {
           const r = await this.post<ActResult>('/api/statecraft/act', { action: 'answer', inst_id: inst, choice });
           if (r.ok) window.dispatchEvent(new CustomEvent('sovereign:moved'));
           return r;
         }, 'Your answer is given.', true);
+        void openAnswerByLetter({ source: 'statecraft', ref_id: inst, choice }, direct,
+          () => { window.dispatchEvent(new CustomEvent('sovereign:moved')); void this.refresh(); },
+          { base: this.api?.base, line: 'Terms for release', label: el.textContent?.trim() || choice,
+            onError: (why) => { this.notes.set(`price:${inst}`, { text: sentence(why), ok: false }); this.render(); } });
         return;
       }
       case 'kings-peace': {
@@ -3071,13 +3074,22 @@ export class MilitaryPanel extends FolioWindow {
         return;
       case 'war': {
         const action = d.action ?? '';
-        if (d.arm && !this.arm(el)) return;
         const params: { war_id?: string; cid?: string } = {};
         if (d.war) params.war_id = d.war;
         if (d.cid) params.cid = d.cid;
         const key = warNoteKey(action, d.war, d.cid);
         const api = this.api;
         if (!api) return;
+        if (action === 'answer_call' || action === 'send_banners' || action === 'beg_off' || action === 'refuse') {
+          const warId = d.war || this.view?.wars?.your_part?.war_id || '';
+          void openAnswerByLetter({ source: 'statecraft', ref_id: `summons:${warId}`, choice: action },
+            () => this.act(key, () => api.warAct(action, params), 'It is done.', true),
+            () => { this.notes.set('war:summons', { text: 'Your answer is sealed and rides to your liege.', ok: true }); void this.refresh(); },
+            { base: api.base, line: this.view?.wars?.your_part?.line || 'The summons to war', label: el.textContent?.trim() || action,
+              onError: (why) => { this.notes.set('war:summons', { text: sentence(why), ok: false }); this.render(); } });
+          return;
+        }
+        if (d.arm && !this.arm(el)) return;
         void this.act(key, () => api.warAct(action, params), 'It is done.', true);
         return;
       }
@@ -3148,15 +3160,13 @@ export class MilitaryPanel extends FolioWindow {
         return;
       }
       case 'peace-answer': {
-        const inst = d.inst ?? '';
-        const choice = d.choice ?? '';
+        const inst = d.inst ?? '', choice = d.choice ?? '';
         if (!inst || !choice) return;
-        void this.act(
-          `peace:${inst}`,
-          () => this.post<ActResult>('/api/statecraft/act', { action: 'answer', inst_id: inst, choice }),
-          'It is answered.',
-          true,
-        );
+        void openAnswerByLetter({ source: 'statecraft', ref_id: inst, choice },
+          () => this.act(`peace:${inst}`, () => this.post<ActResult>('/api/statecraft/act', { action: 'answer', inst_id: inst, choice }), 'It is answered.', true),
+          () => { void this.refresh(); },
+          { base: this.api?.base, label: el.textContent?.trim() || choice,
+            onError: (why) => { this.notes.set(`peace:${inst}`, { text: sentence(why), ok: false }); this.render(); } });
         return;
       }
       case 'call-ally':

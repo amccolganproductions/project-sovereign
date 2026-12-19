@@ -870,12 +870,14 @@ def calculate_attraction(evaluator, target, is_closely_related=False,
         score -= 80
         
     # 3. Sexuality Mismatch
-    mismatch = False
-    if evaluator.sexuality == "Heterosexual" and evaluator.gender == target.gender: mismatch = True
-    if evaluator.sexuality == "Homosexual" and evaluator.gender != target.gender: mismatch = True
-    if evaluator.sexuality == "Asexual": mismatch = True
+    _ev_sx = str(evaluator.sexuality or "").strip()
+    mismatch = (
+        (_ev_sx == "Heterosexual" and evaluator.gender == target.gender)
+        or (_ev_sx == "Homosexual" and evaluator.gender != target.gender)
+        or _ev_sx.lower().startswith("asexual")
+    )
     if mismatch:
-        score -= 80
+        score -= 100
         
     # 4. Physical Traits (Target)
     if "Beautiful/Handsome" in target.physical_traits: score += 30

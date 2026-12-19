@@ -1799,6 +1799,95 @@ else:
                     conn.execute(f"MATCH (a:Character {{id: $a}}), (b:Character {{id: $b}}) "
                                  f"CREATE (a)-[:{t}]->(b)", {"a": x, "b": y})
 
+        # ---- I: placeholder thieves, zero-gold motive gate & E2E whodunnit ----
+        from db import (case_trail as _ct, cover_up as _cu, deeds as _dd, finance_engine as _fe,
+                        justice_engine as _je, officer_missions as _om, opening_crimes as _oc,
+                        placeholder_generator as _pg_i, purse as _pu, search as _sr, testimony as _ts)
+        _dd.configure(conn)
+        _is_ph = lambda c: bool(rows("MATCH (c:Character {id: $c}) RETURN c.is_placeholder", {"c": c})[0][0])
+        _tid_i = (rows("MATCH (p:Character {id: $p})-[:HOLDS_TITLE]->(t:TitleNode) RETURN t.id ORDER BY t.id LIMIT 1", {"p": pid}) or [[""]])[0][0]
+        _d0_i = _date0 or _dt.date(1066, 1, 1)
+        _m_i = [{"cid": i, "role_key": rk, "rank": rn, "age": 28, "bed": "r_oc", "traits": tr, "is_placeholder": ph}
+                for i, rk, rn, tr, ph in (
+                    ("ch_oc_enr", "courtier", "courtier", set(), False), ("ch_oc_hon", "chambermaid", "low", {"Honest"}, True),
+                    ("ch_oc_grd", "cook", "skilled", {"Greedy"}, True), ("ch_oc_thf", "groom", "low", {"Thief"}, True),
+                    ("ch_oc_grg", "porter", "low", set(), True))]
+        for _m in _m_i:
+            _pg_i.insert_placeholder_char(conn, _m["cid"], _m["cid"], _pg_i.generate_dob(28, _d0_i),
+                                          "Male", is_noble=not _m["is_placeholder"], roles=["Resident"])
+            if not _m["is_placeholder"]:
+                conn.execute("MATCH (c:Character {id: $i}) SET c.is_placeholder = false, c.gold = 10", {"i": _m["cid"]})
+        conn.execute("MATCH (a:Character {id: 'ch_oc_grg'}), (b:Character {id: $p}) CREATE (a)-[:OPINION_OF {score: -20}]->(b)", {"p": pid})
+        _real_pick, _real_h01 = _oc._pick_thief, _cu._h01
+        try:
+            _mot = _oc._motives(conn, pid, _m_i)
+            check("I _motives: Honest/0g placeholder=0; Greedy/Thief/grudge/0g>0; enriched<24g=+1",
+                  _mot == {"ch_oc_enr": 1, "ch_oc_hon": 0, "ch_oc_grd": 2, "ch_oc_thf": 4, "ch_oc_grg": 2}, str(_mot))
+            _picks = {_oc._pick_thief(conn, f"oc_s_{k}", _m_i[:3], "chest_short", set()) for k in range(40)}
+            check("I _pick_thief: bedded placeholder competes with enriched (0g honest skipped) and stays placeholder",
+                  _picks == {"ch_oc_enr", "ch_oc_grd"} and _is_ph("ch_oc_grd"), f"{_picks} ph={_is_ph('ch_oc_grd')}")
+            _wpool = [{"cid": i, "role_key": rk, "rank": "garrison", "age": 30, "is_placeholder": ph}
+                      for i, rk, ph in (("w_cap", "guard_sergeant", False), ("w_grd", "guard", True))]
+            check("I _pick_witness: placeholder night watch competes fairly with enriched watch",
+                  {_oc._pick_witness(f"oc_w_{k}", _wpool, set()) for k in range(40)} == {"w_cap", "w_grd"})
+            _oc._pick_thief = lambda cn, p, ms, k, ex: _real_pick(cn, p, ms, k, set(ex) | {m["cid"] for m in ms if not m.get("is_placeholder")})
+            _hp = _oc._h(pid)
+            for _dk in ("chest", "strongbox", "chamber"):
+                conn.execute("MATCH (d:Deed {id: $i}) DETACH DELETE d", {"i": f"deed_opening_{_dk}_{_hp}"})
+            conn.execute("MATCH (l:LedgerNode) WHERE l.id CONTAINS $k DETACH DELETE l", {"k": f"opening_chest_{_hp}"})
+            if _tid_i and _pu.balance(conn, (_pu.TITLE, _tid_i)) < 360:
+                conn.execute("MATCH (t:TitleNode {id: $t}) SET t.gold = 600", {"t": _tid_i})
+            _v0 = (_oc._victims(conn, {"pid": pid, "meta": {}}, _oc._household(conn, fort)) or [None])[0]
+            if _v0 and _oc._fill_box(conn, _v0) < _oc.BOX_MIN_D:
+                conn.execute("MATCH (c:Character {id: $c}) SET c.gold = 300", {"c": _v0["cid"]})
+            _sord, _res = _d0_i.toordinal(), {}
+            for _k, _fn in (("chest_short", _oc._chest_short), ("strongbox_forced", _oc._strongbox_forced), ("chamber_theft", _oc._chamber_theft)):
+                _mk_i = _fn(conn, {"pid": pid, "title_id": _tid_i, "county_id": county, "county_name": "", "fort_id": fort, "start_ord": _sord, "meta": {}, "notes": []})
+                _did_i = (_mk_i or {}).get("deed_id") or ""
+                _th_i = next((c for c, r in _dd.involved(conn, _did_i) if r in _dd.DOER_ROLES), "") if _did_i else ""
+                _res[_k] = (_mk_i, _did_i, _th_i, _is_ph(_th_i) if _th_i else False)
+            check("I E2E all 3 whodunnits run cleanly on an is_placeholder=True thief (zero flip)",
+                  all(all(r) for r in _res.values()), str({k: (bool(v[0]), v[2], v[3]) for k, v in _res.items()}))
+            _mk_c, _did_c, _th_c, _ = _res["chamber_theft"]
+            if _mk_c and _th_c:
+                _bed_c = (rows("MATCH (c:Character {id: $c})-[:SLEEPS_AT]->(r:LocationNode) RETURN r.id ORDER BY r.id LIMIT 1", {"c": _th_c}) or [[""]])[0][0]
+                _cid_c = _je.open_inquiry(conn, _did_c, "", opened_by=pid, minute=(_sord + 2) * 1440 + 600)["case_id"]
+                _je.note_asked(conn, _cid_c, _th_c)
+                _case_c = _je.case_of(conn, _cid_c)
+                _clues = _om._inq_clues(conn, {"id": "m_oc_i"}, _sord + 3, _did_c, _ct.trail_of(conn, _did_c), [_th_c], ida, pid, case=_case_c)
+                _sr_res = _sr.search_room(conn, pid, _bed_c, _cid_c)
+                _tmenu = _ts.menu(conn, _th_c, _case_c, "whereabouts")
+                _cu._h01 = lambda k: 0.0
+                _fe._save_state(conn, {**_fe._load_state(conn), "cover_up": {"cursor_day": _sord + 2}})
+                _cu.daily(conn, _sord + 3)
+                _cov_ok = _th_c in ((_je.case_of(conn, _cid_c)["detail_obj"].get("cover_done")) or {})
+                check("I downstream (_inq_clues, search_room, testimony.menu, cover_up) works on placeholder thief",
+                      any(cl["k"] in ("witness_unknown", "silent") for cl in _clues) and bool(_om._inq_descriptor(conn, _th_c))
+                      and any(it["id"] == _mk_c["meta"]["item_id"] and it["tied"] and it["owner"] == _th_c for it in _sr_res["items"])
+                      and any(o["kind"] == "confess" for o in _tmenu) and _cov_ok and _is_ph(_th_c),
+                      f"clues={_clues} sr={len(_sr_res['items'])} menu={_tmenu} cov={_cov_ok} ph={_is_ph(_th_c)}")
+            # Diversified opening clues & strict zero-leak verification across chest_short & strongbox_forced
+            for _dk_d in ("chest_short", "strongbox_forced"):
+                _mk_d, _did_d, _th_d, _ph_d = _res[_dk_d]
+                _tr_d = _ct.trail_of(conn, _did_d) if _did_d else {}
+                _tid_tr = (_mk_d or {}).get("meta", {}).get("trace_item_id") or ""
+                _th_nm_d = _oc._name(conn, _th_d) if _th_d else ""
+                _bed_d = (rows("MATCH (c:Character {id: $c})-[:SLEEPS_AT]->(r:LocationNode) RETURN r.id ORDER BY r.id LIMIT 1", {"c": _th_d}) or [[""]])[0][0] if _th_d else ""
+                _cid_d = _je.open_inquiry(conn, _did_d, "", opened_by=pid, minute=(_sord + 2) * 1440 + 600)["case_id"] if _did_d else ""
+                _sr_d = _sr.search_room(conn, pid, _bed_d, _cid_d) if (_bed_d and _cid_d) else {"items": []}
+                _facts_s = " ".join((_mk_d or {}).get("facts") or [])
+                _cast_d = {x["id"] for x in ((_mk_d or {}).get("cast") or ())}
+                check(f"I {_dk_d}: physical trace tied in thief's keeping, in trail.items, zero placeholder flip & zero doer leak",
+                      bool(_tid_tr) and _tid_tr in (_tr_d.get("items") or ())
+                      and any(it["id"] == _tid_tr and it["tied"] and it["owner"] == _th_d for it in _sr_d["items"])
+                      and _ph_d and _th_d not in _cast_d and _th_d not in _facts_s
+                      and (not _th_nm_d or _th_nm_d not in _facts_s),
+                      f"tid={_tid_tr} tr={_tr_d} sr={len(_sr_d['items'])} cast={_cast_d}")
+        finally:
+            _oc._pick_thief, _cu._h01 = _real_pick, _real_h01
+            for _m in _m_i:
+                conn.execute("MATCH (c:Character {id: $i}) DETACH DELETE c", {"i": _m["cid"]})
+
 # ===========================================================================
 print("\n--- G: two whole forges, offline, the roll forced ---")
 # ===========================================================================

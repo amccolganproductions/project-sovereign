@@ -126,9 +126,9 @@ GUARDIAN_ONLOOKER = {"glad": "approving", "dutiful": "approving",
                      "neutral": "neutral", "reluctant": "against",
                      "unwilling": "against"}
 
-OPEN = "open"
-SEALED = "sealed"
-VOID = "void"
+OPEN, SEALED, VOID = "open", "sealed", "void"
+EXCOMM_PENALTY_PIOUS, EXCOMM_PENALTY_ZEALOUS = -52, -62
+EXCOMM_PIETY_MIN, EXCOMM_BETROTHAL_FLOOR = 60, -15
 
 
 # ------------------------------------------------------------------ small reads
@@ -865,6 +865,23 @@ def _intended(c, inst, r):
     return (c.get("proposer") or ours) if r.get("side") == "theirs" else (c.get("counterparty") or theirs)
 
 
+def excomm_penalty(conn, judge_cid, other_cid):
+    """Loop 5: penalty (<= 0) when a pious same-faith judge weighs a contract with an excommunicated ruler."""
+    if not judge_cid or not other_cid or judge_cid == other_cid: return 0
+    try:
+        ex = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.excommunicated, false)", {"c": other_cid})
+        if not (ex and ex[0]): return 0
+        from db import religion, religion_catalog as rc
+        fj, fo = religion.religion_of(conn, judge_cid)[0], religion.religion_of(conn, other_cid)[0]
+        if not (fj and fo) or rc.resolve_id(fj) != rc.resolve_id(fo): return 0
+        jr = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.piety, 50), c.visible_traits, c.values", {"c": judge_cid})
+        poles = (set(jr[1] or ()) | set(jr[2] or ())) if jr else set()
+        if not jr or "Cynical" in poles: return 0
+        return EXCOMM_PENALTY_ZEALOUS if "Zealous" in poles else (EXCOMM_PENALTY_PIOUS if int(jr[0] or 0) >= EXCOMM_PIETY_MIN else 0)
+    except Exception:
+        return 0
+
+
 def _subject_view(conn, c, inst, r, channel):
     """(stance, why) of a subject told of the contract:
     - betrothal / proposal: deeds._weigh_bond (desire, regard, lover, age gap, faith)
@@ -873,10 +890,15 @@ def _subject_view(conn, c, inst, r, channel):
     from db import deeds
     kind = _kind(c, inst)
     term = CHANNEL_TERM.get(channel)
+    other_house = _side_ruler(c, "theirs" if r.get("side") == "ours" else "ours")
     if kind in ("betrothal", "proposal"):
-        adjust = {term[0]: term[1]} if term and term[1] else None
-        return deeds._weigh_bond(conn, r["cid"], _intended(c, inst, r) or "",
-                                 {"id": f"contract|{c['key']}"}, adjust=adjust)
+        adjust = {term[0]: term[1]} if term and term[1] else {}
+        intended = _intended(c, inst, r) or ""
+        ex_p = excomm_penalty(conn, r["cid"], other_house) or excomm_penalty(conn, r["cid"], intended)
+        if ex_p:
+            adjust["excommunicated"] = ex_p
+        return deeds._weigh_bond(conn, r["cid"], intended,
+                                 {"id": f"contract|{c['key']}"}, adjust=adjust or None)
     ctx = {"id": f"contract|{c['key']}"}
     me = r["cid"]
     other = _intended(c, inst, r) or c.get("proposer") or ""
@@ -912,6 +934,8 @@ def _subject_view(conn, c, inst, r, channel):
                                 + _score(conn, me, other, "TRUST_OF") * 0.15)
             rank_diff = _station_rank(conn, other) - _station_rank(conn, me)
             parts["rank"] = rank_diff * 6 + (6 if "Ambitious" in poles and rank_diff > 0 else 0)
+        if kind == "fosterage" and (ex_p := excomm_penalty(conn, me, other_house) or excomm_penalty(conn, me, other)):
+            parts["excommunicated"] = ex_p
         # 'Offer a post' (C6b Part 7): the office itself weighs - a seat, a herald's tabard, a
         # castle or an embassy is honour (the Ambitious feel it most, the Content least), and a
         # post that would put a friend out of it is a cost.
@@ -993,6 +1017,8 @@ def _guardian_view(conn, c, inst, r, channel):
                                 + _score(conn, g, lord, "TRUST_OF") * 0.15)
             rank_diff = _station_rank(conn, lord) - _station_rank(conn, g)
             parts["rank"] = rank_diff * 6 + (6 if "Ambitious" in poles and rank_diff > 0 else 0)
+    if kind in ("betrothal", "proposal", "fosterage") and (ex_p := excomm_penalty(conn, g, house) or excomm_penalty(conn, g, other)):
+        parts["excommunicated"] = ex_p
     term = CHANNEL_TERM.get(channel)
     if term and term[1]:
         parts[term[0]] = term[1]
@@ -2287,6 +2313,9 @@ def on_arrive(conn, inst, c, outcome, why, day):
     if cp is None:
         return "void", "no counterparty on contract"
     cp.update(knows=True, channel="own", told_day=day)
+    if outcome == "accepted" and _kind(c, inst) == "betrothal" and (ex_p := excomm_penalty(conn, c.get("counterparty"), c.get("proposer"))):
+        if _score(conn, c["counterparty"], c["proposer"], "OPINION_OF") * 0.35 + _score(conn, c["counterparty"], c["proposer"], "ESTEEM_OF") * 0.15 + ex_p < EXCOMM_BETROTHAL_FLOOR:
+            outcome, why = "refused", "excommunicated"
     if (inst.get("payload") or {}).get("via") == "present":
         c["face_day"] = day         # the two rulers stand face to face today
     # CONVERSION V3: the asked soul decides in his OWN turn (the mind lane's 'conversion_proposal':

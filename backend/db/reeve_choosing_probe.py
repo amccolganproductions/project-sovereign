@@ -461,29 +461,32 @@ def main_():
     foot = matter_post.matters_on_letter(conn, pid, pe.load_letter(conn, crook_l["id"]))
     row = next((r for r in foot if r["id"] == mid_c), None)
     fv = [v["id"] for v in (row or {}).get("verbs", [])]
-    check("E.3 the letter's footer carries both verbs (nothing stripped by the council's housekeeping) "
-          "and acts at once (direct: no by-letter composer)",
+    check("E.3 the letter's footer carries both verbs and routes away answers through letter-form (deferred)",
           row is not None and "confirm_reeve" in fv and "overrule_reeve" in fv
-          and "choosing" in matter_post.DIRECT_SOURCES
-          and matter_post.route(conn, pid, card, "confirm_reeve")[0] == "direct")
-    # E: confirm on the clean village's matter
+          and "choosing" not in matter_post.DIRECT_SOURCES
+          and matter_post.route(conn, pid, card, "confirm_reeve")[0] == "deferred")
+    # E: confirm on the clean village's matter (gate -> by_letter, then landed execution)
     mid_k = rch.matter_id(V["clean"]["sid"], YEAR)
     bearer.release_letter(conn, kept_l["id"])
     hb = heads_row(V["clean"]["sid"])
-    r = matters.act(conn, pid, mid_k, "confirm_reeve", {}, by_letter=True)
+    g_k = matters.act(conn, pid, mid_k, "confirm_reeve", {}, by_letter=True)
+    check("E.3b away confirm from the book returns by_letter addressed to the town head",
+          g_k.get("ok") is False and g_k.get("reason") == "by_letter"
+          and (g_k.get("letter_to") or {}).get("cid") == V["clean"]["head"], str(g_k))
+    r = matters.act(conn, pid, mid_k, "confirm_reeve", {}, by_letter=False)
     check("E.4 confirm changes nothing but the state (HEADS as it was) and settles the matter",
           r.get("ok") and heads_row(V["clean"]["sid"]) == hb
           and rch.load(conn)[V["clean"]["sid"]]["state"] == "confirmed" and card_of(mid_k) is None, str(r))
-    r2 = matters.act(conn, pid, mid_k, "confirm_reeve", {}, by_letter=True)
+    r2 = matters.act(conn, pid, mid_k, "confirm_reeve", {}, by_letter=False)
     check("E.4b a second answer is refused (settled)", not r2.get("ok"), str(r2))
     # E: overrule at the crooked place: the lord names Bertram instead of Alfred
     sid_c = V["crook"]["sid"]
-    bad = matters.act(conn, pid, mid_c, "overrule_reeve", {"choice": "no_such_soul"}, by_letter=True)
+    bad = matters.act(conn, pid, mid_c, "overrule_reeve", {"choice": "no_such_soul"}, by_letter=False)
     check("E.5 a name the town cannot put forward is refused; the matter stands",
           not bad.get("ok") and card_of(mid_c) is not None, str(bad))
-    nothing = matters.act(conn, pid, mid_c, "overrule_reeve", {}, by_letter=True)
+    nothing = matters.act(conn, pid, mid_c, "overrule_reeve", {}, by_letter=False)
     check("E.5b an overruling that names no one is refused", not nothing.get("ok"), str(nothing))
-    r = matters.act(conn, pid, mid_c, "overrule_reeve", {"choice": V["crook"]["b"]}, by_letter=True)
+    r = matters.act(conn, pid, mid_c, "overrule_reeve", {"choice": V["crook"]["b"]}, by_letter=False)
     hh = heads_row(sid_c)
     e = rch.load(conn)[sid_c]
     check("E.6 overrule moves HEADS to the lord's pick (kind 'lord', since today) and closes the matter",
@@ -501,7 +504,7 @@ def main_():
           and deed_catalog.CATALOG["overrule_choice"].publicity == "public"
           and knowers.get("rcw_c1") == "told" and knowers.get("rcw_c2") == "told" and knowers.get(pid) == "did",
           f"{inv} {knowers}")
-    r = matters.act(conn, pid, mid_c, "overrule_reeve", {"choice": V["crook"]["a"]}, by_letter=True)
+    r = matters.act(conn, pid, mid_c, "overrule_reeve", {"choice": V["crook"]["a"]}, by_letter=False)
     check("E.8 a second overruling of the same choosing is refused", not r.get("ok")
           and heads_row(sid_c)[0] == V["crook"]["b"], str(r))
     # E: overruling in favour of the old reeve restores his tenure and kind (not 'the lord's choice')
@@ -509,7 +512,7 @@ def main_():
     mid_l = rch.matter_id(sid_l, YEAR)
     bearer.release_letter(conn, per[sid_l][0]["id"])
     old_head = V["long_yes"]["head"]
-    r = matters.act(conn, pid, mid_l, "overrule_reeve", {"choice": old_head}, by_letter=True)
+    r = matters.act(conn, pid, mid_l, "overrule_reeve", {"choice": old_head}, by_letter=False)
     hh = heads_row(sid_l)
     check("E.9 overruling to KEEP the old reeve returns him with his own tenure and kind (the seven-year "
           "clock is not reset, he is not the lord's appointee)",
@@ -521,7 +524,7 @@ def main_():
     mid_d = rch.matter_id(sid_d, YEAR)
     conn.execute("MATCH (c:Character {id: $c}) SET c.is_dead = true", {"c": V["dead"]["a"]})
     matters.bump_epoch()
-    r = matters.act(conn, pid, mid_d, "confirm_reeve", {}, by_letter=True)
+    r = matters.act(conn, pid, mid_d, "confirm_reeve", {}, by_letter=False)
     check("F.1 the town's choice dies before the lord answers: nothing to answer (the card is gone)",
           card_of(mid_d) is None and not r.get("ok"), str(r))
     rch.daily_pass(conn, M + 2)
@@ -571,7 +574,7 @@ def main_():
     pick = next((c["id"] for c in rch.matter_choices(conn, pid, sid_h, rc_h[sid_h])
                  if c["id"] != old_h), "")
     r = matters.act(conn, pid, rch.matter_id(sid_h, YEAR), "overrule_reeve", {"choice": pick},
-                    by_letter=True)
+                    by_letter=False)
     st = fe._load_state(conn)
     check("H.1 overruling on the account day tells the ride's record (render day brings the new head)",
           r.get("ok") and st["render_rides"]["towns"][sid_h]["head"] == pick, str(r))

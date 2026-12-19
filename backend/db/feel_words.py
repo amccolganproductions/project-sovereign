@@ -48,6 +48,69 @@ def approx_attraction(val):
     else: return "deeply infatuated"
 
 
+IMMEDIATE_KIN_WORDS = frozenset({
+    "mother", "father", "parent",
+    "son", "daughter", "child",
+    "brother", "sister", "sibling",
+})
+
+
+def orientation_matches(sexuality, gender, other_gender):
+    """Pure mirror of virtues.orientation_ok (no DB import)."""
+    sx = str(sexuality or "").strip()
+    if sx.lower().startswith("asexual"):
+        return False
+    if sx == "Heterosexual" and gender and other_gender and gender == other_gender:
+        return False
+    if sx == "Homosexual" and gender and other_gender and gender != other_gender:
+        return False
+    return True
+
+
+def is_nuanced_attraction(sexuality="", gender="", other_gender="",
+                          immediate_kin=False):
+    """True when an adult pair should use nuanced (non-carnal-flat) wording:
+    immediate blood kin OR incompatible orientation."""
+    return bool(immediate_kin) or not orientation_matches(
+        sexuality, gender, other_gender)
+
+
+def approx_attraction_nuanced(val, *, nuanced=False, toward_you=False):
+    """Band word for attraction. Compatible non-kin adults use approx_attraction
+    unchanged; incompatible-orientation or adult immediate-kin pairs use
+    aesthetic appreciation (+20..+59) or conflicted pull (>= +60)."""
+    if not nuanced:
+        return approx_attraction(val)
+    if val >= 60:
+        return "conflicted pull"
+    if val >= 20:
+        return "appreciates your looks" if toward_you else "appreciates their looks"
+    return approx_attraction(val)
+
+
+def nuance_attraction_word(word_str, *, nuanced=False, toward_you=False):
+    """Apply the same nuance transform to an already-rendered band word."""
+    w = str(word_str or "").strip()
+    if not nuanced or not w:
+        return w
+    wl = w.lower()
+    if wl == "interested":
+        return "appreciates your looks" if toward_you else "appreciates their looks"
+    if wl in ("very attracted", "deeply infatuated"):
+        return "conflicted pull"
+    return w
+
+
+def conflicted_pull_cue(*, immediate_kin=False, orientation_mismatch=False):
+    """Strictly 1 compact sentence (LLM Prompt Law, zero quoted samples) for
+    nuanced attraction >= +60."""
+    if immediate_kin and orientation_mismatch:
+        return "Something about them tempts you even though blood and your nature forbid it."
+    if immediate_kin:
+        return "Something about them tempts you even though blood and nature forbid it."
+    return "Something about them tempts you even though it cuts against your nature."
+
+
 # The band of each feeling that says NOTHING — a person with no history and no
 # pull. The idle person line gives opinion always and the other three only
 # outside this band; the table is derived from the functions above so the two
@@ -81,15 +144,19 @@ def is_neutral(kind, val):
     return word(kind, val) == _NEUTRAL_WORD[kind]
 
 
-def words_of(opinion=0, trust=0, fear=0, attraction=0, always=("opinion",)):
+def words_of(opinion=0, trust=0, fear=0, attraction=0, always=("opinion",),
+             nuanced_attraction=False):
     """{"opinion", "trust", "fear", "attraction"} as WORDS. A feeling in its
     neutral band is None unless it is named in `always` (opinion by default;
     the lord's line asks for fear as well). The renderer chooses what to
     print; None means 'nothing to say', never 'unknown'."""
     vals = {"opinion": opinion, "trust": trust, "fear": fear,
             "attraction": attraction}
-    return {k: (word(k, v) if (k in always or not is_neutral(k, v)) else None)
-            for k, v in vals.items()}
+    out = {k: (word(k, v) if (k in always or not is_neutral(k, v)) else None)
+           for k, v in vals.items()}
+    if nuanced_attraction and out["attraction"] is not None:
+        out["attraction"] = nuance_attraction_word(out["attraction"], nuanced=True)
+    return out
 
 
 # A READ OF SOMEONE ELSE'S HEART (user, 2026-10-06). How someone feels toward

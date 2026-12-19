@@ -76,10 +76,19 @@ PREGNANT_GAIN = 1.25             # full term (pregnant=1.0) -> ~11 cm belly proj
 DWARF_FLOOR_CM = (156, 146)      # (male, female): the shortest stature solved unscaled
 # Skeleton-width controls are a last resort: left cheap, the solver reached a
 # hip tape by widening the pelvis band alone (saddlebags on a stocky girl) and
-# a bust tape by deepening the whole ribcage (a barrel).
+# a bust tape by deepening the whole ribcage (a barrel). For real men,
+# measure-bust-circ-incr is gated off, torso-scale-depth-incr is capped
+# (MALE_DEPTH_CAP) so Anny's depth target never cones the nipples forward, and
+# torso-scale-horiz-incr takes lower regularization so chest girth widens the
+# ribcage horizontally instead.
 REG_HEAVY = {"hip-scale-horiz-incr": 12.0, "hip-scale-depth-incr": 12.0,
              "torso-scale-horiz-incr": 8.0, "torso-scale-depth-incr": 12.0,
              "buttocks-volume-incr": 3.0, "upperleg-fat-incr": 6.0}
+REG_MALE_TORSO = {"torso-scale-horiz-incr": 1.5}
+# Real men use a restrained pectoral tone gain and a cap on forward torso depth
+# (NEUTRAL and females keep the original values so garment bindings never shift).
+MALE_PEC_TONE = 0.12
+MALE_DEPTH_CAP = 0.40
 
 
 # ---------------------------------------------------------------------------
@@ -351,8 +360,10 @@ class Fit2:
                 d[k] = d.get(k, 0.0) + v
             m = (tones[len(pri)] - 0.5) * 2.0
             f = 1 if female_of(r) else 0
+            male_real_r = (not female_of(r)) and (not mapping._is_neutral(r))
             for k, v in _TONE_LOCALS.items():
-                d[k] = d.get(k, 0.0) + v[f] * m
+                gain = MALE_PEC_TONE if (k == "torso-muscle-pectoral-incr" and male_real_r) else v[f]
+                d[k] = d.get(k, 0.0) + gain * m
             for k, v in _TONE_LOCALS_LR.items():
                 for side in ("l", "r"):
                     d[f"{side}-{k}"] = d.get(f"{side}-{k}", 0.0) + v[f] * m
@@ -383,6 +394,18 @@ class Fit2:
         # one delta per solved control (pairs share theirs)
         keys = list(SOLVED_G) + list(SOLVED_LR)
         delta = {k: torch.zeros(B, device=DEV, requires_grad=True) for k in keys}
+        male_real = torch.tensor(
+            [not female_of(r) and not mapping._is_neutral(r) for r in records],
+            dtype=torch.bool, device=DEV,
+        )
+        reg_w = {
+            k: torch.where(
+                male_real,
+                torch.full((B,), REG_MALE_TORSO[k], dtype=torch.float32, device=DEV),
+                torch.full((B,), REG_HEAVY.get(k, 1.0), dtype=torch.float32, device=DEV),
+            ) if k in REG_MALE_TORSO else REG_HEAVY.get(k, 1.0)
+            for k in keys
+        }
 
         def locals_of(delta):
             lc = {}
@@ -390,8 +413,13 @@ class Fit2:
                 stem = lab[2:] if lab[:2] in ("l-", "r-") else lab
                 v = self.prior[lab]
                 if stem in delta and (lab in SOLVED_G or stem in SOLVED_LR):
-                    v = v + delta[stem]
-                lc[lab] = BOUND * torch.tanh(v / BOUND)
+                    d_eff = torch.where(male_real, torch.zeros_like(delta[stem]), delta[stem]) \
+                        if lab == "measure-bust-circ-incr" else delta[stem]
+                    v = v + d_eff
+                val = BOUND * torch.tanh(v / BOUND)
+                if lab == "torso-scale-depth-incr":
+                    val = torch.where(male_real, torch.clamp(val, max=MALE_DEPTH_CAP), val)
+                lc[lab] = val
             return lc
 
         faces = ref.faces.to(DEV)
@@ -407,7 +435,7 @@ class Fit2:
             loss = 400 * ((h - t_h) / t_h) ** 2 + 20 * ((m - t_m) / t_m) ** 2
             for g in GIRTHS:
                 loss = loss + 10 * adult * ((ms[g] - self.t_g[g]) / self.t_g[g]) ** 2
-            reg = sum(REG_HEAVY.get(k, 1.0) * (d ** 2) for k, d in delta.items())
+            reg = sum(reg_w[k] * (d ** 2) for k, d in delta.items())
             (loss + 0.004 * reg).sum().backward()
             opt.step()
             if verbose and step % 100 == 0:

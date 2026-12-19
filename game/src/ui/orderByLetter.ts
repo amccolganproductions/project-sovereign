@@ -124,7 +124,7 @@ export function matterByLetter(r: unknown, label: string, args: Record<string, s
   return true;
 }
 
-/** A letter carrying these orders is sealed: each page that gave one is told. */
+/** A letter carrying these orders or matter answers is sealed: each page that gave one is told. */
 export function ordersSealed(keys: string[]): void {
   for (const k of keys) {
     const fn = waiting.get(k);
@@ -135,4 +135,54 @@ export function ordersSealed(keys: string[]): void {
       console.warn('[orders] a page could not show its sealed order:', err);
     }
   }
+}
+
+/** Notify open views (SpanBook, etc.) that a letter was read, answered, or sealed. */
+export function emitLettersChanged(letterId?: string): void {
+  window.dispatchEvent(new CustomEvent('sovereign:letters-changed', { detail: { letterId } }));
+}
+export type AnswerGateSource =
+  | 'statecraft' | 'betray' | 'intrigue' | 'tourney' | 'blackmail_demand'
+  | 'envoy_continue' | 'spy_continue' | 'spy_order' | 'spy_stand_down' | 'kin_continue' | 'kin_ask';
+export interface AnswerGateRequest {
+  source: AnswerGateSource; ref_id: string; choice: string; target_cid?: string; args?: Record<string, unknown>;
+}
+interface AnswerGatePayload {
+  ok: boolean; direct?: boolean; reason?: string; letter_to?: { cid: string; name: string };
+  matter_id?: string; verb?: string; choice?: string | null; args?: Record<string, unknown>;
+  prefill?: string; label?: string; in_reply_to?: string; allow_captive_reply?: boolean;
+}
+const apiBase = (base?: string): string =>
+  base || (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('backend') : null) || 'http://127.0.0.1:8000';
+
+/** Gate a letter-form response through POST /api/letter/answer_gate: opens the composer with
+ *  the answer chip attached when away (`reason: 'by_letter'`), or runs `onDirect` face to face. */
+export async function openAnswerByLetter(
+  req: AnswerGateRequest,
+  onDirect: () => void | Promise<void>,
+  onSealed?: () => void,
+  opts?: { base?: string; line?: string; label?: string; onError?: (reason: string) => void },
+): Promise<'by_letter' | 'direct' | 'error'> {
+  let d: AnswerGatePayload | null = null;
+  try {
+    const res = await fetch(`${apiBase(opts?.base)}/api/letter/answer_gate`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req),
+    });
+    d = (await res.json().catch(() => null)) as AnswerGatePayload | null;
+    if (!res.ok && (!d || typeof d !== 'object')) { opts?.onError?.(`HTTP ${res.status}`); return 'error'; }
+  } catch { opts?.onError?.('The clerks could not be reached just now.'); return 'error'; }
+  if (d && d.ok === false && d.reason === 'by_letter' && d.letter_to?.cid && d.matter_id && d.verb) {
+    if (onSealed) waiting.set(d.matter_id, onSealed); else waiting.delete(d.matter_id);
+    const args: Record<string, unknown> = { ...(req.args ?? {}), ...(d.args ?? {}), ...(d.in_reply_to ? { in_reply_to: d.in_reply_to } : {}) };
+    const a: MatterLetterAnswer = {
+      cid: d.letter_to.cid, name: d.letter_to.name || '', matter_id: d.matter_id, verb: d.verb,
+      choice: d.choice ?? req.choice ?? null, args, prefill: d.prefill || '', line: opts?.line || '',
+      label: d.label || opts?.label || req.choice, in_reply_to: d.in_reply_to, allow_captive_reply: d.allow_captive_reply,
+    };
+    if (composer) composer(a); else console.warn('[letters] no composer to carry the answer', d.matter_id);
+    return 'by_letter';
+  }
+  if (d?.ok && d.direct) { await onDirect(); return 'direct'; }
+  opts?.onError?.(d?.reason || 'It could not be answered just now.');
+  return 'error';
 }

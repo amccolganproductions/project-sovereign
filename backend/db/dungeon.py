@@ -493,7 +493,7 @@ def _home_of(conn, cid, avoid_fort=""):
         if fort:
             return fort
     here = _loc_of(conn, cid)
-    if here and not str(here).startswith("loc_war_field_"):
+    if here and here != avoid_fort and not str(here).startswith("loc_war_field_"):
         return here
     return ""
 
@@ -569,7 +569,7 @@ def _place_in_keep(conn, cid, fort, st, *, house=False, live=None):
 
 def capture(conn, cid, captor_top, day, cause, war_id="", ransom=None,
             locations=None, teardown_note="the lord was taken captive",
-            until_day=0):
+            until_day=0, home_fort=""):
     """Take him. THE door for every PRISONER_OF write. Idempotent: a man
     already held is not taken twice. Snapshots his home and his liege. At the
     PLAYER's materialised keep he goes to a cell; an AI captor keeps him at
@@ -588,13 +588,14 @@ def capture(conn, cid, captor_top, day, cause, war_id="", ransom=None,
     st = load_state(conn)
     pid, tops = player_tops(conn)
     captor = pid if (pid and captor_top in tops) else ruler_of_title(conn, captor_top)
+    fort = we._county_fort(conn, captor_top)
+    home = home_fort or _home_of(conn, cid, avoid_fort=fort if (cause or "") == "war_hostage" else "")
     rec = {"top": captor_top, "captor": captor, "since": int(day),
-           "war": war_id or "", "cause": cause or "", "home": _home_of(conn, cid),
+           "war": war_id or "", "cause": cause or "", "home": home,
            "bed": _bed_of(conn, cid), "liege": _liege_of(conn, cid, captor_top,
                                                         war_id),
            "place": "seat", "fort": "", "room": "", "tried": {}, "ransom": "",
            "price_inst": "", "until_day": int(until_day or 0), "talks": 0}
-    fort = we._county_fort(conn, captor_top)
     live = _live_locations()
     if cid != pid:
         try:

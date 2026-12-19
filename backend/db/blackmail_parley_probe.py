@@ -339,7 +339,8 @@ try:
     verbs_h = {v["properties"]["verb"].get("const") for v in deed_menu.act_variants(menu_h)}
     check("(8.3) the holder is reminded of his demand and offered no comply/refuse",
           (menu_h.get("blackmail_pressing") or {}).get("id") == bm8 and menu_h.get("blackmail_put") is None
-          and "You have put a demand to the lord in this talk: 30 pence" in lines_h["blackmail_put"]
+          and f"You have put a demand to {player['name']} in this talk: 30 pence" in lines_h["blackmail_put"]
+          and "extorted" in lines_h["blackmail_put"]
           and not ({"comply", "refuse"} & verbs_h), lines_h["blackmail_put"])
     d9 = mint_secret(S, V1, 2500)
     deeds.learn(conn, pid, d9, "told", now - 2400, feel=False, queue=False)

@@ -252,7 +252,9 @@ def main():
             if heard_claim:
                 check("a heard `saw` naming the doer makes him the suspect", named == ["dt_thief"], str(sus))
             else:
-                check("with nothing heard and an unnamed witness the report names no one", named == [], str(sus))
+                check("with nothing heard and an unnamed witness no blank suspect card is appended",
+                      not sus and any("can name no one" in f for f in (SENT[-1].get("facts") or [])),
+                      f"sus={sus} facts={SENT[-1].get('facts') if SENT else []}")
         sc = om._inq_heard_scores({"board": {"heard": [
             {"c": "dt_w1", "k": "saw", "r": ["dt_w2"]}, {"c": "dt_w2", "k": "elsewhere", "r": []}]}},
             {}, [], False)
@@ -349,6 +351,60 @@ def main():
         fresh = word_spread._fresh(conn, lo, lo + 10 * 1440)[0]
         check("a testified deed is never spread as news", dH not in fresh and not any(
             t in fresh for t in tested(conn, cA)), str(sorted(fresh)[:3]))
+
+        print("\nI. diversified zero-oracle inquiry clues (item, hidden_tally, box, alibi) & delivery")
+        probe_fixtures.create_cypher(conn, "CREATE (l:LocationNode {id: 'dt_fort', name: 'dt_fort', type: 'Fortification'})")
+        conn.execute("MATCH (f:LocationNode {id: 'dt_fort'}), (r:LocationNode {id: 'dt_r1'}) CREATE (f)-[:CONTAINS]->(r)")
+        conn.execute("MATCH (c:Character {id: 'dt_clerk'}), (r:LocationNode {id: 'dt_r1'}) CREATE (c)-[:SLEEPS_AT]->(r)")
+        didI = deeds.record(conn, "embezzlement", "dt_thief", victim_id="dt_lord", fort_id="dt_fort",
+                            minute=399080, origin="probe", ref_id="dt_extra", facts=["pence:200"], deed_id="deed_dtI")
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'dt_cup', name: 'A silver cup', value: 120, bonus: '', blob: $b})",
+                                     {"b": json.dumps({"kind": "trace", "stolen_deed": didI})})
+        conn.execute("MATCH (c:Character {id: 'dt_clerk'}), (i:ItemNode {id: 'dt_cup'}) CREATE (c)-[:OWNS_ITEM]->(i)")
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'dt_tally', name: 'Private tally', value: 0, bonus: 'statecraft_book', blob: $b})",
+                                     {"b": json.dumps({"kind": "statecraft_book", "book_type": "hidden_tally", "steward_cid": "dt_clerk", "room_id": "dt_r1"})})
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'box_dt_clerk', name: 'A strongbox', value: 0, bonus: 'strongbox', blob: $b})",
+                                     {"b": json.dumps({"kind": "strongbox", "owner": "dt_clerk", "coin": 180, "lock_epoch": 0, "unsellable": True, "room_id": "dt_r1"})})
+        conn.execute("MATCH (i:ItemNode {id: 'box_dt_clerk'}), (r:LocationNode {id: 'dt_r1'}) CREATE (i)-[:ITEM_AT]->(r)")
+        ct.lay(conn, didI, "steward_skim", place="dt_fort", room="dt_r1", minute=399080,
+               present=["dt_thief", "dt_clerk", "dt_w1"], keep=["dt_thief"], items=["dt_cup"])
+        deeds.learn(conn, "dt_lord", didI, "told_unknown", 399090, feel=False, queue=False)
+        cI = je.open_inquiry(conn, didI, opened_by="dt_lord")["case_id"]
+        real_iroll = om._iroll
+        om._iroll = lambda *a, **k: 0.0
+        try:
+            om.start_inquiry(conn, "dt_lord", cI, "dt_off4", day_ord=today + 20, state=state)
+            mI = mission_of(state, cI, "dt_off4")
+            mI.pop("q", None)
+            mI["board"] = {"built": 1, "leads": [], "asked": ["dt_clerk"], "heard": [
+                {"c": "dt_clerk", "t": "whereabouts", "k": "elsewhere", "r": [], "deed": ""}]}
+            for d in range(today + 20, today + 30):
+                om.daily_step(conn, state, d)
+                if mI.get("state") != "running":
+                    break
+        finally:
+            om._iroll = real_iroll
+        fe._save_state(conn, state)
+        fI = (je.case_of(conn, cI).get("detail_obj") or {}).get("found") or []
+        fkI = {x["k"] for x in fI}
+        check("diversified zero-oracle clues surface item, hidden_tally, box & alibi (following physical holder dt_clerk, not secret doer)",
+              {"item", "hidden_tally", "box", "present"} <= fkI
+              and any(x["k"] == "item" and x["c"] == ["dt_clerk"] for x in fI)
+              and any(x["k"] == "hidden_tally" and x["c"] == ["dt_clerk"] for x in fI)
+              and any(x["k"] == "box" and x["c"] == ["dt_clerk"] and x["r"] == "180" for x in fI)
+              and any(x["k"] == "present" and x.get("r") == "alibi" and "dt_clerk" in x["c"] for x in fI),
+              str(fI))
+        real_rr2 = cases_api._report_received
+        cases_api._report_received = lambda c, mm: True
+        try:
+            cfI = cases_api.case_file(conn, "dt_lord", cI) or {}
+        finally:
+            cases_api._report_received = real_rr2
+        shown_k = {it["claim"]["kind"] for it in cfI.get("items") or () if it.get("kind") == "finding"}
+        check("inquiry-produced item, box & hidden_tally deliver through case_file() and never leak secret doer dt_thief",
+              {"item", "box", "hidden_tally"} <= shown_k
+              and "dt_clerk" in [s["cid"] for s in cfI.get("suspects") or ()],
+              f"shown={shown_k} susp={cfI.get('suspects')}")
     finally:
         word.send_word, om._open_question_scene = real_send, real_open
         del conn

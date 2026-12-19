@@ -37,6 +37,11 @@ _NOT_HIDING = ("sleeping", "common")
 _BOLD = {"Brave", "Bold", "Wrathful", "Arrogant"}
 _MEEK = {"Craven", "Shy", "Humble"}
 _RANK = {"commoner": 0, "noble": 1, "ruler": 2}
+_PRINCIPLED, _PLIABLE = {"Honest", "Just"}, {"Deceitful", "Greedy", "Craven", "Loyal"}
+_CONSTABLE_ROLES = {"constable", "marshal", "justice", "sheriff", "guard sergeant", "guard_sergeant"}
+_COUNCIL_ROLES = {"steward", "marshal", "chancellor", "spymaster", "chaplain", "constable", "justice"}
+_VIOLENT_CRIMES = {"murder", "poison", "bite", "assault"}
+_SHIRE_WRIT_FORM = "By the Sheriff's writ: the inquiry into the death of {victim} is taken into the shire's hand. You are summoned to answer before the doomsmen at {town} on {day}."
 
 
 def _rows(conn, q, p=None):
@@ -429,6 +434,8 @@ def _day_bucket(conn, counties, d_ord, done0, cap, mark, is_ai):
                     det0 = {}
                 if det0.get("cold_since"):
                     continue            # CASES C8: a cold case stirs no cover-up until it warms
+                if not is_ai and det0.get("planted") and not det0.get("frame_exposed"):
+                    check_frame_exposure(conn, case_id, now_min=int(d_ord) * 1440 + 600)
                 deed = deeds.get(conn, deed_id)
                 if not deed or deed.get("rumour"):
                     continue
@@ -481,3 +488,316 @@ def _day_bucket(conn, counties, d_ord, done0, cap, mark, is_ai):
     except Exception as exc:
         print(f"[cover_up] day skipped: {exc}")
     return (done - int(done0), has_open)
+
+
+# ------------------------------------------------------------------ player cover-up counterplay
+
+def _now_min(conn, now_min=None):
+    from db import deeds
+    return int(now_min if now_min is not None else (deeds._now(conn) or 0))
+
+def _live_ids(conn, tiers, excl=(), cap=16):
+    seen, ordered = {str(x) for x in (excl or ()) if x} | {""}, []
+    for grp in tiers:
+        for c in sorted({str(x) for x in (grp or ()) if x}):
+            if c not in seen: seen.add(c); ordered.append(c)
+    if not ordered: return []
+    alive = {r[0] for r in _rows(conn, "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"ids": ordered})}
+    return [c for c in ordered if c in alive][:cap]
+
+def _councillors_of(conn, lord_cid):
+    return [r[0] for r in _rows(conn, "MATCH (c:Character) WHERE coalesce(c.council_of, '') = $l AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"l": lord_cid}) if r[0] and r[0] != lord_cid] if lord_cid else []
+
+def _is_noble_or_councillor(conn, cid):
+    r = _rows(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.is_noble, false), coalesce(c.council_of, ''), c.roles", {"c": cid}) if cid else []
+    return bool(r and (r[0][0] or r[0][1] or any(str(x).strip().lower() in _COUNCIL_ROLES for x in (r[0][2] or ()))
+                       or _rows(conn, "MATCH (c:Character {id: $c})-[:HOLDS_TITLE]->(:TitleNode) RETURN 1 AS x ORDER BY x LIMIT 1", {"c": cid})))
+
+def _judge_cover(conn, witnesses, actor, deed_id, shows, betrays, why, wronged, minute, via, op_w, tr_w, op_o, tr_o):
+    from db import deeds, drama_engine as de, virtues
+    for w in witnesses:
+        if deed_id: deeds.learn(conn, w, deed_id, via, minute, feel=False, queue=False)
+        virtues.judge(conn, w, actor, shows, betrays, virtues.W_FIRSTHAND, why, deed_id=deed_id, wronged=(w in wronged))
+        de._bump_edge(conn, w, actor, "OPINION_OF", op_w if w in wronged else op_o)
+        de._bump_edge(conn, w, actor, "TRUST_OF", tr_w if w in wronged else tr_o)
+    return list(witnesses)
+
+def investigator_stance(conn, officer_cid, lord_cid, case_id=""):
+    if not officer_cid or officer_cid == lord_cid: return {"stance": "self", "constable": False}
+    s = _soul(conn, officer_cid)
+    if not s or s["dead"]: return {"stance": "honest", "constable": False}
+    constable = any(str(r).strip().lower() in _CONSTABLE_ROLES for r in s["roles"])
+    op, fear = _score(conn, "OPINION_OF", officer_cid, lord_cid), _score(conn, "FEAR_OF", officer_cid, lord_cid)
+    principled = bool(s["traits"] & _PRINCIPLED) and not bool(s["traits"] & {"Deceitful", "Greedy", "Craven"})
+    pliable = (not principled) and (bool(s["traits"] & _PLIABLE) or op >= 40 or fear >= 45 or _intimate(conn, officer_cid, lord_cid))
+    return {"stance": "honest" if (principled or (constable and not pliable) or (not pliable and op < 15)) else "pliable", "constable": constable}
+
+def _top_suspect(items, excl):
+    sc = {}
+    for it in items:
+        for c in it["c"]:
+            if c and c not in excl: sc[c] = sc.get(c, 0) + (2 if it["k"] == "laundry" else 1)
+    mx = max(sc.values()) if sc else 0
+    best = sorted(c for c, v in sc.items() if v == mx) if mx >= 2 else []
+    return best[0] if len(best) == 1 else ""
+
+def _is_deed_actor(conn, deed_id, cid):
+    from db import deeds
+    return bool(deed_id and cid and any(c == cid and r in deeds.DOER_ROLES for c, r in deeds.involved(conn, deed_id)))
+
+def assign_investigator(conn, lord_cid, case_id, officer_cid="", *, now_min=None, deferred=False):
+    from db import case_trail, deeds, justice_engine as je
+    case = je.case_of(conn, case_id) if case_id else None
+    if not case or case.get("state") != "inquiry": return {"ok": False, "reason": "the matter is not under inquiry"}
+    did, minute = case.get("deed_id") or "", _now_min(conn, now_min)
+    day_ord, inv_cid = max(1, minute // 1440), str(officer_cid or lord_cid)
+    je.open_inquiry(conn, did, investigator_cid=inv_cid, opened_by=lord_cid, minute=minute)
+    st = investigator_stance(conn, inv_cid, lord_cid, case_id)["stance"]
+    if deferred and st != "self":
+        det = (je.case_of(conn, case_id) or case).get("detail_obj") or {}
+        det["cover_lead"] = {"by": inv_cid, "stance": st, "day": day_ord, "deferred": True}
+        _save(conn, je, case_id, det)
+        return {"ok": True, "stance": st, "case_id": case_id, "findings": [], "suspect": "",
+                "uncovered_lord": False, "suppressed": False, "deferred": True}
+    clues = case_trail.slain_clues(conn, case_id, fort_id=case.get("fort_id") or "", now_min=minute) if st != "self" else {}
+    vic = case.get("victim_id") or ""
+    raw = [] if st == "self" else (
+        ([{"k": "laundry", "c": list(clues["blood_cids"]), "r": clues["blood"][0]["item_id"], "by": inv_cid, "d": day_ord}] if clues["blood_cids"] else []) +
+        ([{"k": "present", "c": list(clues["present"]), "r": "", "by": inv_cid, "d": day_ord}] if clues["present"] else []) +
+        ([{"k": "quarrel", "c": list(clues["quarrels"]), "r": "", "by": inv_cid, "d": day_ord}] if clues["quarrels"] else []))
+    honest_sus = _top_suspect(raw, {inv_cid, vic}) if raw else ""
+    lord_hit = bool(st != "self" and (lord_cid in clues["blood_cids"] or lord_cid in clues["quarrels"] or honest_sus == lord_cid))
+    lord_actor = _is_deed_actor(conn, did, lord_cid)
+    findings, suspect, uncovered, suppressed = [], "", False, False
+    if st == "pliable":
+        findings = [{**it, "c": cs} for it in raw if (cs := ([c for c in it["c"] if c != lord_cid] if it["k"] in ("laundry", "quarrel") else it["c"]))]
+        if findings: je.add_findings(conn, case_id, findings)
+        suspect, suppressed = _top_suspect(findings, {inv_cid, vic, lord_cid}), lord_hit
+        if suppressed and did:
+            deeds.record(conn, "complicity", inv_cid, beneficiary_ids=[lord_cid], fort_id=case.get("fort_id") or "", county_id=case.get("county_id") or "",
+                         minute=minute, ref_id=did, crime_key=(case.get("crime") or "murder"), origin="play", deed_id=f"deed_complicity_{deeds.h(f'{case_id}|{inv_cid}|{lord_cid}')}")
+    elif st == "honest":
+        findings, suspect = raw, honest_sus
+        if findings: je.add_findings(conn, case_id, findings)
+        uncovered = bool(honest_sus == lord_cid or (lord_cid in clues["blood_cids"] and len(clues["blood_cids"]) == 1))
+        if uncovered and did and lord_actor:
+            deeds.learn(conn, inv_cid, did, "evidence", minute, feel=True, queue=False)
+    det = (je.case_of(conn, case_id) or case).get("detail_obj") or {}
+    det["cover_lead"] = {"by": inv_cid, "stance": st, "day": day_ord, **({"suppressed": suppressed} if st == "pliable" else ({"suspect": suspect} if st == "honest" else {}))}
+    if uncovered and lord_actor: det["trail_uncovered"] = True
+    _save(conn, je, case_id, det)
+    return {"ok": True, "stance": st, "case_id": case_id, "findings": findings, "suspect": suspect, "uncovered_lord": bool(uncovered and lord_actor), "suppressed": suppressed}
+
+def apply_inquire_resolution(conn, lord_cid, case, officer_cid, clues, doers, day_ord, minute):
+    """Evaluate live found_slain blood/quarrel clues and pliable-officer suppression at mission
+    resolution time (never Day-0), so mid-inquiry disposal works and pliable suppression stays in sync."""
+    from db import case_trail, deeds
+    cid_, did, vic = case["id"], case.get("deed_id") or "", case.get("victim_id") or ""
+    det0 = case.get("detail_obj") or {}
+    lead = det0.get("cover_lead") if isinstance(det0.get("cover_lead"), dict) else {}
+    st = (lead.get("stance") if lead.get("by") == officer_cid else "") or investigator_stance(conn, officer_cid, lord_cid, cid_)["stance"]
+    sclues = case_trail.slain_clues(conn, cid_, fort_id=case.get("fort_id") or "", now_min=minute)
+    out = [dict(c, c=list(c.get("c") or ())) for c in (clues or ())]
+    if sclues["blood_cids"]:
+        ex_l = next((c for c in out if c.get("k") == "laundry"), None)
+        if ex_l:
+            ex_l["c"] = list(dict.fromkeys(list(ex_l["c"]) + list(sclues["blood_cids"])))[:4]
+        else:
+            out.append({"k": "laundry", "c": list(sclues["blood_cids"]), "r": sclues["blood"][0]["item_id"], "direct": False})
+    if sclues["quarrels"] and not any(c.get("k") == "quarrel" for c in out):
+        out.append({"k": "quarrel", "c": list(sclues["quarrels"]), "r": "", "direct": False})
+    lord_actor = _is_deed_actor(conn, did, lord_cid)
+    if st == "pliable":
+        suppressed, kept = False, []
+        for c in out:
+            k, cs = c.get("k"), list(c.get("c") or ())
+            if c.get("direct") and lord_cid in cs:
+                suppressed = True
+                continue
+            if k in ("laundry", "quarrel", "item", "box", "witchcraft", "hidden_tally", "poison_lead") or (k == "present" and c.get("r") == "alibi"):
+                if lord_cid in cs:
+                    suppressed = True
+                    cs = [x for x in cs if x != lord_cid]
+                    if not cs: continue
+                    c = {**c, "c": cs}
+            kept.append(c)
+        if suppressed and did:
+            deeds.record(conn, "complicity", officer_cid, beneficiary_ids=[lord_cid], fort_id=case.get("fort_id") or "", county_id=case.get("county_id") or "",
+                         minute=minute, ref_id=did, crime_key=(case.get("crime") or "murder"), origin="play", deed_id=f"deed_complicity_{deeds.h(f'{cid_}|{officer_cid}|{lord_cid}')}")
+        return kept, {"stance": "pliable", "suppressed": suppressed, "uncovered": False, "bend_lord": suppressed}
+    honest_sus = _top_suspect([c for c in out if c.get("k") in ("laundry", "present", "quarrel")], {officer_cid, vic})
+    uncovered = bool(lord_actor and (honest_sus == lord_cid or (lord_cid in sclues["blood_cids"] and len(sclues["blood_cids"]) == 1)))
+    if uncovered and did:
+        deeds.learn(conn, officer_cid, did, "evidence", minute, feel=True, queue=False)
+    return out, {"stance": "honest", "suspect": honest_sus, "suppressed": False, "uncovered": uncovered, "bend_lord": False}
+
+def save_inquire_resolution(conn, case_id, officer_cid, day_ord, info):
+    """Persist cover_lead/trail_uncovered on fresh CaseNode.detail after je.add_findings."""
+    from db import justice_engine as je
+    fresh = je.case_of(conn, case_id)
+    if not fresh or not isinstance(info, dict): return
+    det = dict(fresh.get("detail_obj") or {})
+    st = info.get("stance") or "honest"
+    det["cover_lead"] = {"by": officer_cid, "stance": st, "day": int(day_ord),
+                         **({"suppressed": bool(info.get("suppressed"))} if st == "pliable" else {"suspect": str(info.get("suspect") or "")})}
+    if info.get("uncovered"): det["trail_uncovered"] = True
+    _save(conn, je, case_id, det)
+
+def plant_evidence(conn, planter_cid, target_cid, case_id, item_id, *, room_id="", now_min=None, locations=None):
+    from db import deeds, justice_engine as je, room_items as RI, search, strongbox
+    if not planter_cid or not target_cid or planter_cid == target_cid or not item_id: return {"ok": False, "reason": "bad_args"}
+    tgt, case = _soul(conn, target_cid), (je.case_of(conn, case_id) if case_id else None)
+    if not tgt or tgt["dead"] or not case or case.get("state") not in OPEN_STATES: return {"ok": False, "reason": "unavailable"}
+    row = _rows(conn, "MATCH (i:ItemNode {id: $i}) OPTIONAL MATCH (ow:Character)-[:OWNS_ITEM]->(i) RETURN coalesce(i.bonus, ''), coalesce(i.blob, ''), ow.id ORDER BY ow.id LIMIT 1", {"i": item_id})
+    blob, rid = (search._blob(row[0][1]) if row else {}), (room_id or strongbox.sleeping_room(conn, target_cid) or "")
+    if not row or str(item_id).startswith("ltr_") or row[0][0] in search._NOT_THINGS or blob.get("seized") or not rid: return {"ok": False, "reason": "cannot plant that item"}
+    minute = _now_min(conn, now_min)
+    day_ord, is_garm = max(1, minute // 1440), search._is_garment(blob)
+    if isinstance(blob.get("in_station"), dict): RI._cancel_station_job(conn, blob, item_id)
+    if is_garm: RI._strip_worn(conn, row[0][2] or planter_cid, {item_id}, rid)
+    for k in ("in_station", "placed", "hidden_by"): blob.pop(k, None)
+    blob.update(planted_by=planter_cid, planted_day=day_ord, planted_case=case_id, kept=rid, carrier=None)
+    if not is_garm and case.get("deed_id"): blob.setdefault("stolen_deed", case["deed_id"])
+    conn.execute("MATCH (i:ItemNode {id: $i})-[r:ITEM_AT]->(:LocationNode) DELETE r", {"i": item_id})
+    conn.execute("MATCH (:Character)-[r:OWNS_ITEM]->(i:ItemNode {id: $i}) DELETE r", {"i": item_id})
+    conn.execute("MATCH (i:ItemNode {id: $i}), (l:LocationNode {id: $l}) CREATE (i)-[:ITEM_AT]->(l)", {"i": item_id, "l": rid})
+    if is_garm: conn.execute("MATCH (c:Character {id: $c}), (i:ItemNode {id: $i}) CREATE (c)-[:OWNS_ITEM]->(i)", {"c": target_cid, "i": item_id})
+    conn.execute("MATCH (i:ItemNode {id: $i}) SET i.blob = $b", {"i": item_id, "b": RI._dump_blob(blob)})
+    plant_did = deeds.record(conn, "slander", planter_cid, victim_id=target_cid, place_id=rid, fort_id=case.get("fort_id") or "", county_id=case.get("county_id") or "",
+                             minute=minute, ref_id=case_id, origin="play", facts=["planted", f"item:{item_id}"],
+                             deed_id=f"deed_plant_{deeds.h(f'{case_id}|{planter_cid}|{target_cid}|{item_id}')}") or ""
+    seen_by = [c for c, loc in (sorted(locations.items()) if (locations and plant_did) else ())
+               if loc == rid and c not in (planter_cid, target_cid) and (_soul(conn, c) or {}).get("dead") is False
+               and _h01(f"plant|see|{case_id}|{item_id}|{c}|{day_ord}") < 0.45 and (deeds.learn(conn, c, plant_did, "saw", minute, queue=False) or True)]
+    det = case.get("detail_obj") or {}
+    det["planted"] = [e for e in (det.get("planted") or ()) if isinstance(e, dict)][-2:] + [{"item": item_id, "target": target_cid, "by": planter_cid, "deed": plant_did, "day": day_ord}]
+    _save(conn, je, case_id, det)
+    return {"ok": True, "item_id": item_id, "room_id": rid, "deed_id": plant_did, "seen_by": seen_by}
+
+def frame_scapegoat(conn, lord_cid, scapegoat_cid, case_id, *, item_id="", room_id="", charge=True, now_min=None, locations=None):
+    from db import justice_engine as je
+    minute, planted = _now_min(conn, now_min), None
+    if item_id:
+        planted = plant_evidence(conn, lord_cid, scapegoat_cid, case_id, item_id, room_id=room_id, now_min=minute, locations=locations)
+        if not planted.get("ok"): return planted
+        je.add_findings(conn, case_id, [{"k": "item", "c": [scapegoat_cid], "r": item_id, "by": lord_cid, "d": max(1, minute // 1440)}])
+    if not charge: return {"ok": True, "case_id": case_id, "planted": planted, "charged": False}
+    import cases_api
+    res = cases_api.charge_case(conn, lord_cid, case_id, scapegoat_cid)
+    return {**res, "planted": planted, "charged": bool(res.get("ok"))}
+
+def check_frame_exposure(conn, case_id, *, now_min=None):
+    from db import case_trail, justice_engine as je, virtues
+    case = je.case_of(conn, case_id) if case_id else None
+    det = (case or {}).get("detail_obj") or {}
+    planted = [e for e in (det.get("planted") or ()) if isinstance(e, dict)]
+    if not case or not planted or det.get("frame_exposed"): return {"ok": True, "exposed": False, "judged": []}
+    cracked, dids = [str(c) for c in (det.get("cracked") or ()) if c], [e["deed"] for e in planted if e.get("deed")]
+    saw = [r[0] for r in _rows(conn, "MATCH (c:Character)-[k:KNOWS_DEED]->(d:Deed) WHERE d.id IN $ids AND k.via = 'saw' AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"ids": dids})] if dids else []
+    if not cracked and not saw: return {"ok": True, "exposed": False, "judged": []}
+    minute, p0 = _now_min(conn, now_min), planted[-1]
+    planter, scapegoat, plant_did = p0.get("by") or "", p0.get("target") or "", p0.get("deed") or ""
+    live = _live_ids(conn, ([scapegoat], cracked, saw, case_trail._inquiry_circle(det), _councillors_of(conn, planter)), {planter}, 16)
+    shows, betrays = virtues.deed_virtues_for("suborned")
+    judged = _judge_cover(conn, live, planter, plant_did, shows, betrays, "frame_exposed", {scapegoat}, minute, "evidence", -20, -25, -10, -12)
+    det["frame_exposed"] = max(1, minute // 1440)
+    _save(conn, je, case_id, det)
+    return {"ok": True, "exposed": True, "judged": judged, "deed_id": plant_did}
+
+def dispose_bloody_garment(conn, cid, item_id, method, *, room_id="", fort_id="", now_min=None, locations=None):
+    from db import laundry_engine as le, outfit_catalogue as OC, outfit_store, room_items as RI, station_jobs as sj, wardrobe
+    m = str(method or "").strip().lower()
+    if m not in ("laundry", "wash", "burn") or not cid or not item_id: return {"ok": False, "reason": "bad_args"}
+    row = _rows(conn, "MATCH (c:Character {id: $c})-[:OWNS_ITEM]->(i:ItemNode {id: $i}) RETURN i.blob", {"c": cid, "i": item_id})
+    b = wardrobe._parse_blob(row[0][0]) if row else None
+    if not b or not outfit_store.is_garment(b): return {"ok": False, "reason": "not_owned" if not row else "not_a_garment"}
+    minute = _now_min(conn, now_min)
+    if m == "laundry":
+        sroom = room_id or (sj.resolve_station_room(conn, fort_id, "laundry") if fort_id else "")
+        if not sroom: return {"ok": False, "reason": "no_laundry_station"}
+        cur = (sj._load_all(conn).get(str(sroom)) or {}).get("items") or []
+        if str(item_id) not in {str(x.get("item_id") or "") for x in cur} and len(cur) >= sj.QUEUE_CAP:
+            return {"ok": False, "reason": "The laundry basket is full."}
+        prev_st = b.get("in_station") if isinstance(b.get("in_station"), dict) else None
+        if prev_st and str(prev_st.get("room") or "") not in ("", str(sroom)):
+            RI._cancel_station_job(conn, b, item_id)
+        conn.execute("MATCH (i:ItemNode {id: $i})-[r:ITEM_AT]->(:LocationNode) DELETE r", {"i": item_id})
+        return le.drop_in_laundry(conn, cid, sroom, [item_id], minute)
+    if m == "wash" and room_id and not wardrobe.room_has_water(conn, room_id): return {"ok": False, "reason": "no_water"}
+    if m == "burn":
+        if room_id and not wardrobe.room_has_hearth(conn, room_id): return {"ok": False, "reason": "no_hearth"}
+        if b.get("kept") == outfit_store.WORN and b.get("carrier") not in (None, "", cid):
+            return {"ok": False, "reason": "worn_by_another"}
+        vals = b.get("values") or {}
+        if (OC.CATALOGUE.get(vals.get("g")) or {}).get("essential"):
+            clothed = sum(1 for ob in wardrobe._owned_blobs(conn, cid).values()
+                          if (ob.get("values") or {}).get("slot") not in wardrobe._NON_GARMENT_SLOTS)
+            if clothed <= 1: return {"ok": False, "reason": "sole_garment"}
+    if isinstance(b.get("in_station"), dict) or isinstance(b.get("placed"), dict) or (m == "burn" and b.get("kept") not in (outfit_store.WORN, outfit_store.CARRIED)):
+        if isinstance(b.get("in_station"), dict): RI._cancel_station_job(conn, b, item_id)
+        b.pop("in_station", None); b.pop("placed", None); b["kept"], b["carrier"] = outfit_store.CARRIED, cid
+        conn.execute("MATCH (i:ItemNode {id: $i})-[r:ITEM_AT]->(:LocationNode) DELETE r", {"i": item_id})
+        conn.execute("MATCH (i:ItemNode {id: $i}) SET i.blob = $b", {"i": item_id, "b": RI._dump_blob(b)})
+    return le.self_wash_garments(conn, cid, [item_id], room_id, minute, locations=locations) if m == "wash" else wardrobe.burn_garment(conn, cid, item_id, minute)
+
+def _escalate_burial(conn, lord_cid, case, det, county, bury_did, minute, day_ord, judged):
+    from db import deeds, instrument_cover, justice_engine as je, lieges, shire_session as ss, virtues, word
+    case_id, did, vic = case["id"], case.get("deed_id") or "", case.get("victim_id") or ""
+    sheriff, liege = (ss.sheriff_of(conn, county, create=True) if county else None), (lieges.liege_of(conn, lord_cid) if lord_cid else None)
+    if liege and liege != lord_cid and liege not in judged:
+        deeds.learn(conn, liege, bury_did, "letter", minute, feel=False, queue=False)
+        virtues.judge(conn, liege, lord_cid, (), ("Honest", "Just"), virtues.W_SECONDHAND, "buried_inquiry", deed_id=bury_did)
+        judged.append(liege)
+    auth = sheriff or liege or ""
+    for k in ("doom", "doom_applied", "closed"): det.pop(k, None)
+    det.update(burial_judged=day_ord, burial_escalated=True, sheriff_inquiry={"by": auth, "liege": liege or "", "day": day_ord, "reason": "hasty_burial"})
+    lord_actor = _is_deed_actor(conn, did, lord_cid)
+    hard = lord_actor and (bool(det.get("trail_uncovered")) or bool(did and _rows(conn, "MATCH (c:Character)-[k:KNOWS_DEED]->(d:Deed {id: $d}) WHERE k.via IN ['saw', 'evidence'] AND c.id <> $l AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id LIMIT 1", {"d": did, "l": lord_cid})))
+    letter_id = None
+    if hard and auth:
+        je._set_case(conn, case_id, state="bound_over", court="shire", accused_id=lord_cid, accuser_id=auth, detail=json.dumps(det))
+        letter_id = (ss.on_pressed(conn, case_id, auth) or {}).get("letter")
+    else:
+        det.setdefault("inquiry", {})["investigator"] = auth
+        je._set_case(conn, case_id, state="inquiry", court="shire", accused_id="", accuser_id=auth, detail=json.dumps(det))
+        if auth:
+            town = ((ss.hall_of(conn, county) if county else None) or {}).get("town_name") or "the county town"
+            dtxt = ss.sitting_words(conn, minute, county or "", case_id=case_id) or "the next sitting"
+            vr = _rows(conn, "MATCH (c:Character {id: $c}) RETURN c.name", {"c": vic}) if vic else []
+            letter_id = instrument_cover.mint_sealed(conn, "shire_summons", auth, lord_cid, _SHIRE_WRIT_FORM.format(victim=(vr[0][0] if vr and vr[0][0] else "a noble of the house"), town=town, day=dtxt), intent="court_summons", drama_ev=case_id)
+            try: word.send_word(conn, facts=[f"The sheriff has reopened the inquiry into {word.tok(vic)}'s death and summoned you before the shire at {town}."], subjects=[c for c in (vic, auth) if c], origin_id=case.get("fort_id") or county or "", scope=word.HOUSEHOLD, kind="sheriff_inquiry", urgent=True, at_minute=minute, case_ids=[case_id])
+            except Exception as exc: print(f"[cover_up] sheriff word skipped: {exc}")
+    return {"authority": auth, "sheriff": sheriff or "", "liege": liege or "", "bound_over": bool(hard and auth), "letter_id": letter_id}
+
+def on_inquiry_buried(conn, lord_cid, case_id, *, disposition="no_fault", now_min=None):
+    from db import case_trail, deeds, justice_engine as je, kin
+    case = je.case_of(conn, case_id) if (disposition == "no_fault" and lord_cid and case_id) else None
+    det = (case or {}).get("detail_obj") or {}
+    if not case or det.get("burial_judged"): return {"ok": True, "judged": [], "escalated": False, "lines": []}
+    minute = _now_min(conn, now_min)
+    day_ord, did, vic = max(1, minute // 1440), case.get("deed_id") or "", case.get("victim_id") or ""
+    fort, county = case.get("fort_id") or "", case.get("county_id") or je.county_of(conn, case.get("fort_id") or "")
+    clues = case_trail.slain_clues(conn, case_id, fort_id=fort, now_min=minute)
+    found_c = any(isinstance(f, dict) and f.get("k") in ("witness", "witness_unknown", "laundry", "item", "record", "quarrel", "suspect") and f.get("c") for f in (det.get("found") or ()))
+    has_unres = bool(clues["blood"] or clues["quarrels"] or clues["present"] or det.get("trail_uncovered") or found_c)
+    is_viol = str(case.get("crime") or "").lower() in _VIOLENT_CRIMES or (case_trail.trail_of(conn, did).get("spec") == "found_slain")
+    if not (is_viol or has_unres): return {"ok": True, "judged": [], "escalated": False, "lines": []}
+    bury_did = deeds.record(conn, "concealment", lord_cid, victim_id=vic, fort_id=fort, county_id=county, minute=minute, ref_id=case_id, crime_key="", origin="play", facts=["buried_inquiry", f"crime:{case.get('crime') or ''}"], deed_id=f"deed_bury_{case_id}_{day_ord}") or ""
+    vkin = set(kin.close_kin(conn, vic, include_self=False)) if vic else set()
+    live = _live_ids(conn, (vkin, case_trail._inquiry_circle(det), _councillors_of(conn, lord_cid)), {lord_cid, vic}, 16)
+    judged = _judge_cover(conn, live, lord_cid, bury_did, (), ("Honest", "Just"), "buried_inquiry", vkin, minute, "told", -14, -15, -8, -10)
+    lines = ["Whispers follow the hurried burial of the inquiry."] if judged else []
+    escalated, esc_info = False, None
+    if is_viol and _is_noble_or_councillor(conn, vic) and has_unres:
+        esc_info, escalated = _escalate_burial(conn, lord_cid, case, det, county, bury_did, minute, day_ord, judged), True
+        lines.append("Word of the buried inquiry reaches the shire; the sheriff intervenes.")
+    else:
+        det["burial_judged"] = day_ord
+        _save(conn, je, case_id, det)
+    return {"ok": True, "deed_id": bury_did, "judged": judged, "escalated": escalated, "escalation": esc_info, "lines": lines}
+
+def bury_inquiry(conn, lord_cid, case_id, reason="", *, now_min=None):
+    from db import justice_engine as je
+    minute = _now_min(conn, now_min)
+    res = je.close_inquiry(conn, case_id, "no_fault", reason=reason, by=lord_cid, minute=minute)
+    return {**res, **on_inquiry_buried(conn, lord_cid, case_id, disposition="no_fault", now_min=minute)} if res.get("ok") else res

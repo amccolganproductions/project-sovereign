@@ -74,6 +74,13 @@ _DOOM_LINES = {
     "flog": "flogged before the moot",
     "brand": "branded a thief",
     "banish": "banished from the county",
+    # Church court dooms
+    "penance": "doomed to penance",
+    "public_penance": "doomed to public penance",
+    "excommunicated": "excommunicated",
+    "absolved": "absolved by the church",
+    "pardoned": "pardoned before the hall",
+    "moot": "beyond the doom of men",
     # CASES C1: an inquiry closed with nobody charged (justice_engine.close_inquiry)
     "no_fault": "closed: no fault found",
 }
@@ -1564,6 +1571,16 @@ def post_withdraw(body: dict):
     res = justice_engine.withdraw_press(_conn, case_id, pid)
     if not res["ok"]:
         raise HTTPException(status_code=409, detail=res["reason"])
+    if seen["state"] == "inquiry":
+        try:
+            from db import case_trail as _ct_wd, cover_up as _cu_wd
+            _tr_wd = _ct_wd.trail_of(_conn, seen.get("deed_id") or "")
+            if (str(seen.get("crime") or "").lower() in _cu_wd._VIOLENT_CRIMES
+                    or _tr_wd.get("spec") == "found_slain"
+                    or (seen.get("detail_obj") or {}).get("cover_lead")):
+                _cu_wd.on_inquiry_buried(_conn, pid, case_id, disposition="no_fault", now_min=_now_abs())
+        except Exception as exc:
+            print(f"[justice_api] inquiry burial hook skipped: {exc}")
     matter_post.clear_order_failure(_conn, matter_post.order_key("withdraw", {"case_id": case_id}))
     try:
         from db import matters
@@ -1849,6 +1866,49 @@ def moot_past(ev_id, county_id=""):
         r["deed_id"] = _moot_past_deed(pid, case)
         out.append(r)
     return {"ok": True, "county_id": county, "cases": out}
+
+
+THIN_PROOF_CHIP_WARNING = (
+    "Thin proof: no firsthand witness, physical evidence, or confession backs this charge; "
+    "the hall will question your justice."
+)
+THIN_PROOF_HARSH_CHIP_WARNING = (
+    "Thin proof: a harsh doom without hard evidence will anger the hall and stir county unrest."
+)
+_MOOT_PUNISH_VERBS = frozenset({
+    "doom_bot", "doom_wite", "doom_gaol", "doom_stocks", "doom_flog",
+    "doom_brand", "doom_banish", "doom_wergild", "doom_hang",
+})
+_MOOT_HARSH_VERBS = frozenset({
+    "doom_gaol", "doom_stocks", "doom_flog", "doom_brand", "doom_banish", "doom_hang",
+})
+
+
+def moot_doom_chips(conn, pid, case, open_case=True, present_ids=None):
+    """Build the judge's Moot chip menu for `case`, flagging punishing dooms with
+    `thin_proof: bool` + concise `warning` when `case_proof_parts()` has zero firsthand,
+    physical, or confession proof. Never blocks any doom (tyrant play stays viable)."""
+    from db import drama_actions as da_ch
+    out = []
+    if open_case and case:
+        thin = justice_engine.is_thin_proof(conn, pid, case, present_ids=present_ids)
+        for verb in justice_engine.dooms_for(case, conn):
+            chip = {"verb": verb, "kind": "doom",
+                    "label": da_ch.VERB_LABELS.get(verb, verb)}
+            if verb in _MOOT_PUNISH_VERBS:
+                chip["thin_proof"] = bool(thin)
+                if thin:
+                    chip["warning"] = (THIN_PROOF_HARSH_CHIP_WARNING
+                                       if verb in _MOOT_HARSH_VERBS
+                                       else THIN_PROOF_CHIP_WARNING)
+            else:
+                chip["thin_proof"] = False
+            out.append(chip)
+        out.append({"verb": "hear_next", "kind": "next_week",
+                    "label": "Hear it next week"})
+    out.append({"verb": "adjourn", "kind": "adjourn",
+                "label": "Adjourn the moot"})
+    return out
 
 
 @router.get("/api/moot/past")

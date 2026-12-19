@@ -98,6 +98,7 @@ AI_WAR_MIN_P = 0.25          # an ambitious ruler does not send a war-pact offer
 AI_WAR_TRIES = 4             # candidates weighed for one ambition's offer in a month
 AI_WAR_CANDIDATES = 12       # lords gathered (rivals, foes, the faithful) before the keyed ranking
 _HOLY_CAUSES = ("cb_holy_war", "cb_excommunicated")
+EXCOM_ALLIANCE_PENALTY = 0.25
 _TIER_RANK = {"Emperor": 4, "King": 3, "Duke": 2, "Count": 1}
 
 
@@ -735,6 +736,25 @@ def call_p(conn, ctx, war, side, ally_top, caller_cid, ally_cid):
     return max(0.05, min(0.95, p))
 
 
+def _excom_penalty(conn, sender_cid, rec_cid):
+    """Excommunication acceptance penalty for pious same-faith rulers."""
+    if not sender_cid or not rec_cid: return 0.0
+    try:
+        from db import outfit_store, religion, religion_catalog as _rc, religion_mechanics as _rm
+        if not outfit_store.has_column(conn, "Character", "excommunicated"): return 0.0
+        sr = _one(conn, "MATCH (c:Character {id: $s}) RETURN coalesce(c.excommunicated, false)", {"s": sender_cid})
+        if not sr or not bool(sr[0]): return 0.0
+        sf, rf = religion.religion_of(conn, sender_cid)[0], religion.religion_of(conn, rec_cid)[0]
+        if not sf or not rf or _rc.resolve_id(sf) != _rc.resolve_id(rf): return 0.0
+        rr = _one(conn, "MATCH (c:Character {id: $r}) RETURN coalesce(c.piety, 0), coalesce(c.visible_traits, []), coalesce(c.values, [])", {"r": rec_cid})
+        piety, vis, vals = rr if rr else (0, [], [])
+        vis_s, val_s = set(vis or ()), set(vals or ())
+        if "Cynical" not in vis_s and ("Zealous" in (vis_s | val_s) or int(piety or 0) >= 50 or _rm.is_faith_clergy(conn, rec_cid, rf)):
+            return EXCOM_ALLIANCE_PENALTY
+    except Exception: pass
+    return 0.0
+
+
 def alliance_p(conn, sender_cid, rec_cid, ta, tb, day, via="letter", against=""):
     """The receiver's chance of accepting an alliance (3.2, exactly as
     written): 0.35 + 0.30 opinion/100 + 0.10 trust/100 + 0.10 honour/100 +
@@ -760,6 +780,7 @@ def alliance_p(conn, sender_cid, rec_cid, ta, tb, day, via="letter", against="")
         p += dp.sounded_bonus(conn, "alliance", f"{ta}|{tb}", day)
     except Exception:
         pass
+    p -= _excom_penalty(conn, sender_cid, rec_cid)
     return p
 
 

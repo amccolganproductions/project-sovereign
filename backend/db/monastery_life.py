@@ -344,11 +344,11 @@ def hermitage_act(conn, pid, sid, act, *, alms_d=0, day_ord=0, deed_id=None, loc
                     _ar = _cf.answer_penance(conn, str(pid), hermit["id"], did, True, day=d_ord)
                     if not _ar.get("ok"):
                         _cf.answer_penance(conn, str(pid), hermit["id"], did, False, day=d_ord)
-                        return _err(_ar.get("reason") or "Could not complete hermitage penance.")
+                        return _err(_cf.humanize_reason(_ar.get("reason"), "Could not complete hermitage penance."))
                     if _ar.get("absolved"): absolved_id = did
-                    elif _ar.get("fast_end_day"): conf_note = f"fast imposed until day {_ar['fast_end_day']}"
+                    elif _ar.get("fast_end_day"): conf_note = _cf.format_fast_lines(hermit.get("name"), "", _ar["fast_end_day"])["note"]
                 elif _sr.get("reason") in ("deed_not_eligible", "not_doer", "captive_barred"):
-                    return _err(_sr.get("reason") or "That sin cannot be confessed here.")
+                    return _err(_cf.humanize_reason(_sr.get("reason"), "That sin cannot be confessed here."))
                 elif _sr.get("reason") == "faith_no_confession":
                     _dchk, _, _derr = _cf._check_doer_deed(conn, str(pid), did)
                     if not _derr and int((_dchk or {}).get("severity") or 0) <= 2:

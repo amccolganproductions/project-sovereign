@@ -417,6 +417,57 @@ def run_probe() -> None:
             check("heir succession lapses the dead lord's demands",
                   blackmail.get_demand(conn, rp["demand"]["id"])["status"] == "lapsed")
             conn.execute("MATCH (c:Character {id: $c}) SET c.is_dead = false", {"c": pid})
+
+        # ============================================ 11. *_unknown witnesses cannot blackmail or expose
+        from db import drama_engine as de_unk
+        yr_u = int((de_unk.game_clock(conn)[0] or datetime.date(1066, 9, 15)).year)
+        UW, UT = "ch_bmp_unk_w", "ch_bmp_unk_t"
+        pg.insert_placeholder_chars(conn, [
+            {"char_id": UW, "name": "probe Glimpser", "dob": datetime.date(yr_u - 30, 3, 3), "gender": "Male", "roles": ["Courtier"]},
+            {"char_id": UT, "name": "probe Pilferer", "dob": datetime.date(yr_u - 25, 3, 3), "gender": "Male", "roles": ["Courtier"]},
+        ])
+        _place(conn, UW, cast["A"]); _place(conn, UT, cast["A"])
+        conn.execute("MATCH (c:Character {id: $c}) SET c.hidden_traits = ['Deceitful']", {"c": UW})
+        purse.transfer(conn, None, ("char", UT), 120, "probe_seed"); seeded += 120
+        d_unk = deeds.record(conn, "theft", UT, victim_id=pid, fort_id=cast["A"], minute=t0 - 500,
+                             origin="opening", facts=["pence:1188"], teach_doers=True)
+        u_day = int(blackmail.load_state(conn)["cursor_day"]) + 1
+        bad_u, bad_e = [], []
+        for idx_u, uvia in enumerate(("told_unknown", "pieced_unknown", "saw_unknown")):
+            conn.execute("MATCH (c:Character {id: $c})-[r:KNOWS_DEED]->(d:Deed {id: $d}) DELETE r", {"c": UW, "d": d_unk})
+            deeds.learn(conn, UW, d_unk, uvia, t0 - 400, queue=False, belief="believed")
+            if (any(r[2] == d_unk for r in blackmail._knower_candidates(conn, [UW], UT))
+                    or any(r[0] == UW and r[2] == d_unk for r in blackmail._knower_candidates(conn, None, UT, kinds_only=True))
+                    or any(h["deed_id"] == d_unk for h in blackmail.blackmailable_deeds(conn, UW))
+                    or blackmail.blackmailable_deeds(conn, UW, UT, prefetched_rows=[(UW, UT, d_unk, t0 - 500, uvia, "believed")])
+                    or blackmail.validate_letter_demand(conn, UW, UT, {"deed_id": d_unk, "demand": "coin", "amount": 10})[0]
+                    or blackmail.open_demand(conn, UW, UT, d_unk, "coin", via="in_person", now_min=now + 700_000, amount=10).get("ok")
+                    or blackmail.hold_leverage(conn, UW, d_unk, [UT], now + 700_000)
+                    or any(s["deed_id"] == d_unk for s in blackmail._silence_candidates(conn, UT, UW, include_prose=False))):
+                bad_u.append(uvia)
+            blackmail.daily_pass(conn, u_day + idx_u, [])
+            kn_now = {r[0] for r in ph.rows(conn, "MATCH (c:Character)-[:KNOWS_DEED]->(d:Deed {id: $d}) RETURN c.id", {"d": d_unk})}
+            ex_dir = blackmail._expose(conn, {"id": f"bm_unk_{idx_u}", "from_cid": UW, "to_cid": UT, "deed_id": d_unk}, now + 700_000)
+            if (any(r["from_cid"] == UW for r in blackmail.load_state(conn)["demands"].values())
+                    or kn_now - {UW, UT} or ex_dir["exposed"] or ex_dir["pressed"]):
+                bad_e.append((uvia, sorted(kn_now - {UW, UT}), ex_dir))
+        check("*_unknown witness (saw/told/pieced_unknown) is excluded from candidates, blackmailable_deeds, leverage, silence and demands",
+              not bad_u, str(bad_u))
+        check("*_unknown witness produces 0 blackmail demands and 0 exposures across daily_pass / _expose",
+              not bad_e, str(bad_e))
+        # Control: upgrading saw_unknown -> saw restores normal blackmail eligibility and fires a demand
+        deeds.learn(conn, UW, d_unk, "saw", t0 - 300, queue=False)
+        ctrl_pre = (deeds.via_of(conn, UW, d_unk) == "saw"
+                    and any(r[2] == d_unk for r in blackmail._knower_candidates(conn, [UW], UT))
+                    and any(h["deed_id"] == d_unk and h["target_cid"] == UT for h in blackmail.blackmailable_deeds(conn, UW, UT))
+                    and any(s["deed_id"] == d_unk for s in blackmail._silence_candidates(conn, UT, UW, include_prose=False)))
+        for j in range(3, 6):
+            blackmail.daily_pass(conn, u_day + j, [])
+            if any(r["from_cid"] == UW and r["to_cid"] == UT and r["deed_id"] == d_unk for r in blackmail.load_state(conn)["demands"].values()):
+                break
+        ctrl_dems = [r for r in blackmail.load_state(conn)["demands"].values() if r["from_cid"] == UW and r["to_cid"] == UT and r["deed_id"] == d_unk]
+        check("control: upgrading saw_unknown -> saw restores eligibility and fires a daily_pass demand",
+              ctrl_pre and bool(ctrl_dems), f"pre={ctrl_pre} via={deeds.via_of(conn, UW, d_unk)} dems={ctrl_dems}")
         check("total world coin: only the seeds were ever added", _total_money(conn) == m0 + seeded,
               f"{m0}+{seeded} vs {_total_money(conn)}")
     finally:

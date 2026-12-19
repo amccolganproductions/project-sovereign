@@ -2495,6 +2495,8 @@ export class BackendAPI {
     winner_interrupt?: boolean;
     /** Server's verdict: raw bid 10 + interrupt — this soul will not wait. */
     urgent?: boolean;
+    /** Server's verdict: this soul has a carried order from the lord waiting. */
+    carried_order?: boolean;
     bids?: Record<string, BidCard>;
     /** A live council's "Would speak" rows from THIS round (the chamber's
      *  `floor`); null when no council sits, absent from an older server. */
@@ -5413,6 +5415,7 @@ export interface PreTurnPayload {
 export interface ParleyInterjectResult {
   spoke: boolean;
   ended?: boolean;
+  carried_order_pending?: boolean;
   is_whispering?: boolean;
   turn?: ChatTurnPayload['turn'];
   roster?: RosterMember[];
@@ -11317,6 +11320,8 @@ export interface MootChip {
   verb: string;
   kind: 'doom' | 'next_week' | 'adjourn';
   label: string;
+  thin_proof?: boolean;
+  warning?: string;
 }
 
 /** How a hearing stands - /api/moot/state, and `court` on every moot reply. */
@@ -12649,6 +12654,8 @@ export interface ChatTurnPayload {
   /** Souls the lord dismissed this turn via the immediate leave-us path.
    *  Non-empty → the client should refresh the room roster once. */
   dismissed?: string[] | null;
+  /** True while another member of this talk still has a carried order waiting. */
+  carried_order_pending?: boolean;
   /** A covert hand (pickpocket / plant chip) this turn: its feed lines. */
   crime_events?: string[] | null;
   /** Failed ambush launching Stage-2 fight.py — parley closes and FightStrip opens. */

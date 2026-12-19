@@ -497,8 +497,11 @@ def _settle(conn, case, head_id, kind, d_ord, extra, absolved=False,
     except Exception as exc:
         print(f"[church] judgement not recorded ({case.get('id')}): {exc}")
     if kind in je.ACQUITTAL_KINDS:
-        je._on_case_acquitted(conn, case, did, d_ord,
-                              minute=sitting_minute(d_ord), judge_id=head_id)
+        je._on_case_acquitted(conn, case, did, d_ord, minute=sitting_minute(d_ord), judge_id=head_id)
+    try:
+        from db import town_court as _tc_vm
+        _tc_vm.write_verdict_memories(conn, case, kind, head_id, sitting_minute(d_ord), court_label="church court", deed_id=case.get("_judgement_deed") or did)
+    except Exception as exc: print(f"[church] verdict memories skipped ({case.get('id')}): {exc}")
 
 
 # ---------------------------------------------------------------------------

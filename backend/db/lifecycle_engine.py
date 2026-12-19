@@ -429,6 +429,12 @@ def _daily_pass_inner(conn, today_ord, events):
     return days
 
 
+def fosterage_step(conn, day_ord, events=None, state=None):
+    """Quarterly living-fosterage step & age-16 graduation (Loop 3)."""
+    from db import kin_abroad
+    return kin_abroad.fosterage_step(conn, int(day_ord))
+
+
 def _bump_stat(state, key, cause=None):
     stats = state.setdefault("stats", {})
     if cause is None:
@@ -567,6 +573,18 @@ def _run_day(conn, day_ord, events, state, unwatched=False):
         jealousy_heat.weekly_rivals(conn, day_ord)
     except Exception as exc:
         print(f"[lifecycle] jealousy rivals skipped: {exc}")
+
+    # 4d. Living Fosterage & Wards (Loop 3): quarterly growth, annual letters & age-16 graduation.
+    try:
+        from db.ages import ADULT_AGE as _ADULT_AGE
+        _fq = int(day_ord) // 90
+        if _fq > int(state.get("foster_q") or 0) or any(
+                r.get("dob") and _age_on(r["dob"], day_ord) == _ADULT_AGE and _age_on(r["dob"], day_ord - 1) < _ADULT_AGE
+                for r in by_cid.values()):
+            fosterage_step(conn, day_ord, events, state)
+            state["foster_q"] = _fq
+    except Exception as exc:
+        print(f"[lifecycle] fosterage step skipped: {exc}")
 
     # 5. Conceptions — the marriage bed daily, lovers on the turn of the month.
     _conception_pass(conn, by_cid, day_ord, state, unwatched)

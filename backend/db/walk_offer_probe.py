@@ -960,7 +960,7 @@ try:
         arrive()
         check("I4c ...with 'command' still carrying a place (aliases printed)",
               any(a.get("properties", {}).get("place")
-                  for a in deed_menu.act_variants(alias_for(A))
+                  for a in deed_menu.act_variants(dict(alias_for(A), command_targets=[B]))
                   if ((a.get("properties") or {}).get("verb") or {})
                   .get("const") == "command"))
         # I5 'unfollow' only with a follow tail

@@ -81,12 +81,15 @@ interface LightDef {
   s?: number;
 }
 
-/** A ground rect in a prop's own frame: half-widths about (cx, cz). */
+/** A ground rect in a prop's own frame: half-widths about (cx, cz).
+ *  Optional `radius` marks a circular body collider (e.g. round council table)
+ *  while `hw`/`hl` keep box-based prop de-clip compatible with diagonal chairs. */
 export interface FootRect {
   hw: number;
   hl: number;
   cx?: number;
   cz?: number;
+  radius?: number;
 }
 
 export interface PropSpec {
@@ -1195,10 +1198,9 @@ const SPECS: Record<string, PropSpec> = {
   },
   table: { parts: tableParts(1.5, 0.95, WOOD_LIGHT) },
   bigtable: { parts: tableParts(2.4, 1.1, WOOD_LIGHT) },
-  // It blocks as the square INSIDE its round top, not the box round it: the
-  // de-clip, the nav and the floor spiral are boxes, and the box round a
-  // 2.8 m disc would shove the chairs drawn up at its diagonals off the board.
-  roundtable: { parts: roundTableParts(), foot: { hw: 0.99, hl: 0.99 } },
+  // It blocks prop de-clip as the square INSIDE its round top so diagonal chairs
+  // stay tucked, while `radius: 1.38` gives body nav/spots the true circular disc.
+  roundtable: { parts: roundTableParts(), foot: { hw: 0.99, hl: 0.99, radius: 1.38 } },
   // The solar's map table: a broad board under a parchment map of the realm,
   // marker pins standing on the roads. Journeys are planned here.
   maptable: {
@@ -3216,6 +3218,7 @@ export interface PropFootprint {
   cz: number;
   hw: number;
   hl: number;
+  radius?: number;
 }
 
 const footprintCache = new Map<string, PropFootprint | null>();
@@ -3267,7 +3270,9 @@ export function propFootprint(specKey: string, withHung = false): PropFootprint 
   // A spec that SAYS where it blocks (a tree: its trunk) is not measured.
   if (spec && spec.foot !== undefined) {
     const f = spec.foot;
-    const fp: PropFootprint | null = f ? { cx: f.cx ?? 0, cz: f.cz ?? 0, hw: f.hw, hl: f.hl } : null;
+    const fp: PropFootprint | null = f
+      ? { cx: f.cx ?? 0, cz: f.cz ?? 0, hw: f.hw, hl: f.hl, ...(f.radius !== undefined ? { radius: f.radius } : {}) }
+      : null;
     footprintCache.set(cacheKey, fp);
     return fp;
   }

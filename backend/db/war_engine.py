@@ -346,8 +346,26 @@ RANSOM_DEMAND_STAGGER = 7         # kin answer on their own week
 # --- M10: the church's word on the sword.
 HOLY_CALL_MULT = 5.0              # a called holy war whets the appetite
 HOLY_CALL_DAYS = 90               # matching religion_mechanics' season
+HOLY_WAR_GRACE_DAYS = 7           # Day 1..7 opening grace (0% cb_holy_war)
+HOLY_WAR_RAMP_END_DAY = 30        # Day 8..30 linear ramp 0.15 -> 1.0
+HOLY_WAR_RAMP_START = 0.15
 VETERANS_TALE_DAYS = 180          # the tale is fresh this long after peace
 VETERANS_TALE_CHANCE = 0.10
+
+
+def holy_war_stagger(day_ord, start_ord=None):
+    """Day 1-30 opening stagger for cb_holy_war: 0% Days 1-7, linear 0.15->1.0 across Days 8-30."""
+    if start_ord is None:
+        from db.world_start import START_DATE
+        start_ord = START_DATE.toordinal()
+    day_num = int(day_ord) - int(start_ord) + 1
+    if day_num < 1 or day_num >= HOLY_WAR_RAMP_END_DAY:
+        return 1.0
+    if day_num <= HOLY_WAR_GRACE_DAYS:
+        return 0.0
+    span = HOLY_WAR_RAMP_END_DAY - (HOLY_WAR_GRACE_DAYS + 1)
+    t = (day_num - (HOLY_WAR_GRACE_DAYS + 1)) / float(span)
+    return HOLY_WAR_RAMP_START + (1.0 - HOLY_WAR_RAMP_START) * t
 
 # --- world-titles wave 3 (R1): a border raid is a RAID. A war stamped a raid
 # at its declaration (detail.raid, see _declare_war) musters a raiding PARTY,
@@ -383,6 +401,7 @@ GRIEVANCE_RIVAL_FLOOR = 1.0       # a rivalry is a grievance of its own
 ESTEEM_CONTEMPT_MAX = 1.25        # esteem -100 (contempt for his deeds)
 ESTEEM_REGARD_MIN = 0.6           # esteem +100 (regard for them)
 FEAR_DETER_MIN = 0.5              # fear 100: half as quick to strike at the man he fears
+WARD_HOSTAGE_DETER, WARD_HOSTAGE_DETER_CRUEL, WARD_HOSTAGE_DETER_LOVING = 0.10, 0.30, 0.05
 
 # ---------------------------------------------------------------------------
 # Schema (lazy, idempotent — the death_engine._ALTERS pattern)
@@ -1424,6 +1443,19 @@ def regard_factor(ctx, ruler_a, ruler_b, rival=False):
         ctx.fear(ruler_a, ruler_b))
 
 
+def ward_deterrence(conn, ctx, atk_ruler, def_ruler):
+    """War-declaration multiplier (0.05..0.30, else 1.0) when `def_ruler` holds `atk_ruler`'s child as a ward."""
+    if not atk_ruler or not def_ruler or atk_ruler == def_ruler: return 1.0
+    hosts = ctx.__dict__.get("_ward_hosts")
+    if hosts is None:
+        try: from db import kin_abroad; hosts = kin_abroad.ward_hostage_pairs(conn, ctx.day_ord)
+        except Exception: hosts = {}
+        ctx._ward_hosts = hosts
+    if not hosts.get((atk_ruler, def_ruler)): return 1.0
+    comp = int((_vals_of(conn, ctx, atk_ruler) or {}).get("compassion") or 0)
+    return WARD_HOSTAGE_DETER_CRUEL if comp <= -40 else (WARD_HOSTAGE_DETER_LOVING if comp >= 40 else WARD_HOSTAGE_DETER)
+
+
 def _regents_of_wards(conn):
     """[the regent's cid] while the player is a child under one (regency_rule), else []: his
     opinions, fears, esteem and rivals are read into the war context beside the title holders',
@@ -1743,6 +1775,8 @@ def _evaluate_realm(conn, ctx, atk_top, day_ord, events, wars=None, state=None):
         # so when two causes pass the week's dice the one this ruler leans to
         # is the one he declares. Each cause keeps its own keyed roll.
         vals_a = _vals_of(conn, ctx, temper)
+        ward_f = min(ward_deterrence(conn, ctx, ruler_a, ruler_b),
+                     ward_deterrence(conn, ctx, temper, ruler_b))
         tries = []
         raid_f = None
         for cb_id in war_catalog.all_ids():
@@ -1756,14 +1790,15 @@ def _evaluate_realm(conn, ctx, atk_top, day_ord, events, wars=None, state=None):
             if (cb_id == "cb_holy_war" and rel_facts.get("called_faith")
                     and fa == rel_facts["called_faith"]):
                 g = max(g, GRIEVANCE_HOLY_CALLED)   # the pulpit outweighs a liking
-            mult = g * regard_f * (PREEMPT_MULT if preempt else 1.0)
+            mult = g * regard_f * ward_f * (PREEMPT_MULT if preempt else 1.0)
             if cb_id in ("cb_holy_war", "cb_excommunicated"):
                 from db import religion_catalog as rc
                 tol = rc.tolerance(fa, fb) if fa and fb else 4
                 mult *= 1.0 + (4 - tol) / 4.0
-            if cb_id == "cb_holy_war" and rel_facts.get("called_faith") \
-                    and fa == rel_facts["called_faith"]:
-                mult *= HOLY_CALL_MULT   # the pulpits have spoken (M10)
+            if cb_id == "cb_holy_war":
+                if rel_facts.get("called_faith") and fa == rel_facts["called_faith"]:
+                    mult *= HOLY_CALL_MULT   # the pulpits have spoken (M10)
+                mult *= holy_war_stagger(day_ord)
             mult *= cause_weight(cb_id, vals_a, rival)
             sf = strength_f
             if war_catalog.is_raid(cb_id):
@@ -1897,9 +1932,10 @@ def _evaluate_private_vassal(conn, ctx, atk_top, day_ord, events, wars=None, sta
             bad_faith = bool(fa and fb and fa != fb and rc.tolerance(fa, fb) <= war_catalog.TOL_HOSTILE)
             if not (ctx.opinion(ruler_a, ruler_b) <= INDEP_HOSTILE_OP or rival or bad_faith or ctx.ruler_excommunicated(def_top)): continue
             grievance = max(grievance, GRIEVANCE_INDIFFERENT)
+        ward_f = ward_deterrence(conn, ctx, ruler_a, ruler_b)
         for cb_id in (("cb_independence",) if is_indep else ("cb_claim",) if sf_only else ("cb_claim", "cb_succession")):
             cb = war_catalog.get(cb_id)
-            p = cb["base_p"] * sf * grievance * regard_f * cause_weight(cb_id, vals_a, rival) * p_mult
+            p = cb["base_p"] * sf * grievance * regard_f * ward_f * cause_weight(cb_id, vals_a, rival) * p_mult
             if p <= 0 or h01(f"war_declare|{atk_top}|{def_top}|{cb_id}|{day_ord}") >= p: continue
             openings = cb["valid"](conn, ctx, atk_top, def_top)
             if not openings: continue
@@ -3085,15 +3121,18 @@ def summons_state(conn, known_only=False):
         top = w["attacker_title"] if s.get("side") == "attacker" \
             else w["defender_title"]
         hr = _one(conn, "MATCH (h:Character)-[:HOLDS_TITLE]->(t:TitleNode {id: $t}) "
-                        "RETURN h.name, t.name ORDER BY h.id LIMIT 1", {"t": top})
+                        "RETURN h.id, h.name, t.name ORDER BY h.id LIMIT 1", {"t": top})
         if known_only:
             from db import diplomacy
             if not diplomacy.letter_known(conn, s.get("letter") or ""):
                 return None
         return {"war_id": w["id"], "due_day": int(s.get("due") or 0),
                 "letter": s.get("letter") or "",
-                "from_name": hr[0] if hr else "",
-                "from_title_name": hr[1] if hr else "",
+                "letter_id": s.get("letter") or "",
+                "from_cid": (hr[0] or "") if hr else "",
+                "from_name": (hr[1] or "") if hr else "",
+                "from_title_name": (hr[2] or "") if hr else "",
+                "from_title_id": top or "",
                 "days_left": max(0, int(s.get("due") or 0) - today),
                 "answer": s.get("answer") or "",
                 "atk_name": det.get("atk_name", ""),
@@ -3102,8 +3141,8 @@ def summons_state(conn, known_only=False):
     return None
 
 
-def player_answer(conn, action):
-    """The player's answer to the live summons — panel chips and, later,
+def player_answer(conn, action, note="", reply_letter_id=""):
+    """The player's answer to the live summons — letter-form replies and
     spoken verbs both land here."""
     if action not in ANSWER_KINDS:
         return {"ok": False, "reason": "no such answer"}
@@ -3158,6 +3197,11 @@ def player_answer(conn, action):
 
     summ["answer"] = action
     summ["answer_day"] = today
+    clean_note = " ".join(str(note or "").split())[:240]
+    if clean_note:
+        summ["answer_note"] = clean_note
+    if reply_letter_id:
+        summ["reply_letter_id"] = str(reply_letter_id)
     det["summons"] = summ
     conn.execute("MATCH (w:WarNode {id: $id}) SET w.detail = $d",
                  {"id": s["war_id"], "d": json.dumps(det)})
@@ -3167,7 +3211,8 @@ def player_answer(conn, action):
         diplomacy.mark_letter_read(conn, s.get("letter") or summ.get("letter") or "")
     except Exception as exc:
         print(f"[war] summons letter read-mark skipped: {exc}")
-    return {"ok": True, "lines": lines, "answer": action}
+    return {"ok": True, "lines": lines, "answer": action,
+            "reply_letter_id": str(reply_letter_id or "")}
 
 
 # ---------------------------------------------------------------------------

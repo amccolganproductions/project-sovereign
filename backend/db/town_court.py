@@ -518,6 +518,63 @@ def witnesses_in(conn, room_id, locations, exclude=()):
         {"ids": sorted(here)})]
 
 
+_DOOM_READABLE = {
+    "acquit": "acquitted", "acquitted": "acquitted", "pardon": "pardoned", "bot": "compensation (bot)",
+    "wite": "fine (wite)", "wergild": "wergild", "gaol": "gaol", "hang": "hanging", "banish": "banishment",
+    "outlaw": "outlawry", "stocks": "the stocks", "flog": "flogging", "brand": "branding", "penance": "penance",
+    "public_penance": "public penance", "excommunicate": "excommunication", "heresy_recant": "recantation",
+    "heresy_fine": "heresy fine", "heresy_gaol": "gaol", "heresy_exile": "exile", "heresy_execution": "execution",
+    "heresy_excommunicate": "excommunication", "granted": "petition granted", "refused": "petition refused",
+}
+
+
+def write_short_memory(conn, mid, cid, summary, day, tod, *, deed_id="", about_cids=(), room_id="", importance=7):
+    """Idempotent Kuzu Law #10-safe short_term MemoryNode writer (all STRING cols populated)."""
+    if conn is None or not mid or not cid or _one(conn, "MATCH (m:MemoryNode {id: $id}) RETURN m.id", {"id": mid}):
+        return None
+    try:
+        from db import edge_memory_engine as _eme_tc
+        _eme_tc.ensure_memory_node_narrative_column(conn)
+    except Exception:
+        pass
+    conn.execute("CREATE (m:MemoryNode {id: $id, subjective_summary: $s, narrative: '', memory_type: 'short_term', current_date: $d, current_time: $t, importance: $imp, emotional_resonance: $imp, moments: '', deed_id: $did})",
+                 {"id": str(mid), "s": str(summary or ""), "d": day, "t": int(tod or 0), "imp": int(importance), "did": str(deed_id or "")})
+    conn.execute("MATCH (c:Character {id: $c}), (m:MemoryNode {id: $m}) CREATE (c)-[:HAS_MEMORY]->(m)", {"c": str(cid), "m": str(mid)})
+    for oc in sorted({str(x) for x in (about_cids or ()) if x and str(x) != str(cid)}):
+        conn.execute("MATCH (m:MemoryNode {id: $m}), (t:Character {id: $t}) CREATE (m)-[:ABOUT_CHARACTER]->(t)", {"m": str(mid), "t": oc})
+    if room_id:
+        try: conn.execute("MATCH (m:MemoryNode {id: $m}), (l:LocationNode {id: $l}) CREATE (m)-[:OCCURRED_AT]->(l)", {"m": str(mid), "l": str(room_id)})
+        except Exception: pass
+    return str(mid)
+
+
+def write_verdict_memories(conn, case, doom_key, judge_id, now_min, *, court_label="the court", place_id="", deed_id="") -> list:
+    """Write a compact 2-line verdict memory (charge, outcome, doom) on both judge and defendant."""
+    accused = str((case or {}).get("accused_id") or "")
+    if conn is None or not case or not judge_id or not accused: return []
+    import zlib
+    dkey, raw_k, now_i = canon_doom(doom_key), str(doom_key or "").strip(), int(now_min or 0)
+    doom_w = _DOOM_READABLE.get(raw_k) or _DOOM_READABLE.get(dkey) or (raw_k or dkey).replace("_", " ")
+    outcome_w = "cleared" if (reading_of(dkey) in ("cleared", "mercy") or raw_k in ("acquitted", "acquit", "granted", "heresy_cleared")) else ("petition refused" if raw_k == "refused" else "found guilty")
+    charge = str(case.get("crime") or (case.get("detail_obj") or {}).get("case_kind") or "the matter").replace("_", " ")
+    day, tod = (datetime.date.fromordinal(max(1, now_i // 1440)) if now_i >= 1440 else datetime.date(1066, 1, 1)), now_i % 1440
+    names, dead = {}, set()
+    for cid, nm, is_d in _rows(conn, "MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, coalesce(c.name, ''), coalesce(c.is_dead, false) ORDER BY c.id", {"ids": sorted({str(judge_id), accused})}):
+        names[cid] = nm or "someone"
+        if is_d: dead.add(cid)
+    j_nm, a_nm, cid_key, mids = names.get(str(judge_id), "the judge"), names.get(accused, "the accused"), str(case.get("id") or ""), []
+    for who, other, summary in (
+        (str(judge_id), accused, f"Court ruling ({court_label}): I judged {a_nm} on a charge of {charge}.\nOutcome: {outcome_w}; doom: {doom_w}."),
+        (accused, str(judge_id), f"Court ruling ({court_label}): {j_nm} judged me on a charge of {charge}.\nOutcome: {outcome_w}; doom: {doom_w}."),
+    ):
+        if who and who not in dead and not (who == accused and accused == str(judge_id)):
+            try:
+                m_id = write_short_memory(conn, f"mem_verdict_{zlib.crc32(f'{cid_key}|{dkey}|{who}'.encode()):08x}", who, summary, day, tod, deed_id=deed_id, about_cids=[other], room_id=place_id)
+                if m_id: mids.append(m_id)
+            except Exception as exc: print(f"[court] verdict memory skipped for {who}: {exc}")
+    return mids
+
+
 def record_judgement(conn, case, doom_key, actor_id, now_min, court_facts, place_id="",
                      witnesses=(), teach_doers=True, fort_id="", county_id=""):
     """THE ONE MINT of a case's public `judgement` deed (actor the judge, victim the doomed): its id per
@@ -556,6 +613,11 @@ def record_judgement(conn, case, doom_key, actor_id, now_min, court_facts, place
                        facts=facts, deed_id=did_want, witnesses=witnesses,
                        teach_doers=teach_doers)
     if did and fresh:
+        try:
+            _cl = {"town": "town court", "keep": "keep moot", "church": "church court", "shire": "shire court"}.get(
+                next((str(f)[6:] for f in (court_facts or ()) if str(f).startswith("court:")), "moot"), "court")
+            write_verdict_memories(conn, case, dkey, actor_id, now_min, court_label=_cl, place_id=place_id, deed_id=did)
+        except Exception as exc: print(f"[town-court] verdict memories skipped ({case.get('id')}): {exc}")
         # FR4 [5] (P1-5): a stocks / lash staged on the green BEFORE this record existed was not told the
         # lord (public_justice.stage waits for the judgement deed); the word goes now, carrying it
         try:
@@ -568,7 +630,8 @@ def record_judgement(conn, case, doom_key, actor_id, now_min, court_facts, place
     return did
 
 
-def witness_judgement(conn, ev_id, case, doom_key, pid, now_min, locations, room_id):
+def witness_judgement(conn, ev_id, case, doom_key, pid, now_min, locations, room_id,
+                      *, thin_proof=False):
     """A doom spoken from the chair of the lord's moot (`ev_moot_*`) or a town court (`ev_towncourt_*`):
     record the public `judgement` deed (actor the judge, victim the doomed) and let the written living
     souls standing in that hall SEE it (`via='saw'`), then teach everyone in the hall the case's crime
@@ -588,8 +651,12 @@ def witness_judgement(conn, ev_id, case, doom_key, pid, now_min, locations, room
     accused = case.get("accused_id") or ""
     hall_present = witnesses_in(conn, room_id, locations)
     witnesses = [w for w in hall_present if w not in (pid, accused)]
+    court_facts = ["court:town" if town else "court:keep"]
+    if (thin_proof or (case.get("detail_obj") or {}).get("thin_proof_doom")) \
+            and dkey not in ("acquit", "pardon", "bind_over"):
+        court_facts.append("thin_proof")
     # (a) Record judgement first so hall reactors judge by their prior belief on the crime deed
-    did = record_judgement(conn, case, dkey, pid, now_min, ["court:town" if town else "court:keep"],
+    did = record_judgement(conn, case, dkey, pid, now_min, court_facts,
                            place_id=room_id or "", witnesses=witnesses)
     if not did:
         return None

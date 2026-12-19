@@ -888,6 +888,8 @@ def _log_lane(kind, cid, name, text, now_min, target=None, applied=None, room=No
             "challenge": None, "kind": kind,
             "room": room,
             "acts": acts or None})
+        if kind == "scene" and applied == "scene:close" and cid:
+            clear_state_note(conn or getattr(_main_live(), "conn", None), cid, now_min)
     except Exception:
         pass
 
@@ -1128,6 +1130,8 @@ def forget_player(conn=None, old_pid=None, new_pid=None):
     with _PUMP_LOCK:
         _sighted_by_lord.clear()
         _last_star_sweep["day"] = -1
+        _last_insp_rot["day"] = -1
+        _last_insp_rot["conn"] = 0
         _room_waiters.clear()
         _pending_knocks.clear()
         for cid in (old_pid, new_pid):
@@ -1266,12 +1270,34 @@ def _heat_of(ctx):
     return int((ctx or {}).get("stress") or 0) - _resting_point(ctx)
 
 
+_SCHEME_NATURE = frozenset({"Deceitful", "Schemer", "Vengeful", "Ambitious"})
+
+
 def _dark_heat_prob(heat):
+    """Smooth stress-heat curve [0.15, 1.0] for no-LLM understudy weighting."""
     return max(0.15, min(1.0, 0.15 + float(heat) / 40.0))
 
 
-def _dark_offer_open(cid, day, kind, heat):
-    return de.h01(f"{cid}|{int(day)}|{kind}") < _dark_heat_prob(heat)
+def _scheme_offer_open(traits, heat, *, mood=None, grudge=None, energy=None,
+                       jealousy=None):
+    """Deterministic state-driven unlock for `begin_scheme` (no daily RNG gate).
+
+    Requires enough energy to launch a multi-day scheme plus at least one real
+    catalyst: scheming/vengeful/ambitious nature, angry mood, active jealousy
+    confrontation heat (>=35), or stress meaningfully above resting point (+15).
+    """
+    if energy is not None and float(energy) < 20.0:
+        return False
+    tset = set(traits or ())
+    if tset & _SCHEME_NATURE:
+        return True
+    if str(mood or "").strip().lower() == "angry":
+        return True
+    if str((grudge or {}).get("over") or "") == "jealousy":
+        return True
+    if isinstance(jealousy, dict) and int(jealousy.get("heat") or 0) >= 35:
+        return True
+    return int(heat or 0) >= 15
 
 
 def _has_trait(ctx, name):
@@ -1661,6 +1687,9 @@ def _duty_parts(member, hour, day_key):
         words = None
         if role and not str(role).startswith("@"):
             words = str(role).replace("_", " ")
+        if act and member.get("gender"):
+            from db import snapshot_facts as _sf_dp
+            act = _sf_dp.gender_activity(act, member.get("gender"))
         return act, words
     except Exception:
         return None, None
@@ -2364,6 +2393,7 @@ def seed_inner_circle_stars(conn):
 
 # The daily star sweep's memory (game-day ordinal of the last run).
 _last_star_sweep = {"day": -1}
+_last_insp_rot = {"day": -1, "conn": 0}
 
 # WHAT IS URGENT FOR WHOM, as of the latest priority_queue (the conductor's
 # rounds, phase 2): cid -> frozenset of (kind, token) pairs, one per urgent thing
@@ -2640,6 +2670,12 @@ def priority_queue(conn, fort_id, roster, player_id, locations, now_min):
     except Exception as _aex:
         print(f"[league] ailments skipped: {_aex}")
         ailment_bumps = {}
+    withdrawal_cids = set()
+    try:
+        if _league_cands:
+            from db import temp_traits_engine as _tte_wd
+            withdrawal_cids = _tte_wd.withdrawal_set(conn, _league_cands, now_min)
+    except Exception: pass
 
     # Accused or bound over in an open case: ONE read over the league's own
     # candidates (justice_engine.open_cases loads every open case in the world,
@@ -2906,6 +2942,7 @@ def priority_queue(conn, fort_id, roster, player_id, locations, now_min):
         if _ail_pts:
             urgency += _ail_pts
             why.append("an ailment untreated")
+        if m["cid"] in withdrawal_cids: urgency += 4; why.append("craving drink in withdrawal")
         if m["cid"] in accused_cids:
             urgency += 5
             why.append("a case against her")
@@ -3023,9 +3060,10 @@ def _flatten_memories(recs):
     short-term (newest first), then the ten strongest long-term. Each item
     carries its own date in front (db/when.py) - the date was always fetched
     and then dropped, so a month-old grudge read like this morning's."""
-    from db import when as _when
-    out = [_when.dated(str(r["text"])[:200], r["date"]) for r in recs["short"]]
-    out.extend(_when.dated(str(r["text"])[:200], r["date"])
+    from db import when as _when, snapshot_facts as _sf_fm
+    _c = lambda s: _sf_fm.trim_clean(_sf_fm.strip_leading_beats(s), 200)
+    out = [_when.dated(_c(r["text"]), r["date"]) for r in recs["short"]]
+    out.extend(_when.dated(_c(r["text"]), r["date"])
                for r in recs["long"][:10])
     return out
 
@@ -3098,6 +3136,9 @@ def _kin_in_fort(conn, cid, roster_by_cid):
         ("sibling", "MATCH (a:Character {id: $id})-[:IS_CHILD_OF]->(p:Character)"
                     "<-[:IS_CHILD_OF]-(b:Character) "
                     "RETURN b.id, b.name, b.gender"),
+        ("sibling", "MATCH (p:Character)-[:IS_PARENT_OF]->(a:Character {id: $id}) "
+                    "MATCH (p)-[:IS_PARENT_OF]->(b:Character) "
+                    "RETURN b.id, b.name, b.gender"),
     )
     kin, seen = [], {cid}
     for rel, q in queries:
@@ -3116,32 +3157,121 @@ def _kin_in_fort(conn, cid, roster_by_cid):
     return kin
 
 
+_SECRET_RIDE_KINDS = frozenset({"spy_on_realm", "covert_outing", "forge_pretext"})
+_OPEN_RIDE_KINDS = frozenset({
+    "inspect_county", "inspect_garrison", "border_recon", "circuit_eyre",
+    "pastoral_visitation", "embassy", "convert_county", "convert_court",
+    "servant_errand", "knight_patrol",
+})
+
+
 def travelling_roster(conn, fort_id):
     """Fort-wide shared knowledge: who of THIS fort is away travelling and
-    roughly when back — so nobody hunts (or speaks of as present) someone who
-    isn't here. From the guest-visit ledger (home fort + return day). Loose
-    ETA, never a precise clock."""
-    out = []
+    roughly when back — guest visits, `start_errand` / inspection /
+    `knight_patrol` / `servant_errand` journeys, and active travelling
+    officer missions. Secret Spymaster rides read 'out on business'."""
+    out, seen = [], set()
     try:
         now_ord = de.date_of_abs(de.now_abs(conn)).toordinal()
     except Exception:
         now_ord = None
     try:
+        from db import finance_engine as _fe_tr
+        missions = list(((_fe_tr._load_state(conn) or {}).get("missions")) or ())
+    except Exception:
+        missions = []
+    m_by_id = {m["id"]: m for m in missions if isinstance(m, dict) and m.get("id")}
+
+    def _eta(days):
+        if days is None: return ""
+        d = max(0, int(days))
+        return f"back in about {d} day{'s' if d != 1 else ''}" if d else "due back any day"
+
+    def _veiled(rec, mk, cid, vis=None):
+        if rec.get("secret") or rec.get("covert") or (vis or {}).get("secret") or mk in _SECRET_RIDE_KINDS:
+            return True
+        if rec.get("public") is False and mk not in _OPEN_RIDE_KINDS:
+            r = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.roles", {"c": cid})
+            return bool(r and r[0] and "Spymaster" in r[0])
+        return False
+
+    def _add(cid, name, back_in, dest="", veiled=False):
+        if cid and cid not in seen:
+            seen.add(cid)
+            out.append({"cid": cid, "name": name or _tale_name(conn, cid) or "someone",
+                        "back_in": back_in, "dest": "" if veiled else (dest or ""),
+                        "veiled": bool(veiled)})
+
+    # 1. Guest stays (including landed start_errand visits).
+    try:
         from db import noble_travel
-        # _load_visits takes no argument (it reads on noble_travel's own conn): the old
-        # `_load_visits(conn)` raised a TypeError every call, so this list was always empty
         for v in noble_travel._load_visits():
-            if v.get("home") != fort_id or not v.get("leader"):
+            cid = v.get("leader")
+            if v.get("home") != fort_id or not cid:
                 continue
-            back = ""
-            if now_ord is not None and v.get("depart_day"):
-                days = max(0, int(v["depart_day"]) - now_ord)
-                back = (f"back in about {days} day{'s' if days != 1 else ''}"
-                        if days else "due back any day")
-            out.append({"cid": v["leader"], "name": v.get("name") or "someone",
-                        "back_in": back})
+            mk = (m_by_id.get(v.get("mission_id") or "") or {}).get("kind") or ""
+            if _veiled(v, mk, cid):
+                _add(cid, v.get("name"), "out on business", veiled=True)
+            else:
+                days = max(0, int(v["depart_day"]) - now_ord) if (now_ord is not None and v.get("depart_day")) else None
+                dest, eta = _room_name_of(conn, v.get("dest")) or "", _eta(days)
+                _add(cid, v.get("name"), f"at {dest}, {eta}" if (dest and eta) else (f"at {dest}" if dest else eta), dest=dest)
     except Exception:
         pass
+
+    # 2. Active road journeys (start_errand, inspection, knight_patrol, servant_errand).
+    try:
+        jr = _one(conn, "MATCH (g:GameState) RETURN g.journeys")
+        js = json.loads(jr[0]) if (jr and jr[0]) else []
+    except Exception:
+        js = []
+    for j in (js if isinstance(js, list) else ()):
+        if not isinstance(j, dict) or j.get("dissolved") or j.get("is_player"):
+            continue
+        vis, err, jk = j.get("visit") or {}, j.get("errand") or {}, str(j.get("kind") or "")
+        home_f = (vis.get("home") or j.get("home_fort") or err.get("origin_fort")
+                  or (j.get("to") if jk == "npc_return" else j.get("from")))
+        cid = j.get("char_id") or vis.get("leader")
+        if not cid or (home_f != fort_id and j.get("home_keep") != fort_id):
+            continue
+        m = m_by_id.get(j.get("mission_id") or vis.get("mission_id") or "") or {}
+        mk = j.get("mission_kind") or m.get("kind") or jk
+        if _veiled(j, mk, cid, vis):
+            _add(cid, j.get("char_name") or vis.get("name"), "out on business", veiled=True)
+            continue
+        itin = j.get("itinerary") or []
+        rem_d = (max(0, len(itin) - int(j.get("leg_index") or 0)) if itin
+                 else (max(0, int(j.get("minutes_total") or 0) - int(j.get("minutes_done") or 0)) + 719) // 1440 if j.get("minutes_total")
+                 else (max(0, int(m.get("home_day") or m.get("due_day")) - now_ord)
+                       if (now_ord is not None and (m.get("home_day") or m.get("due_day"))) else None))
+        eta = _eta(rem_d)
+        if jk == "knight_patrol":
+            dest = ", ".join(str(w) for w in (j.get("waypoint_names") or ()) if w)[:48] or _room_name_of(conn, j.get("county_id")) or ""
+            back = f"on patrol ({dest}), {eta}" if (dest and eta) else (f"on patrol ({dest})" if dest else eta or "on patrol")
+        elif jk == "npc_return":
+            dest, back = _room_name_of(conn, fort_id) or "", (f"returning home, {eta}" if eta else "returning home")
+        else:
+            dest = _room_name_of(conn, j.get("to") or vis.get("dest") or err.get("town")) or ""
+            back = f"riding to {dest}, {eta}" if (dest and eta) else (f"riding to {dest}" if dest else eta)
+        _add(cid, j.get("char_name") or vis.get("name"), back, dest=dest)
+        if jk == "knight_patrol":
+            for scid in ((j.get("party") or {}).get("companions") or ()):
+                _add(scid, None, back, dest=dest)
+
+    # 3. Road-less active travelling officer missions (fallback).
+    for m in missions:
+        if not isinstance(m, dict) or m.get("state") not in ("running", "recalling") or m.get("home_fort") != fort_id:
+            continue
+        cid, mk = m.get("officer_cid"), str(m.get("kind") or "")
+        if not cid or not (m.get("travel") or mk in _OPEN_RIDE_KINDS or mk in _SECRET_RIDE_KINDS):
+            continue
+        if _veiled(m, mk, cid):
+            _add(cid, None, "out on business", veiled=True)
+        else:
+            dest = _room_name_of(conn, m.get("dest_fort") or m.get("county_id") or m.get("target_tid")) or ""
+            rem_d = max(0, int(m.get("home_day") or m.get("due_day")) - now_ord) if (now_ord is not None and (m.get("home_day") or m.get("due_day"))) else None
+            eta = _eta(rem_d)
+            _add(cid, None, f"away at {dest}, {eta}" if (dest and eta) else (f"away at {dest}" if dest else eta), dest=dest)
     return out
 
 
@@ -3368,6 +3498,92 @@ def _talk_in_the_room(conn, cid, room, locations, player_id, player_name,
     return talks, people
 
 
+_OFFICER_WORKPLACE_ROLE = {
+    "steward": "counting", "seneschal": "counting", "marshal": "armoury",
+    "chamberlain": "wardrobe", "chaplain": "chapel",
+    "advisor": "council", "chancellor": "council", "spymaster": "council",
+}
+_FEM_TIER_TITLE = {"Emperor": "Empress", "King": "Queen", "Duke": "Duchess",
+                   "Count": "Countess", "Earl": "Countess", "Baron": "Baroness"}
+
+
+def _officer_workplace_room(conn, fort_id, cid, role_key=None):
+    """(room_id, room_name) for an officer's primary keep workplace, or (None, None)."""
+    if not conn or not fort_id or not cid: return None, None
+    try:
+        rk = role_key
+        if not rk:
+            r = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.roles", {"id": cid})
+            from db import household_generator as _hg_wp
+            rk = _hg_wp.role_key_of(list(r[0] or [])) if r else None
+        wp_role = _OFFICER_WORKPLACE_ROLE.get(rk or "")
+        by_role, _ = _castle_pools(conn, fort_id)
+        if wp_role and by_role.get(wp_role):
+            rid = by_role[wp_role][0]
+            if nm := _room_name_of(conn, rid): return rid, nm
+        from db import workplace as _wp_mod
+        wid = _wp_mod.workplace_of(conn, cid)
+        if wid and fort_of_room(conn, wid) == fort_id and (nm := _room_name_of(conn, wid)):
+            return wid, nm
+    except Exception: pass
+    return None, None
+
+
+def _player_ruler_info(conn, player_id):
+    """(name, gender, female_title_or_None, dob) for the player ruler."""
+    p_row = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.name, coalesce(c.gender, ''), c.dob", {"id": player_id})
+    pname = (p_row[0] if p_row else None) or "the lord"
+    pgender = str(p_row[1] or "") if p_row else ""
+    pdob = p_row[2] if p_row else None
+    ptitle = None
+    if pgender.lower().startswith("f") and player_id:
+        try:
+            from db import lieges as _lg_pr
+            tid = _lg_pr.top_title(conn, player_id)
+            trow = _one(conn, "MATCH (t:TitleNode {id: $t}) RETURN coalesce(t.tier, ''), coalesce(t.name, '')", {"t": tid}) if tid else None
+            tier, tnm = (str(trow[0] or ""), str(trow[1] or "")) if trow else ("", "")
+            ptitle = _FEM_TIER_TITLE.get(tier) or next(
+                (lbl for pfx, lbl in (("Empire of ", "Empress"), ("Kingdom of ", "Queen"), ("Duchy of ", "Duchess"),
+                                      ("County of ", "Countess"), ("Earldom of ", "Countess"), ("Barony of ", "Baroness"))
+                 if tnm.startswith(pfx)), "Lady")
+        except Exception: ptitle = "Lady"
+    return pname, pgender, ptitle, pdob
+
+
+def _pinned_targets(conn, cid, roster, player_id, note_from_earlier, live_goals, my_arc, my_note, away_all):
+    """Reachable roster souls explicitly named in YOUR NOTE, active YOUR PLOT, or unresolved pursuits."""
+    rbc = {m["cid"]: m for m in roster if m["cid"] not in (cid, player_id) and m["cid"] not in away_all}
+    pinned, seen = [], set()
+    def _add(tcid):
+        if tcid and tcid in rbc and tcid not in seen:
+            seen.add(tcid); pinned.append({"cid": tcid, "name": rbc[tcid]["name"]})
+    try:
+        from db import plots as _pl_pin
+        for p in _pl_pin.plots_of(conn, cid, roles=("leader", "recruit"), active_only=True) or ():
+            _add(str(p.get("target_id") or ""))
+            if str(p.get("leader_id") or "") != cid: _add(str(p.get("leader_id") or ""))
+    except Exception: pass
+    if my_arc and my_arc.get("target_id"): _add(str(my_arc["target_id"]))
+    for g in live_goals or ():
+        if isinstance(g, dict) and g.get("state") == "open": _add(str(g.get("whom_id") or ""))
+    for k in ("search", "follow", "pending_scene"):
+        if isinstance(rec := (my_note or {}).get(k), dict): _add(str(rec.get("t_cid") or ""))
+    ntxt = (note_from_earlier.get("text") if isinstance(note_from_earlier, dict) else note_from_earlier) or ""
+    if ntxt:
+        nlow, first_counts = ntxt.lower(), {}
+        for m in rbc.values():
+            fn = (m.get("name") or "").split()[0].lower() if m.get("name") else ""
+            if len(fn) >= 3: first_counts[fn] = first_counts.get(fn, 0) + 1
+        for m in rbc.values():
+            nm = (m.get("name") or "").strip()
+            if not nm: continue
+            fn = nm.split()[0].lower()
+            if (re.search(r"(?<!\w)" + re.escape(nm.lower()) + r"(?!\w)", nlow)
+                    or (len(fn) >= 3 and first_counts.get(fn) == 1 and re.search(r"(?<!\w)" + re.escape(fn) + r"(?!\w)", nlow))):
+                _add(m["cid"])
+    return pinned, seen
+
+
 def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
                       now_min, is_town=False):
     row = _one(conn,
@@ -3399,9 +3615,14 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     member_piety = int(row[5]) if row else 50
     member_stress = int(row[6]) if row else 0
 
+    away_list = travelling_roster(conn, fort_id)
+    riders = _journey_riders()
+    away_all = ({a.get("cid") for a in away_list if a.get("cid")} | riders) - {member["cid"]}
+
     room = locations.get(member["cid"])
     co_roster = [m for m in roster
-                 if m["cid"] != member["cid"] and locations.get(m["cid"]) == room]
+                 if m["cid"] != member["cid"] and m["cid"] not in away_all
+                 and locations.get(m["cid"]) == room]
     _out_scene = None
     _lord_near_out = None
     if room:
@@ -3533,21 +3754,29 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         except Exception:
             pass
 
-    if not grudge:
-        # JEALOUSY J2: a soul whose HEAT about a beloved reaches the confrontation line may go and have it out
-        # with that beloved - no already-negative regard needed (a loving wife may confront). The words are her
-        # own turn; this only makes the beloved a target she can see. Heat is read from what she saw or heard.
-        try:
-            from db import jealousy_heat as _jh
-            _jt = _jh.confront_target(conn, member["cid"])
-            if _jt and not _admired(_jt[0]):
+    # JEALOUSY J2: compute unconditionally so burning jealousy always enters ctx.
+    jealousy = None
+    try:
+        from db import jealousy_heat as _jh
+        _jt = _jh.confront_target(conn, member["cid"])
+        if _jt:
+            _j0 = (_jh.prompt_data(conn, member["cid"]) or [None])[0]
+            if _j0:
+                jealousy = {"beloved_cid": _j0["beloved"], "beloved_name": _j0.get("beloved_name") or "",
+                            "rival_cid": _j0.get("rival") or "", "rival_name": _j0.get("rival_name") or "",
+                            "heat": int(_j0.get("heat") or 0), "band": _j0.get("band") or _jh.band_of(int(_j0.get("heat") or 0))}
+            else:
+                _jn = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.name", {"c": _jt[0]})
+                jealousy = {"beloved_cid": _jt[0], "beloved_name": (_jn[0] if _jn else "") or "",
+                            "rival_cid": "", "rival_name": "", "heat": int(_jt[1] or 0),
+                            "band": _jh.band_of(int(_jt[1] or 0))}
+            if not grudge and not _admired(_jt[0]):
                 _is_pl = bool(player_id) and _jt[0] == player_id
                 if _is_pl or _jt[0] in roster_by_cid:
-                    _jn = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.name", {"c": _jt[0]})
-                    grudge = {"cid": _jt[0], "name": (_jn[0] if _jn else "") or "someone",
+                    grudge = {"cid": _jt[0], "name": jealousy["beloved_name"] or "someone",
                               "over": "jealousy", "is_player": _is_pl}
-        except Exception as _jx:
-            print(f"[snapshot] jealousy confrontation skipped: {_jx}")
+    except Exception as _jx:
+        print(f"[snapshot] jealousy skipped: {_jx}")
 
     # THE OTHER TWO BONDS. IS_RIVAL has been read here since the first day
     # and IS_FRIEND / IS_LOVER never were, so a soul's dearest company and
@@ -3591,15 +3820,41 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     kin_here = [k for k in kin_all if k["cid"] in roster_by_cid]
     kin_ids = {k["cid"] for k in kin_here}
 
-    # THE CROWDED ROOM (idle v2). `co_roster` is cut below - the first 8 for
-    # the drawn-to scan, the first 6 for the people she is shown - and the
-    # roster's own order is arbitrary (by cid), so in a full hall the cut could
-    # drop her lover or her son and keep six strangers. Order it by who
-    # matters to HER first: spouse, lover, kin, friend, the one who wronged
-    # her, a face that draws her eye (attraction at the flames scan's own bar
-    # of 50) - then by how strongly she feels (|her own opinion|, either
-    # way), then cid, so the order is stable. Two batched reads, none when she
-    # is alone.
+    note_from_earlier = None
+    n_row = _one(conn,
+                 "MATCH (m:MemoryNode {id: $id}) "
+                 "RETURN m.subjective_summary, m.current_date, m.current_time",
+                 {"id": f"mem_plan_{member['cid']}"})
+    if n_row and n_row[0] and not aim_is_stale(n_row[1], n_row[2], now_min):
+        try:
+            written = de.abs_of(n_row[1], n_row[2] or 0) if n_row[1] else now_min
+        except Exception:
+            written = now_min
+        note_from_earlier = {"text": n_row[0],
+                             "hours_ago": max(0, (now_min - written) // 60)}
+    state_note_text = None
+    _sn_row = _one(conn,
+                   "MATCH (m:MemoryNode {id: $id}) "
+                   "RETURN m.subjective_summary, m.current_date, m.current_time",
+                   {"id": f"mem_state_{member['cid']}"})
+    if _sn_row and _sn_row[0] and not state_is_stale(_sn_row[1], _sn_row[2], now_min, cid=member["cid"]):
+        state_note_text = str(_sn_row[0]).strip() or None
+    your_purposes, _lg = None, []
+    try:
+        from db.goals import live_goals, render_goal_lines, GOAL_HEADER
+        _lg = live_goals(conn, member["cid"], now_min)
+        if _lg:
+            _glines = render_goal_lines(_lg)
+            if _glines:
+                your_purposes = [GOAL_HEADER] + _glines
+    except Exception as _gex:
+        print(f"[goals] snapshot live_goals failed for {member['cid']}: {_gex}")
+    my_note = _notes.get(member["cid"], {})
+    pinned, pinned_ids = _pinned_targets(
+        conn, member["cid"], roster, player_id, note_from_earlier, _lg, my_arc, my_note, away_all)
+
+    # THE CROWDED ROOM (idle v2). Pinned note/plot/pursuit targets first (-1),
+    # then bonded/strong-feeling souls (0), then everyone else (1).
     if len(co_roster) > 1:
         _co_ids = [m["cid"] for m in co_roster]
         try:
@@ -3613,6 +3868,8 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
 
         def _co_key(m):
             c = m["cid"]
+            if c in pinned_ids:
+                return (-1, -abs(_co_op.get(c, 0)), str(c))
             tied = bool((spouse and c == spouse.get("cid"))
                         or (lover and c == lover["cid"])
                         or c in kin_ids or c in friend_ids
@@ -3646,28 +3903,38 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     except Exception as _flx:
         print(f"[actor] minor fence failed closed (flames): {_flx}")
         _barred_fl = set(_fl_ids)
+    _fl_orient = _orientation_map(conn, member["cid"], [o["cid"] for o in co_roster[:8]])
+    _blood_kin_fl = {k["cid"] for k in kin_all if k.get("tie") not in _sf._SPOUSE_WORDS}
     flames = []
     for other in co_roster[:8]:
         try:
             if other["cid"] in _barred_fl:
                 continue
             rel = de._pair_relations(conn, member, other)
-            if rel["a_to_b"]["attraction"] < 50:
+            att = rel["a_to_b"]["attraction"]
+            nuanced_fl = (other["cid"] in _blood_kin_fl
+                          or _fl_orient.get(other["cid"]) is False)
+            if att < (60 if nuanced_fl else 50):
                 continue
             if not _rapport(conn, member["cid"], other["cid"]):
                 # A face that draws the eye is a MEETING to make, not yet a
                 # courtship (M5): met and spoken-with come first — the
                 # stranger nudge below points the way instead.
                 continue
-            flames.append({"cid": other["cid"], "name": other["name"]})
+            _fe = {"cid": other["cid"], "name": other["name"]}
+            if nuanced_fl:
+                _fe["conflicted"] = True
+            flames.append(_fe)
         except Exception:
             continue
     flame = None
     if lover and lover["cid"] not in _barred_fl \
             and any(m["cid"] == lover["cid"] for m in co_roster):
         flame = {"cid": lover["cid"], "name": lover["name"]}
-    elif flames:
-        flame = dict(flames[0])
+    else:
+        _direct_fl = next((f for f in flames if not f.get("conflicted")), None)
+        if _direct_fl:
+            flame = dict(_direct_fl)
 
     # The admiration shield holds for the lord too: one who looks up to him
     # does not carry a grudge to his door, rivalry or no.
@@ -3692,7 +3959,8 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     # strangers worth meeting. `locations` knows them; the roster does not.
     guests_here = [gcid for gcid, groom in list((locations or {}).items())
                    if groom == room and gcid != member["cid"]
-                   and gcid != player_id and gcid not in roster_by_cid]
+                   and gcid != player_id and gcid not in roster_by_cid
+                   and gcid not in away_all]
     if _out_scene and guests_here:
         _near_g, _ = _outdoor_earshot_ids(
             conn, _out_scene, member["cid"], guests_here,
@@ -3766,7 +4034,10 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
             elif op <= -25:
                 tags.append("misliked by you")
         if att >= 50 and c not in kin_ids and c != (spouse or {}).get("cid"):
-            tags.append("fair in your eyes")
+            _co_ori = (_fl_orient[c] if c in _fl_orient
+                       else _orientation_map(conn, member["cid"], [c]).get(c))
+            if _co_ori is not False:
+                tags.append("fair in your eyes")
         shown = cname
         if stranger:
             # Sight before names: station, sex, rough age, build — honest
@@ -3803,12 +4074,12 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
                         "ORDER BY m.importance DESC, m.current_date DESC, m.id LIMIT 1",
                         {"a": member["cid"], "b": c})
             if mrow and mrow[0]:
-                mem = str(mrow[0])[:120]
+                mem = _sf.trim_clean(_sf.strip_leading_beats(mrow[0]), 120)
                 mems_left -= 1
         co_present.append({"cid": c, "name": cname, "shown": shown,
                            "stranger": stranger, "tags": tags, "memory": mem})
-    p_row = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.name", {"id": player_id})
-    player_name = (p_row[0] if p_row else None) or "the lord"
+    player_name, player_gender, player_title, _player_dob = _player_ruler_info(conn, player_id)
+    player_age = _sf.years_between(_player_dob, de.date_of_abs(now_min)) if _player_dob else None
     player_room = locations.get(player_id)
     player_visible_here = bool(
         player_room and player_room == room
@@ -3816,38 +4087,6 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         and not _player_hidden_from(conn, member["cid"], player_id))
     if player_visible_here:
         co_present.append({"cid": player_id, "name": player_name, "is_player": True})
-
-    note_from_earlier = None
-    n_row = _one(conn,
-                 "MATCH (m:MemoryNode {id: $id}) "
-                 "RETURN m.subjective_summary, m.current_date, m.current_time",
-                 {"id": f"mem_plan_{member['cid']}"})
-    if n_row and n_row[0] and not aim_is_stale(n_row[1], n_row[2], now_min):
-        try:
-            written = de.abs_of(n_row[1], n_row[2] or 0) if n_row[1] else now_min
-        except Exception:
-            written = now_min
-        note_from_earlier = {"text": n_row[0],
-                             "hours_ago": max(0, (now_min - written) // 60)}
-
-    state_note_text = None
-    _sn_row = _one(conn,
-                   "MATCH (m:MemoryNode {id: $id}) "
-                   "RETURN m.subjective_summary, m.current_date, m.current_time",
-                   {"id": f"mem_state_{member['cid']}"})
-    if _sn_row and _sn_row[0] and not state_is_stale(_sn_row[1], _sn_row[2], now_min):
-        state_note_text = str(_sn_row[0]).strip() or None
-
-    your_purposes = None
-    try:
-        from db.goals import live_goals, render_goal_lines, GOAL_HEADER
-        _lg = live_goals(conn, member["cid"], now_min)
-        if _lg:
-            _glines = render_goal_lines(_lg)
-            if _glines:
-                your_purposes = [GOAL_HEADER] + _glines
-    except Exception as _gex:
-        print(f"[goals] snapshot live_goals failed for {member['cid']}: {_gex}")
 
     # WHAT THIS SOUL DECIDED LATELY (the decision ledger, db/decisions.py): DATA lines, [] for
     # most souls (a cached adjacency walk per day), rendered beside the purposes by _decide_llm.
@@ -3865,19 +4104,14 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     # same fort, awake, not riding the roads. (Revalidated again at execute.)
     hour = (now_min % 1440) // 60
     day_key = de.date_of_abs(now_min).isoformat()
-    riders = _journey_riders()
 
     def _seekable(cid):
         m = roster_by_cid.get(cid)
-        return bool(m) and cid not in riders and not _is_asleep(m, hour, day_key)
+        return bool(m) and cid not in away_all and not _is_asleep(m, hour, day_key)
 
     people = []
-    # The lover and the friends go in AFTER the grudge and the flame and
-    # BEFORE the kin — they are whom an hour of one's own is spent on, and
-    # nothing else put them where _resolve_target could find them, so a
-    # soul who said "I go to find Aelfwine" was answered with a stranger.
-    # The cap rises 4 -> 6 to make room for them beside the kin.
-    for cand in ([grudge] if grudge else []) + ([flame] if flame else []) \
+    # Pinned note/plot/pursuit targets first, then grudge/flame/lover/friends/kin.
+    for cand in pinned + ([grudge] if grudge else []) + ([flame] if flame else []) \
             + ([lover] if lover else []) + friends + kin_here[:2]:
         if cand and cand["cid"] not in {p["cid"] for p in people} \
                 and _seekable(cand["cid"]):
@@ -3907,8 +4141,6 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         overrides = _de2.live_overrides(conn, fort_id)
     except Exception:
         overrides = {}
-
-    my_note = _notes.get(member["cid"], {})
 
     # The post (letters epic M5): an unanswered letter in their hands takes
     # this turn; otherwise — if the day's ledger allows — the hour may be
@@ -3968,21 +4200,17 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     public_faith_desc = "Catholicism"
     secret_faith_desc = None
     moral_shortfalls = []
-    # A mood is what the soul WEARS now: it lives in main.character_moods
-    # (set by a parley's [mood:x], or by the break/relief lanes), and there
-    # is none until one is set - None says so, "steady" would be a claim.
-    # (This block used to call affect.get_mood, which does not exist; the
-    # AttributeError aborted everything below it, so neither the mood nor the
-    # described traits ever filled.)
-    current_mood = None
-    try:
-        _mm = _main_live()
-        if _mm is not None:
-            current_mood = ((getattr(_mm, "character_moods", None) or {})
-                            .get(member["cid"]) or None)
-    except Exception:
-        current_mood = None
+    v_traits = (list(row[10] or []) if row and len(row) > 10 else []) or list(member["traits"])
+    h_traits = list(row[11] or []) if row and len(row) > 11 else []
+    p_traits = list(row[12] or []) if row and len(row) > 12 else []
+    active_temps, in_withdrawal = [], False
     traits_with_desc = sorted(member["traits"])
+    try:
+        from db import temp_traits_engine as _tte
+        active_temps = _tte.get_active_temp_traits(conn, member["cid"], now_min)
+        in_withdrawal = any(t.get("trait") == "Withdrawal" for t in active_temps)
+    except Exception:
+        active_temps = []
     try:
         from db import soul as _soul_mod
         # load_soul wants the `soul` COLUMN's JSON (row[4], as the likes /
@@ -4016,29 +4244,53 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
 
         # The traits live in the Character COLUMNS (the soul sheet carries
         # none of them), exactly as the trait-play lines read them below.
-        v_traits = (sheet.get("visible_traits")
-                    or (list(row[10] or []) if row and len(row) > 10 else [])
-                    or list(member["traits"]))
-        h_traits = (sheet.get("hidden_traits")
-                    or (list(row[11] or []) if row and len(row) > 11 else []))
-        p_traits = (sheet.get("physical_traits")
-                    or (list(row[12] or []) if row and len(row) > 12 else []))
+        v_traits = sheet.get("visible_traits") or v_traits
+        h_traits = sheet.get("hidden_traits") or h_traits
+        p_traits = sheet.get("physical_traits") or p_traits
         traits_with_desc = (
             [_soul_mod.trait_desc_you(t) for t in v_traits] +
             [f"{_soul_mod.trait_desc_you(t)} [hidden]" for t in h_traits] +
             [f"{_soul_mod.trait_desc_you(t)} [physical]" for t in p_traits]
         )
-        from db import temp_traits_engine as _tte
-        active_temps = _tte.get_active_temp_traits(conn, member["cid"], now_min)
+        from db import temp_traits_engine as _tte2
         for tt in active_temps:
-            # The card WITH its detail (a torn throat, not agony in general):
-            # temp_traits_engine's one renderer for a temp card.
-            t_str = _tte.temp_trait_desc_you(tt)
+            t_str = _tte2.temp_trait_desc_you(tt)
             if t_str not in traits_with_desc:
                 traits_with_desc.append(t_str)
     except Exception as _ex:
         print(f"[snapshot] rich profile skipped for {member.get('name')}: "
               f"{_ex}")
+    current_mood = None
+    try:
+        _mm = _main_live()
+        if _mm is not None and hasattr(_mm, "mood_for"):
+            current_mood = _mm.mood_for(
+                {"id": member["cid"], "visible_traits": v_traits, "hidden_traits": h_traits,
+                 "stress": member_stress, "outlook": int(row[13]) if row else 50,
+                 "temp_traits": json.dumps(active_temps)}, now_min) or None
+        elif _mm is not None:
+            current_mood = (getattr(_mm, "character_moods", None) or {}).get(member["cid"]) or None
+    except Exception:
+        current_mood = None
+    temp_states = []
+    for _nt in _sf.non_health_temps_of(active_temps):
+        _nm, _dt = _nt["trait"], _nt["detail"]
+        if _nm in ("Pregnant", "Pregnant (Showing)"):
+            try:
+                from db import lifecycle_engine as _le_pg
+                _pinfo = _le_pg.pregnancy_of(conn, member["cid"], day_ord=int(now_min) // 1440)
+            except Exception:
+                _pinfo = None
+            if not isinstance(_pinfo, dict):
+                temp_states.append("unusually tired and queasy of late")
+                continue
+            if not _pinfo.get("known") and not _pinfo.get("shows"):
+                temp_states.append("suspecting you may be with child" if _pinfo.get("suspects") else "unusually tired and queasy of late")
+                continue
+            if not _pinfo.get("shows"):
+                temp_states.append("Pregnant")
+                continue
+        temp_states.append(f"{_nm} ({_dt})" if _dt else _nm)
 
     # THE SIX BARS. `needs` is the raw levels the mechanical lanes weigh (the
     # understudy, the forced lane, the want-unmet sting); `wants` is the same
@@ -4102,6 +4354,15 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     # model copies "by the armoury" off the duty line into `resolve`, and a
     # rota role is not always a room name (_parse_resolve reads these).
     reach_rows, reach_far = _reach_rows(conn, member["cid"], overrides)
+    if not is_town and fort_id and member["cid"] not in overrides and reach_rows:
+        wp_rid, wp_nm = _officer_workplace_room(conn, fort_id, member["cid"], member.get("role_key"))
+        if wp_rid and wp_nm and wp_rid != room:
+            _by_r, _ch_r = _castle_pools(conn, fort_id)
+            _fort_rids = {x for vs in _by_r.values() for x in vs} | set(_ch_r or ()) | {fort_id}
+            if any(r.get("id") in _fort_rids for r in reach_rows) \
+                    and wp_nm.casefold() not in {str(r.get("name") or "").casefold() for r in reach_rows}:
+                reach_rows.append({"id": wp_rid, "name": wp_nm, "kind": "workplace", "hint": "your workplace"})
+                reach_far = [f for f in reach_far if str(f).casefold() != wp_nm.casefold()]
     reach_near = [r["name"] for r in reach_rows] or None
     _duty_act, duty_role = _duty_parts(member, hour, day_key)
     # The duty place in the rows says what the duty IS ("kennels"), and
@@ -4139,7 +4400,6 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
     # renders: `_decide_llm` ignores every key it adds until the renderer is
     # written. See _snapshot_v2.
     mem_recs = _memory_records(conn, member["cid"], now_min)
-    away_list = travelling_roster(conn, fort_id)
     fear_of_player = _rel_score(conn, member["cid"], player_id, "FEAR_OF")
     opinion_of_player = _rel_score(conn, member["cid"], player_id,
                                    "OPINION_OF")
@@ -4162,18 +4422,22 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         player_beside=player_visible_here, player_grudge=player_grudge,
         opinion_of_player=opinion_of_player, fear_of_player=fear_of_player,
         attraction_to_player=attraction_to_player, mem_recs=mem_recs,
-        is_town=is_town, out_scene=_out_scene)
+        is_town=is_town, out_scene=_out_scene, active_temps=active_temps,
+        pinned=pinned, player_gender=player_gender, player_title=player_title,
+        player_age=player_age)
 
-    # THE WRONGS a soul may choose (Crimes & Punishment C2b): offered only to
-    # the grown with the opening AND the nature (_crime_offers). Never raises.
+    # THE WRONGS a soul may choose (Crimes & Punishment C2b): unlocked by real
+    # inner/world state (nature, mood, drink, jealousy, opportunity), never RNG.
     from db import affect as _aff_sn
     _live_heat = member_stress - _aff_sn.resting_point(
         list(member["traits"]) + (list(row[11] or []) if row else []),
         int(row[13]) if row else 50)
-    crime_offers = _crime_offers(conn, member, roster, locations, player_id,
-                                 now_min,
-                                 grudge_cid=(grudge or {}).get("cid"),
-                                 heat=_live_heat)
+    _live_energy = (needs_levels or {}).get("energy")
+    crime_offers = _crime_offers(
+        conn, member, roster, locations, player_id, now_min,
+        grudge_cid=(grudge or {}).get("cid") or (player_id if player_grudge else None),
+        heat=_live_heat, mood=current_mood, energy=_live_energy,
+        in_withdrawal=in_withdrawal)
     # THE BRIBE (seek-trail): offered only with a motive, the bribee beside
     # her and coin in hand (_bribe_offers). Never raises.
     bribe_offer = _bribe_offers(conn, member, roster, locations, player_id,
@@ -4184,11 +4448,14 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
 
     ctx_out = {
         "cid": member["cid"], "name": member["name"],
-        "role": member["role_key"] or "family", "traits": traits_with_desc,
+        "role": (member["role_key"]
+                 or ("family" if member.get("rank") == "family"
+                     else (_sf.station_word(member.get("roles")) or ""))),
+        "traits": traits_with_desc,
         # The bare names, for the mechanical lanes (see _trait_names).
         "trait_names": sorted(member["traits"]),
         "world_date": de.date_of_abs(now_min).strftime("%B %d, %Y"),
-        "goals": goals, "personality": personality[:300],
+        "goals": goals, "personality": _sf.trim_clean(_sf.strip_leading_beats(personality), 300),
         "values": soul_values, "shortfalls": moral_shortfalls,
         "likes": soul_likes, "dislikes": soul_dislikes, "wound": soul_wound,
         "never_would": soul_never,
@@ -4198,6 +4465,9 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         "piety": member_piety, "stress": member_stress,
         "outlook": int(row[13]) if row else 50,
         "hidden_traits": list(row[11] or []) if row else [],
+        "physical_traits": list(p_traits),
+        "temp_states": temp_states,
+        "jealousy": jealousy,
         "piety_word": ("devout" if member_piety >= 75 else
                        "careless of the faith" if member_piety <= 25 else None),
         # The body the dice roll (challenge M0 fix): these used to default
@@ -4233,6 +4503,8 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         "player_id": player_id,
         "player_grudge": player_grudge,
         "player_name": player_name,
+        "player_gender": player_gender,
+        "player_title": player_title,
         "player_room": player_room,
         "player_co_present": player_visible_here,
         "player_in_parley": player_id in _parley_members(),
@@ -4279,19 +4551,23 @@ def _snapshot_context(conn, fort_id, member, roster, locations, player_id,
         # THE WRONGS she may choose (C2b): names for idle_render, and the
         # eligible marks / the door for _decide_llm's target check.
         "crime_choices": crime_offers["choices"],
-        "offer_begin_scheme": _dark_offer_open(
-            member["cid"], now_min // 1440, "begin_scheme", _live_heat),
+        "offer_begin_scheme": _scheme_offer_open(
+            member["traits"], _live_heat, mood=current_mood, grudge=grudge,
+            energy=_live_energy, jealousy=jealousy),
         "door_offer": door_offer,
         "bribe_offer": bribe_offer,
         "crime_marks": {"steal": crime_offers["steal"],
                         "strike": crime_offers["strike"],
-                        "pick_lock": crime_offers["pick_lock"]},
+                        "pick_lock": crime_offers["pick_lock"],
+                        "pick_lock_name": (_room_name_of(conn, crime_offers["pick_lock"])
+                                           if crime_offers.get("pick_lock") else "")},
         # THE CONVERSATIONS IN HER ROOM she is not in (see above): a list of
         # {kind: scene|lord, names, low, private, lines: [{who, text}]}, and the
         # souls in them as the resolver's pool entries (so the model can NAME
         # one as join_talk's target even when the room's crowd cut them from
         # co_present).
         "talk_in_room": talk_in_room, "talk_people": talk_people,
+        "in_withdrawal": in_withdrawal,
         "now_min": now_min, "fort_id": fort_id,
         **v2,
     }
@@ -4372,17 +4648,6 @@ def _plot_offers(conn, fort_id, member, ctx, locations, player_id, now_min):
                                            locations, player_id, now_min)
         _c8_plot_offers(conn, fort_id, member["cid"], ctx, bundle, player_id,
                         now_min)
-        if "stress" in (ctx or {}):
-            _ph = _heat_of(ctx)
-            _pd = int(now_min) // 1440
-            _kept = []
-            for _pk in bundle["choices"]:
-                if _pk in ("begin_plot", "begin_depose_plot") \
-                        and not _dark_offer_open(member["cid"], _pd, _pk, _ph):
-                    bundle["targets"].pop(_pk, None)
-                else:
-                    _kept.append(_pk)
-            bundle["choices"] = tuple(_kept)
         your_plot, targets = snapshot_facts.format_your_plot(
             conn, member["cid"], bundle["plot"], bundle["targets"])
         _c8_plot_words(conn, member["cid"], your_plot, targets)
@@ -4434,8 +4699,15 @@ def _c8_plot_offers(conn, fort_id, cid, ctx, bundle, player_id, now_min):
                 got = offers(conn, fort_id, cid, ctx, now_min) or {}
                 for k in ("sell_secret_letter", "open_siege_gate"):
                     if k in (got.get("choices") or ()):
+                        _trows = list((got.get("targets") or {}).get(k) or [])
+                        if k == "sell_secret_letter":
+                            _vlord = str((_trows[0].get("victim_cid") if _trows else "") or "")
+                            _secs = plot_betray.sellable_secrets(conn, cid, _vlord) if _vlord else []
+                            if not _secs:
+                                continue
+                            _trows = [{**r, "secret_count": len(_secs)} for r in _trows]
                         choices.append(k)
-                        targets[k] = list((got.get("targets") or {}).get(k) or [])
+                        targets[k] = _trows
         except Exception as exc:
             print(f"[plot] betray offers skipped for {cid}: {exc}")
     bundle["choices"], bundle["targets"] = tuple(choices), targets
@@ -4548,7 +4820,9 @@ def _snapshot_v2(conn, fort_id, member, *, row, room, now_min, hour, day_key,
                  riders, overrides, news_items, goals, my_arc,
                  player_beside, player_grudge, opinion_of_player,
                  fear_of_player, mem_recs, attraction_to_player=0,
-                 is_town=False, out_scene=None):
+                 is_town=False, out_scene=None, active_temps=None,
+                 pinned=(), player_gender=None, player_title=None,
+                 player_age=None):
     """The keys idle v2's user message (plan, section C) needs that the
     snapshot did not carry - DATA ONLY, no prose, nothing rendered. Every key
     is always present (None / [] / {} when it cannot be told), and a reader
@@ -4665,6 +4939,7 @@ def _snapshot_v2(conn, fort_id, member, *, row, room, now_min, hour, day_key,
         else None)
     out["posture"] = sf.posture_word(act)
     out["ailments"] = sf.read_ailments(conn, cid, now_min)
+    out["ailment_details"] = sf.ailment_details_of(active_temps) if active_temps is not None else {}
     out["light_level"] = _light_level(conn, room, member, now_min)
     out["room_owner"], out["room_public"] = sf.room_facts(
         conn, room, cid, member.get("bed"), roster_by_cid, player_id,
@@ -4730,11 +5005,12 @@ def _snapshot_v2(conn, fort_id, member, *, row, room, now_min, hour, day_key,
         beside_ids = [p["cid"] for p in co_present if not p.get("is_player")]
         else_order = sf.elsewhere_order(cid, player_id, beside_ids, people,
                                         lover, spouse, grudge, flames,
-                                        friends, kin_all)
+                                        friends, kin_all, pinned=pinned)
         away_ids = [a.get("cid") for a in (away or ())]
         far_ids = [f.get("cid") for f in (people_afar or ())]
         bulk = sf.gather(conn, cid, beside_ids
-                         + [c["cid"] for c in else_order] + away_ids + far_ids)
+                         + [c["cid"] for c in else_order] + away_ids + far_ids,
+                         extra_esteem=(player_id,) if player_id else ())
         scene_cids = set()
         try:
             from db import npc_scene as _ns
@@ -4793,7 +5069,8 @@ def _snapshot_v2(conn, fort_id, member, *, row, room, now_min, hour, day_key,
             fear_of_player=fear_of_player, player_grudge=player_grudge,
             servants_here=servants_here,
             attraction_to_player=attraction_to_player,
-            mood_of=_mood_map)
+            mood_of=_mood_map, player_gender=player_gender,
+            player_title=player_title, player_age=player_age)
         lines["more_beside"] = int(more_beside)
         # What she KNOWS of a listed person rides that person's line.
         named = [(ln["cid"], ln["name"])
@@ -5030,6 +5307,10 @@ def _resolve_place_named(conn, cid, name):
             for d in dests:
                 if d["name"] == hit:
                     return d["id"], d["name"]
+        _loc_r = getattr(mainref.live_main(), "character_locations", {}).get(cid)
+        _wp_id, _wp_nm = _officer_workplace_room(conn, fort_of_room(conn, _loc_r), cid)
+        if _wp_id and _wp_nm and _match_place(name, [_wp_nm]):
+            return _wp_id, _wp_nm
     except Exception:
         pass
     return None, None
@@ -5120,7 +5401,7 @@ IDLE_BE_WHO_YOU_ARE = (
 
 IDLE_BODY_AND_HEART = (
     "<needs_and_state>\n"
-    "YOUR BODY AND HEART: Your dossier names each want (weariness, company, amusement, touch, purpose) as met or unmet. Do not chase a met want. Unmet wants worsen: sleeplessness collapses, loneliness sours, boredom frays, idleness shames. Strain is separate (weight carried from events) with its own cure. Weigh wants by persona: the dutiful push through minor wants; the self-indulgent yield; a strong want is a true reason to act. Let acute states (starving, exhausted, drunk, grieving, terrified) and relationship history (trust, fear, attraction, grudge) visibly drive your choices.\n"
+    "YOUR BODY AND HEART: Your dossier states your weariness, strain, health, mood, passing states, and any acute want. Strain is weight carried from events and eases through rest, pastime, prayer, company, or drink suited to your nature. Weigh bodily limits by persona: the dutiful push through mild weariness while the self-indulgent yield. Let acute states (wounded, ill, exhausted, drunk, grieving, frustrated, jealous, terrified) and relationship history (trust, fear, esteem, attraction, grudge) visibly drive your choices.\n"
     "</needs_and_state>"
 )
 
@@ -5146,7 +5427,7 @@ IDLE_STATIC_RULES = (
     '- join_talk: step into an active TALK IN THE ROOM with a real reason (shared stake, friend present, urgent question — never a private talk). Target one speaker; your opening addresses all of them.\n'
     '- seek_company: when nobody worth talking to is beside you, walk to a gathering and sit awhile. Answers company slightly and places you among them next hour. (Becomes talk if people are already beside you.)\n'
     '- seek_person: find someone (beside you or ELSEWHERE WITHIN REACH) for a purposeful, longer talk (news, secret, request, report, regard) that has an end: say what you came to say.\n'
-    '- confront_person: find someone to HAVE IT OUT over a real grievance. Costs ease. Against the lord, means knocking hard at his door (answered only if grievance is real or fear is small).\n'
+    '- confront_person: find someone to HAVE IT OUT over a real grievance (raises strain and risks open enmity). Against the lord, means knocking hard at his door (allowed only with a real grudge, dislike, or low fear).\n'
     '- follow_person: shadow someone currently beside you to see where they go and whom they meet. (For someone elsewhere, use seek_person.)\n'
     '- write_letter: with pen and ink, write to someone FAR FROM HERE or reply to a letter in hand. Only for matters worth ink and a rider.\n'
     '\n'
@@ -5164,7 +5445,7 @@ IDLE_STATIC_RULES = (
     '- Strangers & Knowledge: Figures described rather than named are strangers; talking is a FIRST MEETING where you may trade names; if your goals want new faces (a match, a friend, an ally), a stranger beside you is your chance. Never use a name not yet learned, and never invent unlisted lore, rooms, or past events (at most one new face per half-day).\n'
     '- Earshot: Your \'opening\' is spoken aloud before everyone in the room and beside your target. Unless you truly do not care who hears, never blurt secrets, plots, propositions, or pleas in your opening — use it to ask for a word alone or draw them aside.\n'
     '- YOUR NOTE: Your note is an active plan — advance, revise, or drop it deliberately. Any choice may leave a new note.\n'
-    '- Resolve (\'resolve\'): Where your body walks room-by-room and stays for `minutes` (15m to catch someone, 60m to sit, an afternoon only to be unavailable) so duty does not pull you back. Use an exact name from WHERE YOUR FEET CAN TAKE YOU (strip bracketed text) or \'here\'. Leave `null` when this hour needs no travel, or to let an existing resolve stand; choosing `work` clears an active resolve. A post that would stand empty, or a day already full of your own hours, comes to nothing.\n'
+    '- Resolve (\'resolve\'): Where your body walks room-by-room and stays for `minutes` (15m to catch someone, 60m to sit, an afternoon only to be unavailable) so duty does not pull you back. Use an exact name from WHERE YOUR FEET CAN TAKE YOU (strip bracketed text) or \'here\'. Leave `null` when this hour needs no travel, or to let an existing resolve stand; choosing `work` clears an active resolve. Leave resolve null when using seek_person (your feet go to them automatically). A post that would stand empty, or a day already full of your own hours, comes to nothing.\n'
     "- The Law: A wrong comes to court only when the one wronged, a witness or the lord's officers press it. Commoners and gentle-born folk answer at their lord's weekly MOOT in his hall, where he or his justice speaks the doom. Nobles answer at the SHIRE COURT in the county town on the quarter days, where the county's nobles speak it. Sins against the faith go to the church court where the faith keeps one, which dooms in penance or excommunication. The lord's dooms run from fines and the blood-price to gaol, banishment and the gallows, and for commoners the stocks, the lash or the brand; the shire outlaws one who has fled. Whether a wrong is ever pressed turns on who saw it and who would press it. You know only the cases you have seen or been told of.\n"
     '</world_rules>\n'
 )
@@ -5354,6 +5635,10 @@ def _decide_understudy(ctx):
         options.append(("seek_physician",
                         {"cid": ctx["physician"]["cid"],
                          "name": ctx["physician"]["name"]}, 5))
+    if ctx.get("in_withdrawal") and _town_offer(ctx, "seek_drink"):
+        from db import ages as _ag_wd
+        if ctx.get("age") is None or int(ctx["age"]) >= _ag_wd.CHILD_AGE:
+            options.append(("seek_drink", None, 7))
     options.append(("brood", None, 2))
 
     total = sum(w for _i, _t, w in options)
@@ -5930,10 +6215,10 @@ def _decide_llm(client, ctx):
     # _parse_resolve has already printed `resolve rejected` for it.
     rejected = (resolve is None and isinstance(raw_resolve, dict)
                 and bool(str(raw_resolve.get("place") or "").strip()))
-    if resolve is None and not rejected and not ctx.get("letter"):
-        # You cannot measure an emission rate you cannot see. A key that the
-        # model omitted and a key the parser ate look identical from the log,
-        # and the `order`-key history says which one you will assume.
+    # Explicit `"resolve": null` is normal when staying put; only log when the
+    # model omitted the key or emitted a malformed non-dict value.
+    missing_resolve = ("resolve" not in data) or (raw_resolve is not None and not rejected)
+    if resolve is None and missing_resolve and not ctx.get("letter"):
         print(f"[actor] {ctx['name']}: no resolve in "
               f"{(content or '')[:180]!r}")
     # (The old stretch of the turn to a resolve's `minutes`, accepted or
@@ -6160,17 +6445,34 @@ def aim_is_stale(written_date, written_time, now_min):
 STATE_MAX_AGE_MIN = 360
 
 
-def state_is_stale(written_date, written_time, now_min):
-    """True when an errand status (mem_state_<cid>) last written at
-    (current_date, current_time) is older than STATE_MAX_AGE_MIN game
-    minutes. Unlike aims, a status row with no stamp counts as stale."""
+def state_is_stale(written_date, written_time, now_min, cid=None):
+    """True when an errand status (mem_state_<cid>) is older than STATE_MAX_AGE_MIN
+    or was explicitly cleared at/after its written minute."""
     if not written_date or written_time is None:
         return True
     try:
         written = de.abs_of(written_date, int(written_time))
     except Exception:
         return True
+    if cid and int((_notes.get(cid) or {}).get("state_cleared_min", -1)) >= written:
+        return True
     return (now_min - written) > STATE_MAX_AGE_MIN
+
+
+def clear_state_note(conn, cid, now_min=None):
+    """Clear stale Current business (mem_state_<cid>) once a fetch/delivery/scene ends."""
+    if not cid:
+        return
+    if now_min is not None:
+        _note(cid)["state_cleared_min"] = max(int(_note(cid).get("state_cleared_min", -1)), int(now_min))
+    if conn is None:
+        return
+    try:
+        mem_id = f"mem_state_{cid}"
+        if _one(conn, "MATCH (m:MemoryNode {id: $id}) RETURN m.id", {"id": mem_id}):
+            conn.execute("MATCH (m:MemoryNode {id: $id}) SET m.subjective_summary = ''", {"id": mem_id})
+    except Exception:
+        pass
 
 
 def _write_plan_note(conn, cid, text, now_min, kind="status"):
@@ -6447,7 +6749,7 @@ def _romance_offers(conn, member, ctx, player_id, now_min):
         barred = _ce.romance_barred_with(conn, cid, ids)
         orient = _orientation_map(conn, cid, ids)
         me = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.sexuality", {"id": cid})
-        asexual = bool(me and me[0] == "Asexual")
+        asexual = bool(me and str(me[0] or "").strip().lower().startswith("asexual"))
         tried_f = _tried_today(conn, cid, "flirt", now_min)
         tried_s = _tried_today(conn, cid, "seek_intimacy", now_min)
 
@@ -6624,7 +6926,7 @@ def _success(cid):
 
 
 def on_parley_exit(cid, now_min, boost=True, how=None, with_label=None,
-                   lord_talk=True):
+                   lord_talk=True, conn=None):
     """A soul walks out of a conversation with intent: front of the queue —
     but farm-proof (once per game-hour) and held a breath in real time so
     the LTM summary of the talk lands before their next decision reads
@@ -6649,6 +6951,7 @@ def on_parley_exit(cid, now_min, boost=True, how=None, with_label=None,
     # resumed behind his back once he has walked away (_admit_to_parley ends
     # the wait on the way in; this is the door out, and the backstop).
     cancel_pending(cid, "she has been in the lord's talk")
+    clear_state_note(conn or getattr(_main_live(), "conn", None), cid, now_min)
     n["no_seek_lord_until"] = now_min + NO_SEEK_LORD_MIN
     # Recorded on EVERY close, boost or fizzle: a talk that merely ran out is
     # still a talk she has just come from.
@@ -8715,34 +9018,65 @@ def accost_on_entry(conn, fort_id, room_id, player_id, locations, roster,
                 continue
         except Exception:
             pass
-        row = conn.execute(
-            "MATCH (c:Character {id: $id}) RETURN c.name, "
-            "coalesce(c.is_noble, false), c.roles, c.visible_traits, "
-            "coalesce(c.is_placeholder, false)", {"id": cid})
-        if not row.has_next():
+        try:
+            row = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.name, coalesce(c.is_noble, false), c.roles, "
+                             "c.visible_traits, coalesce(c.is_placeholder, false), c.hidden_traits, "
+                             "coalesce(c.stress, 0), coalesce(c.outlook, 50), coalesce(c.temp_traits, '[]')", {"id": cid})
+        except Exception:
+            row = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.name, coalesce(c.is_noble, false), c.roles, "
+                             "c.visible_traits, coalesce(c.is_placeholder, false)", {"id": cid})
+        if not row:
             continue
-        name, is_noble, roles, traits, thin = row.get_next()
-        station = (_os_acc.station_of(bool(is_noble), roles)
-                   if _os_acc else "commoner")
-        if station == "servant":
+        name, is_noble, roles, traits, thin = row[:5]
+        if (_os_acc.station_of(bool(is_noble), roles) if _os_acc else "commoner") == "servant":
             continue   # staff have their own lanes
+        raw_tt = (row[8] or "[]") if len(row) > 8 else "[]"
+        try:
+            drunk = any(isinstance(t, dict) and t.get("trait") == "Drunk" and int(t.get("until_min") or 0) > now_min
+                        for t in (json.loads(raw_tt) or ()))
+        except Exception:
+            drunk = False
         candidates.append({
-            "cid": cid, "name": name or m.get("name") or "someone",
-            "w": _accost_weight(traits, bool(is_noble)), "thin": bool(thin)})
+            "cid": cid, "name": name or m.get("name") or "someone", "w": _accost_weight(traits, bool(is_noble)),
+            "thin": bool(thin), "traits": list(traits or ()), "hidden": list(row[5] or []) if len(row) > 5 else [],
+            "stress": int(row[6] or 0) if len(row) > 6 else 0,
+            "outlook": int(row[7] if row[7] is not None else 50) if len(row) > 7 else 50,
+            "temp_traits": raw_tt, "drunk": drunk})
 
     if not candidates:
         return None
-    mean_w = sum(c["w"] for c in candidates) / len(candidates)
-    # No floor: ACCOST_P=0 (the deterministic suites) must mean NEVER.
-    p_room = min(0.30, ACCOST_P * mean_w)
+    cids = [c["cid"] for c in candidates]
+    op_map, fear_map, lovers, rivals = {}, {}, set(), set()
+    try:
+        from db import snapshot_facts as _sf_acc
+        op_map = _sf_acc._score_map(conn, player_id, cids, "OPINION_OF", False)
+        fear_map = _sf_acc._score_map(conn, player_id, cids, "FEAR_OF", False)
+        lovers = {r[0] for r in _rows(conn, "MATCH (a:Character)-[:IS_LOVER]-(p:Character {id: $p}) WHERE a.id IN $ids RETURN DISTINCT a.id", {"p": player_id, "ids": cids})}
+        rivals = {r[0] for r in _rows(conn, "MATCH (a:Character)-[:IS_RIVAL]-(p:Character {id: $p}) WHERE a.id IN $ids RETURN DISTINCT a.id", {"p": player_id, "ids": cids})}
+    except Exception:
+        pass
+    _mm_acc = _main_live()
+    for c in candidates:
+        cid, op, fear = c["cid"], int(op_map.get(c["cid"], 0)), int(fear_map.get(c["cid"], 0))
+        has_grudge, is_lover = (cid in rivals) or (op <= -40), cid in lovers
+        try:
+            mood = (str(_mm_acc.mood_for({"id": cid, "visible_traits": c["traits"], "hidden_traits": c["hidden"],
+                                          "stress": c["stress"], "outlook": c["outlook"], "temp_traits": c["temp_traits"]}, now_min) or "").lower()
+                    if (_mm_acc is not None and hasattr(_mm_acc, "mood_for")) else "")
+        except Exception:
+            mood = ""
+        u = (float(c["w"]) + (1.6 if has_grudge else 0.0) + (1.5 if is_lover else 0.0)
+             + (0.9 if op >= 50 else 0.4 if op >= 25 else 0.0)
+             + (1.0 if mood == "angry" and (has_grudge or op < 0) else 0.8 if mood == "jovial" else 0.0)
+             + (0.9 if c["drunk"] else 0.0))
+        u *= (0.15 if fear >= 70 else 0.45 if fear >= 45 else 1.25 if fear <= -15 else 1.0)
+        c["u"] = max(0.05, u)
+
+    top_u = max(c["u"] for c in candidates)
+    p_room = min(0.55, ACCOST_P * top_u / (1.0 + 0.12 * max(0, len(candidates) - 1)))
     if p_room <= 0 or rng.random() >= p_room:
         return None
-
-    # Weighted pick; a thin pick falls through to the next-heaviest soul
-    # who can actually speak (or enriches, model willing).
-    order = sorted(candidates,
-                   key=lambda c: c["w"] * rng.uniform(0.75, 1.25),
-                   reverse=True)
+    order = sorted(candidates, key=lambda c: (-c["u"], str(c["cid"])))
     # A THIN SOUL DOES NOT GREET YOU AT THE DOOR. This runs on the /api/room
     # render path, and minting a sheet is a ~2000-token build with a 45 s
     # timeout — the "rooms take minutes" bug class, and the very reason the
@@ -9018,6 +9352,7 @@ def _after_scene_open(conn, fort_id, rec, locations, now_min):
                        walk=False)
     if rec["kind"] == "found":
         _success(cid)
+        clear_state_note(conn, cid, now_min)
         # (the ledger row, not a canned first-person line: the decision to seek was kept when it
         # was made; this is how it came out)
         _ledger(conn, cid, "sought_out",
@@ -10061,9 +10396,12 @@ def _finish_found(conn, fort_id, cid, name, s, locations, roster, player_id,
                     **({"tell_deed": s["tell_deed"], "tell_from": cid}
                        if s.get("tell_deed") else {})}
         room = locations.get(cid)
-        return _stage_arrival(conn, mini_ctx, mini_dec, locations, player_id,
-                              events_out, room, cordial=not s["hostile"],
-                              now_min=now_min)
+        res_arr = _stage_arrival(conn, mini_ctx, mini_dec, locations, player_id,
+                                 events_out, room, cordial=not s["hostile"],
+                                 now_min=now_min)
+        if res_arr and not str(res_arr).endswith(("busy", "wait", "waiting", "queued")):
+            clear_state_note(conn, cid, now_min)
+        return res_arr
     # A mortal quarry. They crossed the keep to say something to this person —
     # so let them SAY it. This branch used to bump an urge, write a note, and
     # stop: a soul could hunt someone room by room, asking the servants where
@@ -14812,9 +15150,9 @@ def _decide_summons_llm(client, sctx):
             messages=[{"role": "system", "content": IDLE_SUMMONS_STATIC},
                       {"role": "user", "content": user}],
             response_format={"type": "json_object"},
-            temperature=0.8, max_tokens=220, timeout=40.0,
-            extra_body={"thinking_budget_tokens": 120})
-        data = json.loads(response.choices[0].message.content or "{}")
+            temperature=0.8, max_tokens=350, timeout=40.0,
+            extra_body={"thinking_budget_tokens": 0})
+        data = _parse_llm_json(response)
         return {"intent": "summons_react", "accept": bool(data.get("accept")),
                 "line": (data.get("line") or "").strip()[:220] or None,
                 "errand_id": s.get("errand_id"), "kind": s.get("kind"),
@@ -14824,6 +15162,16 @@ def _decide_summons_llm(client, sctx):
     except Exception as exc:
         print(f"[actor] summons decision fell to the understudy: {exc}")
         return _decide_summons_understudy(sctx)
+
+
+def _parse_llm_json(response):
+    """Extract JSON from an OpenAI-style response, falling back to
+    `reasoning_content` if `content` is empty."""
+    msg = response.choices[0].message
+    raw = (getattr(msg, "content", None)
+           or getattr(msg, "reasoning_content", None) or "")
+    from llm_util import extract_json_block
+    return json.loads(extract_json_block(raw or "{}"))
 
 
 _PAT_CACHE = {"day": None, "cids": set()}
@@ -14939,9 +15287,9 @@ def _decide_paternity_llm(client, cid, d, user) -> str | None:
                        "content": PATERNITY_DECIDE_SYSTEM.format(name=name)},
                       {"role": "user", "content": user}],
             response_format={"type": "json_object"},
-            temperature=0.8, max_tokens=160, timeout=40.0,
-            extra_body={"thinking_budget_tokens": 120})
-        data = json.loads(response.choices[0].message.content or "{}")
+            temperature=0.8, max_tokens=250, timeout=40.0,
+            extra_body={"thinking_budget_tokens": 0})
+        data = _parse_llm_json(response)
         choice = data.get("choice") if isinstance(data, dict) else None
         valid = paternity.DECISION_WORDS.get((d or {}).get("kind") or "", ())
         return choice if choice in valid else None
@@ -15486,14 +15834,25 @@ def _execute(conn, fort_id, ctx, decision, locations, player_id, events_out):
     _post_duty_co = False
     _held_seek = False   # (seekers-loading B) waiting her turn for the lord
     if intent == "seek_company":
-        try:
-            _co_room = _turn_venue(conn, fort_id, ctx, decision, cid,
-                                   "company", locations, now_min)
-            _co_dest = ((_co_room, _venue_place_name(conn, _co_room, fort_id))
-                        if _co_room else None)
-        except Exception as _cdx:
-            print(f"[needs] company room skipped: {_cdx}")
-            _co_dest = None
+        _res_co = decision.get("resolve")
+        if isinstance(_res_co, dict) and not _is_town_id(conn, fort_id):
+            if _res_co.get("here"):
+                _co_dest = None
+            else:
+                _r_id, _r_nm = ((_res_co["room_id"], _res_co.get("place"))
+                                if _res_co.get("room_id")
+                                else _resolve_place_named(conn, cid, _res_co.get("place")))
+                if _r_id and _r_id != locations.get(cid):
+                    _co_dest = (_r_id, _r_nm or _room_name_of(conn, _r_id))
+        if _co_dest is None and not (isinstance(_res_co, dict) and _res_co.get("here")):
+            try:
+                _co_room = _turn_venue(conn, fort_id, ctx, decision, cid,
+                                       "company", locations, now_min)
+                _co_dest = ((_co_room, _venue_place_name(conn, _co_room, fort_id))
+                            if _co_room else None)
+            except Exception as _cdx:
+                print(f"[needs] company room skipped: {_cdx}")
+                _co_dest = None
         if (_co_dest is not None and not _is_town_id(conn, fort_id)
                 and _stays_last_at_post(conn, fort_id, cid, member,
                                         _co_dest[0], now_min)):
@@ -15641,13 +16000,7 @@ def _execute(conn, fort_id, ctx, decision, locations, player_id, events_out):
                     {"cid": tgt["cid"], "name": tgt["name"]}, now_min)
                 applied = "begin_courtship:romance" if arc else "brood"
             else:
-                if intent == "begin_courtship":
-                    tkey = "courtship"
-                else:
-                    dark_hearts = {"Murderer", "Sadistic",
-                                   "Vengeful"} & set(_trait_names(ctx))
-                    tkey = "poison_plot" if dark_hearts and de.h01(f"{cid}|{day}|dark") < 0.3 \
-                        else "feud"
+                tkey = "courtship" if intent == "begin_courtship" else "feud"
                 th_id = de.create_willed_thread(conn, fort_id, tkey, member,
                                                 {"cid": tgt["cid"], "name": tgt["name"]}, day)
                 applied = f"{intent}:{tkey}" if th_id else "brood"
@@ -15921,6 +16274,7 @@ def _execute(conn, fort_id, ctx, decision, locations, player_id, events_out):
                         ("brood", "seek:away", "seek:not_here",
                          "seek:found-mute", "seek:found-busy",
                          "seek:knocked_busy")):
+                    _note(cid)["gossip_at"] = now_min
                     _needs_fill(conn, cid, now_min, why="fell into talk",
                                 social=int(round(20 * _fill_mod(
                                     ctx, "talk_social", 1.0))),
@@ -17140,7 +17494,8 @@ def _crime_exclusions(conn, cid):
 
 
 def _crime_offers(conn, member, roster, locations, player_id, now_min,
-                  grudge_cid=None, *, heat=None):
+                  grudge_cid=None, *, heat=None, mood=None, energy=None,
+                  in_withdrawal=None):
     """Which wrongs this soul is offered NOW, and at whom.
 
     -> {"choices": [intent, ...],          # ordered steal, strike, pick_lock
@@ -17148,9 +17503,9 @@ def _crime_offers(conn, member, roster, locations, player_id, now_min,
         "strike": [{"cid", "name"}, ...],  # the bitterest quarrel first
         "pick_lock": <room id beyond the locked door> | None}
 
-    `member` needs `cid`, `traits` (a set of names, hidden and visible) and
-    the age (`dob`, or `age` for a hand-built one). Never raises: a throw
-    offers nothing (a wrong is never the fail-open side)."""
+    Unlocked deterministically by real state (traits, poverty, mood, drink,
+    jealousy heat, exhaustion, room crowd) — no daily RNG coin flip. Never raises.
+    """
     out = {"choices": [], "steal": [], "strike": [], "pick_lock": None}
     try:
         cid = member["cid"]
@@ -17161,20 +17516,6 @@ def _crime_offers(conn, member, roster, locations, player_id, now_min,
         if not room:
             return out
         traits = set(member.get("traits") or ())
-        drunk = False
-        if "Drunkard" in traits:
-            # Volatile state is right here: this is the in-bubble lane, not
-            # the overnight roll.
-            from db import temp_traits_engine as _tte_cr
-            drunk = any(t.get("trait") == "Drunk" for t in
-                        _tte_cr.get_active_temp_traits(conn, cid, now_min))
-        steal_nature = bool(traits & _STEAL_NATURE)
-        strike_nature = bool(traits & _STRIKE_NATURE) or drunk
-        lock_nature = bool(traits & _LOCK_NATURE)
-        # POVERTY (finance_model.PURSE_BANDS): a purse in the "destitute" band
-        # (under sixpence) is a want that can drive a hand to another's
-        # purse. Read only when the nature itself did not already offer it.
-        poor = False
         beside = [m["cid"] for m in (roster or ())
                   if m["cid"] != cid and m["cid"] != player_id
                   and locations.get(m["cid"]) == room]
@@ -17198,23 +17539,54 @@ def _crime_offers(conn, member, roster, locations, player_id, now_min,
                     or str(_gs_row[2] or "").strip() == "parley"
                 ):
                     player_beside = False
+        drunk = False
+        if beside or player_beside:
+            # Any adult who is genuinely Drunk right now (not only Drunkards)
+            # may swing at a hated quarry beside them.
+            from db import temp_traits_engine as _tte_cr
+            drunk = any(t.get("trait") == "Drunk" for t in
+                        _tte_cr.get_active_temp_traits(conn, cid, now_min))
+        angry_now = str(mood or "").strip().lower() == "angry"
+        jealous_cid = None
+        if beside or player_beside:
+            try:
+                from db import jealousy_heat as _jh_cr
+                _jt = _jh_cr.confront_target(conn, cid)
+                if _jt and int(_jt[1] or 0) >= _jh_cr.RIVAL_HEAT:
+                    if _jt[0] in beside or (player_beside and _jt[0] == player_id):
+                        jealous_cid = _jt[0]
+            except Exception:
+                jealous_cid = None
+        steal_nature = bool(traits & _STEAL_NATURE)
+        spent_body = energy is not None and float(energy) < 15.0
+        strike_nature = (
+            (bool(traits & _STRIKE_NATURE) and not spent_body)
+            or drunk
+            or angry_now
+            or bool(jealous_cid)
+        )
+        lock_nature = bool(traits & _LOCK_NATURE)
+        # POVERTY (finance_model.PURSE_BANDS): a purse in the "destitute" band
+        # (under sixpence) is a want that can drive a hand to another's
+        # purse. Read only when the nature itself did not already offer it.
+        poor = False
         if beside and not steal_nature:
             from db import finance_model as _fm_cr
             _g = _one(conn, "MATCH (c:Character {id: $id}) "
                             "RETURN coalesce(c.gold, 0)", {"id": cid})
             poor = _fm_cr.money_band(int(_g[0] or 0) if _g else 0) \
                 == "destitute"
-        has_steal_cand = bool(beside and (steal_nature or poor))
-        bottle_nature = bool(traits & (_STEAL_NATURE | {"Drunkard"}))
+        # Opportunity check: in a live crowded room (4+ others), casual Greedy /
+        # Deceitful souls don't pickpocket in plain sight; skilled Thieves and
+        # destitute souls still dare.
+        crowded_deter = (heat is not None and len(beside) >= 4
+                         and "Thief" not in traits and not poor)
+        has_steal_cand = bool(beside and (steal_nature or poor) and not crowded_deter)
+        if in_withdrawal is None:
+            try: from db import temp_traits_engine as _tte_wd_cr; in_withdrawal = _tte_wd_cr.in_withdrawal(conn, cid, now_min)
+            except Exception: in_withdrawal = False
+        bottle_nature = bool(traits & (_STEAL_NATURE | {"Drunkard"})) or bool(in_withdrawal)
         has_strike_cand = bool((beside or player_beside) and strike_nature)
-        if heat is not None:
-            _cday = int(now_min) // 1440
-            if has_steal_cand and not _dark_offer_open(cid, _cday, "steal", heat):
-                has_steal_cand = False
-            if bottle_nature and not _dark_offer_open(cid, _cday, "steal", heat):
-                bottle_nature = False
-            if has_strike_cand and not _dark_offer_open(cid, _cday, "strike", heat):
-                has_strike_cand = False
         if not has_steal_cand and not bottle_nature and not has_strike_cand and not lock_nature:
             return out
 
@@ -17265,7 +17637,8 @@ def _crime_offers(conn, member, roster, locations, player_id, now_min,
                                      .get("opinion") or 0)
                     except Exception:
                         op = 0
-                    if c == grudge_cid or c in rivals or op <= STRIKE_OPINION:
+                    if (c == grudge_cid or c == jealous_cid
+                            or c in rivals or op <= STRIKE_OPINION):
                         quarry.append((min(op, 0), c))
                 quarry.sort()
                 out["strike"] = [{"cid": c, "name": names.get(c, "someone")}
@@ -17302,8 +17675,9 @@ def _crime_offers(conn, member, roster, locations, player_id, now_min,
                     for _bt in _ri_cr.items_in_room(conn, room):
                         _ow_b = str(_bt.get("owner_cid") or "")
                         if _bt.get("visual_kind") in _kt_cr.BOTTLE_GOODS and _ow_b != cid and _ow_b not in _fenc_b:
-                            out["steal"].append({"cid": _ow_b or _bt["id"], "name": _bt.get("label") or "a bottle of wine",
-                                                 "item_id": _bt["id"], "owner_cid": _ow_b, "kind": "bottle"})
+                            _bo = {"cid": _ow_b or _bt["id"], "name": _bt.get("label") or "a bottle of wine",
+                                   "item_id": _bt["id"], "owner_cid": _ow_b, "kind": "bottle"}
+                            out["steal"].insert(0, _bo) if in_withdrawal else out["steal"].append(_bo)
             except Exception as _bex:
                 print(f"[crime] bottle offers skipped: {_bex}")
         if out["steal"]:
@@ -17549,7 +17923,9 @@ def _execute_crime(conn, fort_id, ctx, decision, intent, target, locations,
         grudge_id = player_id
     offers = _crime_offers(conn, member, _roster_hint(conn, fort_id),
                            locations, player_id, now_min,
-                           grudge_cid=grudge_id)
+                           grudge_cid=grudge_id,
+                           mood=ctx.get("current_mood"),
+                           energy=(ctx.get("needs") or {}).get("energy"))
     if intent not in offers["choices"]:
         print(f"[crime] {name}: {intent} is not on offer now - brood")
         return "brood"
@@ -17838,7 +18214,8 @@ def _bribe_offers(conn, member, roster, locations, player_id, now_min):
             return out
         g = _one(conn, "MATCH (c:Character {id: $id}) "
                        "RETURN coalesce(c.gold, 0)", {"id": cid})
-        if int((g[0] if g else 0) or 0) < BRIBE_MIN_GOLD:
+        gold_have = int((g[0] if g else 0) or 0)
+        if gold_have < BRIBE_MIN_GOLD:
             return out
         from db import contact_engine as _ce_br
         ages = _ce_br.ages_of(conn, beside)
@@ -17854,18 +18231,32 @@ def _bribe_offers(conn, member, roster, locations, player_id, now_min):
             return t is None or (t < _BRIBE_DONE
                                  and now_min - t >= BRIBE_RETRY_MIN)
 
+        from db import cover_up as _cu_br
         from db import crime_actions as _ca_br
         from db import deeds as _dd_br
         from db import justice_engine as _je_br
         cands = []     # (-severity, bribee, rest)
-        # (a) an open case against her
+        # (a) an open case against her (or an inquiry she knows is open on her deed)
         for case in _je_br.open_cases(conn):
-            if case.get("accused_id") != cid \
-                    or case.get("state") not in ("accused", "bound_over"):
+            st_c = case.get("state")
+            is_charged = (case.get("accused_id") == cid
+                          and st_c in ("accused", "bound_over"))
+            is_inq = False
+            if not is_charged and st_c == "inquiry":
+                did_c = _je_br._deed_id_of(conn, case)
+                is_inq = bool(
+                    case.get("accused_id") == cid
+                    or (did_c and _cu_br._is_deed_actor(conn, did_c, cid)
+                        and _cu_br.knows_open(conn, case, cid, did_c))
+                )
+            if not (is_charged or is_inq):
                 continue
             sev = _bribe_severity(case.get("crime"))
+            amt = min(gold_have, BRIBE_BASE + BRIBE_PER_SEVERITY * sev)
             for b in pool:
                 officer = _ca_br.is_officer(conn, b)
+                if is_inq and not officer:
+                    continue
                 if not (b == case.get("accuser_id") or officer):
                     continue
                 key = f"case|{case['id']}|{b}"
@@ -17873,7 +18264,7 @@ def _bribe_offers(conn, member, roster, locations, player_id, now_min):
                     continue
                 cands.append((-sev, b, {
                     "kind": "case", "stake": "against", "case_id": case["id"],
-                    "deed_id": "", "severity": sev, "key": key,
+                    "deed_id": "", "severity": sev, "amount": amt, "key": key,
                     "matter": _bribe_matter(case.get("crime")),
                     "officer": bool(officer)}))
         # (b) a deed of hers that a living soul saw and has not pressed
@@ -17884,6 +18275,7 @@ def _bribe_offers(conn, member, roster, locations, player_id, now_min):
                 continue
             sev = _bribe_severity(deed["crime_key"],
                                   int(deed.get("severity") or 1))
+            amt = min(gold_have, BRIBE_BASE + BRIBE_PER_SEVERITY * sev)
             for k, via, pressed in _dd_br.knowers(conn, deed["id"]):
                 if via != "saw" or pressed or k not in pool:
                     continue
@@ -17892,7 +18284,8 @@ def _bribe_offers(conn, member, roster, locations, player_id, now_min):
                     continue
                 cands.append((-sev, k, {
                     "kind": "witness", "stake": "favour", "case_id": "",
-                    "deed_id": deed["id"], "severity": sev, "key": key,
+                    "deed_id": deed["id"], "severity": sev, "amount": amt,
+                    "key": key,
                     "matter": _bribe_matter(deed["crime_key"]),
                     "officer": bool(_ca_br.is_officer(conn, k))}))
         if not cands:
@@ -17912,29 +18305,20 @@ def _bribe_offers(conn, member, roster, locations, player_id, now_min):
 
 GOSSIP_LISTENERS = 6   # listeners weighed per idle decision (beside first)
 GOSSIP_DEEDS = 3       # the strongest fresh deeds weighed per idle decision
+GOSSIP_COOLDOWN_MIN = 120
 
 
 SUSPECT_DAYS = 30       # C7a: a deed he knows was done, unknown by whom, is guessed at for this long
-SUSPECT_VOICE_P = 0.3   # C7a: his daily (keyed) chance of voicing a guess on a deed
+SUSPECT_COOLDOWN_DAYS = 3
 SUSPECT_FEAR_MAX = 40   # he will not name one he fears this much
 
 
 def _suspicion_offers(conn, cid, ctx, now_min, cands, taken, *, heat=None):
     """C7a LAZY SUSPICION: at most ONE offer (a `gossip` offer carrying `suspect_cid` / `suspect_name` /
-    `deed_words`) for a soul who holds a deed via saw_unknown / told_unknown - he knows it was done, not by
-    whom - and has a suspect (rumours.suspect_for). `cands` the (cid, name) listeners _gossip_offers already
-    vetted (so no pump cost when it built none); `taken` the cids it already offered. The listener must not
-    hold the deed or a `suspected` tale of it, and is never the lord. The tale is minted only when VOICED
-    (rumours.mint_suspected, at execution). RATIONED: an adult speaker in a keep (not a town) of the
-    player's counties; a keyed daily roll per (speaker, deed); a private / secret deed only to an intimate
-    (as ordinary private gossip does) and never naming one he fears; and none once he holds a `suspected`
-    tale of the deed (voiced once, ordinary gossip of the tale takes over). Never raises."""
+    `deed_words`) for a soul who holds a deed via saw_unknown / told_unknown and has a plausible suspect.
+    Deterministic eligibility, cooldown, and severity/recency ranking (no daily RNG coin flip). Never raises."""
     try:
         from db import rumours as _ru, word_spread as _ws, deeds as _dd
-        if heat is not None or "stress" in (ctx or {}):
-            _sh = _heat_of(ctx) if heat is None else heat
-            if not _dark_offer_open(cid, int(now_min) // 1440, "gossip", _sh):
-                return []
         cands = [(lc, ln) for lc, ln in (cands or ()) if lc not in (taken or ()) and lc != ctx.get("player_id")]
         if not cands:
             return []
@@ -17946,15 +18330,18 @@ def _suspicion_offers(conn, cid, ctx, now_min, cands, taken, *, heat=None):
             age = _true_age(ctx, now_min)
         if age is None or int(age) < _ru.ADULT_AGE:
             return []
+        if _one(conn, "MATCH (d:Deed) WHERE d.rumour_by = $c AND coalesce(d.rumour_origin, '') = 'suspected' "
+                      "AND d.minute >= $lo RETURN d.id ORDER BY d.id LIMIT 1",
+                {"c": cid, "lo": int(now_min) - SUSPECT_COOLDOWN_DAYS * 1440}):
+            return []
         rows = _rows(
             conn, "MATCH (c:Character {id: $c})-[r:KNOWS_DEED]->(d:Deed) WHERE r.via IN ['saw_unknown', "
                   "'told_unknown'] AND coalesce(d.part_of, '') = '' AND NOT coalesce(d.rumour, false) "
-                  "AND d.minute >= $lo RETURN d.id, d.kind, d.facts ORDER BY d.minute DESC, d.id LIMIT 3",
+                  "AND d.minute >= $lo RETURN d.id, d.kind, d.facts, coalesce(d.severity, 1), d.minute "
+                  "ORDER BY d.minute DESC, d.id LIMIT 6",
             {"c": cid, "lo": int(now_min) - SUSPECT_DAYS * 1440})
-        day = int(now_min) // 1440
-        for did, kind, facts in rows:
-            if _ru._h01(f"suspoffer|{cid}|{did}|{day}") >= SUSPECT_VOICE_P:
-                continue
+        rows.sort(key=lambda r: (-int(r[3] or 1), -int(r[4] or 0), str(r[0])))
+        for did, kind, facts, _sev, _mn in rows:
             if _rows(conn, "MATCH (c:Character {id: $c})-[:KNOWS_DEED]->(x:Deed) WHERE x.rumour_of = $d "
                            "AND coalesce(x.rumour_origin, '') = 'suspected' RETURN x.id ORDER BY x.id LIMIT 1",
                      {"c": cid, "d": did}):
@@ -18009,6 +18396,8 @@ def _gossip_offers(conn, cid, ctx, now_min, stash=None):
         if age is None or int(age) < 12 or _is_infant_cid(conn, cid, now_min):
             return []
         if ctx.get("held"):
+            return []
+        if now_min - int((_notes.get(cid) or {}).get("gossip_at", -10**9)) < GOSSIP_COOLDOWN_MIN:
             return []
         if ctx.get("duty_binds") and ctx.get("shift_end_hour") is not None:
             from db.schedule_model import (CASTLE_MEAL_HOURS,
@@ -18126,7 +18515,7 @@ def _gossip_offers(conn, cid, ctx, now_min, stash=None):
             did, kind, minute, sev, facts, victim, crime_key, origin, place, fort, ongoing, via, stance = r[:13]
             raw_bel = r[13] if wc else ""
             hushed_by = r[14] if wc else ""
-            if (via or "") in ("saw_unknown", "told_unknown") or hushed_by:
+            if (via or "") in ("saw_unknown", "told_unknown") or hushed_by or (kind or "") == "wedding":
                 continue
             if _dd_go.belief_of(via or "", raw_bel or "") == "disbelieved":
                 continue
@@ -18214,9 +18603,7 @@ def _gossip_offers(conn, cid, ctx, now_min, stash=None):
                 odds = _ws_go.tell_odds(conn, cid, l_cid, did, now_min)
                 if odds <= 0.0:
                     continue
-                if _ws_go._h01(f"gossip|{day}|{cid}|{l_cid}|{did}") >= odds:
-                    continue
-                score = float(int(d.get("severity") or 1)) * float(d["_fresh"])
+                score = float(int(d.get("severity") or 1)) * float(d["_fresh"]) * float(odds)
                 key = (-score, -int(d["minute"]), did)
                 if best_key is None or key < best_key:
                     best_key = key
@@ -18253,7 +18640,7 @@ def _gossip_offers(conn, cid, ctx, now_min, stash=None):
             if line and stance in _dd_go.STANCE_WORDS:
                 line = f"{line} {_dd_go.STANCE_WORDS[stance]}"
             line = (line or "").strip().rstrip(".")
-            if not line:
+            if not line or re.search(r"\b\d{3,4}\s*[·|]\s*.+?\bwed\b", line, re.I):
                 continue
             out.append({
                 "listener_cid": l_cid,
@@ -18404,28 +18791,28 @@ def _tale_words(conn, cid, target, tname, kind, now_min, facts=(), partner="", p
 
 def _tale_offers(conn, cid, ctx, now_min, fort_id, *, heat=None, gate_heat=True):
     """C5g-2b: at most 2 `[{'target_cid','target_name','kind','deed_kind','facts','partner_cid',
-    'partner_name','deed_words','motive','motive_words'}]` - invent_tale. The keyed per-day TRAIT roll
-    comes FIRST (Deceitful always, Vengeful / Ambitious 0.6, Honest / Pious 0.05, else 0.25) and fails
-    before any query; then the keep gates (cached per round), his 90-day cooldown, a batched candidate
-    read (ctx grudge target + rivals + the cold OPINION_OF), a MOTIVE, a kind that could stick
-    (rumours.plausible_kinds; a bed tale names a partner). Never a child, the dead, the player, a soul
-    he admires. Never raises."""
+    'partner_name','deed_words','motive','motive_words'}]` - invent_tale. Deterministic eligibility
+    (scheming/vengeful/ambitious nature or acute anger/heat/jealousy, never Honest/Pious) comes FIRST
+    before any query; then keep budget, 90-day cooldown, motive, and juiciness ranking. Never raises."""
     try:
         from db import rumours as _ru
         ctx = ctx or {}
         if not cid or ctx.get("held") or not fort_id or ctx.get("town_bubble"):
             return []
         traits = set(ctx.get("trait_names") or ())
-        weight = (1.0 if "Deceitful" in traits else 0.6 if traits & {"Vengeful", "Ambitious"}
-                  else 0.05 if traits & {"Honest", "Pious"} else 0.25)
-        day = int(now_min) // 1440
-        if _ru._h01(f"tale|{day}|{cid}") >= weight:
+        if (traits & {"Honest", "Pious"}) and "Deceitful" not in traits:
             return []
-        if gate_heat and (heat is not None or "stress" in ctx):
-            _th = _heat_of(ctx) if heat is None else heat
-            if not _dark_offer_open(cid, day, "invent_tale", _th):
-                return []
-        if _is_town_id(conn, fort_id):      # after the roll: a failed roll runs NO query (a cold memo reads)
+        _h_val = heat if heat is not None else (_heat_of(ctx) if "stress" in ctx else None)
+        _eligible = (
+            bool(traits & {"Deceitful", "Schemer", "Vengeful", "Ambitious"})
+            or (_h_val is not None and int(_h_val) >= 15)
+            or str(ctx.get("current_mood") or "").strip().lower() == "angry"
+            or int(((ctx.get("jealousy") or {}).get("heat") or 0)) >= 60
+        )
+        if not _eligible:
+            return []
+        day = int(now_min) // 1440
+        if _is_town_id(conn, fort_id):      # after eligibility: an ineligible soul runs NO query
             return []
         age = ctx.get("age")
         if age is None:
@@ -18458,7 +18845,10 @@ def _tale_offers(conn, cid, ctx, now_min, fort_id, *, heat=None, gate_heat=True)
             conn, "MATCH (:Character {id: $a})-[:HAS_MET]-(b:Character) WHERE b.id IN $ids "
                   "RETURN b.id", {"a": cid, "ids": ids})}
         info = _ru.tale_info(conn, sorted(known), now_min)    # the living, the adult, no player: one bulk read
-        order = sorted(info, key=lambda b: (scores.get(b, -999), b))
+        _off_roles = set(_ru.OFFICE_ROLES)
+        order = sorted(info, key=lambda b: (0 if b == gt else 1, 0 if b in rivals else 1,
+                                            0 if (set((info[b] or {}).get("roles") or ()) & _off_roles) else 1,
+                                            scores.get(b, 0), b))
         namer = None
         out = []
         for b in order:
@@ -18476,10 +18866,8 @@ def _tale_offers(conn, cid, ctx, now_min, fort_id, *, heat=None, gate_heat=True)
             if namer is None:
                 from db import deeds as _dd_tl
                 namer = _dd_tl.viewer_namer(conn, cid)
-            start = zlib.crc32(f"tale_kind|{day}|{cid}|{b}".encode()) % len(fit)
             chosen = None
-            for i in range(len(fit)):     # the first kind from the keyed one on that has a deed and words
-                key = fit[(start + i) % len(fit)]
+            for key in fit:               # deterministic top plausible kind with a deed and words
                 plan = _ru.tale_plan(conn, b, key, now_min, salt=f"{day}|{cid}", info=inf)
                 if not plan:
                     continue
@@ -18762,17 +19150,23 @@ def _execute_bribe(conn, fort_id, ctx, decision, intent, locations,
                  BRIBE_BASE + BRIBE_PER_SEVERITY * int(offers["severity"]))
     if amount <= 0:
         return "brood"
+    t_traits = set(target["visible_traits"]) | set(target["hidden_traits"])
+    principled_officer = bool(
+        offers["officer"]
+        and (t_traits & {"Honest", "Just"})
+        and not (t_traits & {"Deceitful", "Greedy"})
+    )
     verdict = _ch_br.attempt_verdict("bribery", offers["stake"]) or {}
     tier = verdict.get("tier") or "hard"
     roll = _ch_br.roll_challenge(
         conn, actor, target, "bribery", tier,
         ctx={"now_abs": now_min, "salt": offers["key"],
              "bribe_amount": amount, "apply": False})
-    band = roll.get("band")
-    ok = band in ("success", "partial_success")
+    band = "failure" if principled_officer else roll.get("band")
+    ok = (not principled_officer) and band in ("success", "partial_success")
     print(f"[bribe] {name} -> {bname} over {matter}: {amount}d, roll "
           f"{roll.get('roll')}{roll.get('mod', 0):+d} vs dc {roll.get('dc')} "
-          f"-> {band}")
+          f"-> {band}" + (" (principled officer)" if principled_officer else ""))
     decision["opening"] = None      # nothing is said: no scene opens
     decision["doing"] = _BRIBE_DOING.format(name=name, mark=bname)
     tried = _note(cid).setdefault("bribed", {})
@@ -18784,9 +19178,6 @@ def _execute_bribe(conn, fort_id, ctx, decision, intent, locations,
             return "brood"
         tried[offers["key"]] = _BRIBE_DONE
         if offers["kind"] == "case":
-            # The accuser took it: the case lapses and the press is undone.
-            # (An officer bribed: the coin and nothing else - he is in her
-            # pocket now; the plan notes below record it, no mechanism.)
             case = _je_br.case_of(conn, offers["case_id"])
             if case and bribee == case.get("accuser_id"):
                 _je_br._set_case(conn, case["id"], state="lapsed")
@@ -18810,6 +19201,30 @@ def _execute_bribe(conn, fort_id, ctx, decision, intent, locations,
                                  "day": int(now_min or 0) // 1440})
                     except Exception as exc:
                         print(f"[bribe] unpress skipped: {exc}")
+            elif case and offers["officer"]:
+                # Corruptible non-accuser officer: bury a finding / stall inquiry + secret complicity trail.
+                from db import cover_up as _cu_br
+                day_ord, det, suppressed, kept_f = max(1, int(now_min or 0) // 1440), dict(case.get("detail_obj") or {}), False, []
+                for f in (det.get("found") or ()):
+                    if not suppressed and isinstance(f, dict) and cid in (f.get("c") or ()):
+                        cs, suppressed = [x for x in (f.get("c") or ()) if x != cid], True
+                        if cs: kept_f.append({**f, "c": cs})
+                        continue
+                    kept_f.append(f)
+                if suppressed: det["found"] = kept_f
+                stall_day = day_ord + 7
+                det["bribed_officer"] = {"by": bribee, "for": cid, "day": day_ord, "suppressed": suppressed, "stalled": True, "stalled_until_day": stall_day}
+                if case.get("state") == "inquiry" or isinstance(det.get("inquiry"), dict):
+                    det.setdefault("inquiry", {})["stalled_until_day"] = stall_day
+                _cu_br._save(conn, _je_br, case["id"], det)
+                try:
+                    did, _cid_b = _je_br._deed_id_of(conn, case) or case["id"], case["id"]
+                    _dd_br.record(conn, "complicity", bribee, beneficiary_ids=[cid], place_id=locations.get(cid) or "",
+                                  fort_id=case.get("fort_id") or fort_id or "", county_id=case.get("county_id") or "",
+                                  minute=int(now_min), ref_id=did, crime_key="bribery", origin="play",
+                                  facts=["secret", "bribery"], deed_id=f"deed_complicity_{_dd_br.h(f'bribe|{_cid_b}|{bribee}|{cid}')}")
+                except Exception as exc:
+                    print(f"[bribe] complicity trail skipped: {exc}")
         else:
             # The witness will not press: deed_witness writes nothing for a
             # soul who chose silence, so what is undone is the witness turn
@@ -20752,6 +21167,18 @@ def _pump(conn, fort_id, locations, roster, player_id, events_out, ai_client,
             if seed_inner_circle_stars(conn) is not None:
                 _last_star_sweep["day"] = now_min // 1440
 
+        _rot_day = now_min // 1440
+        if player_id and (_rot_day != _last_insp_rot["day"] or id(conn) != _last_insp_rot["conn"]):
+            try:
+                from db import council_inspections as _ci_pump
+                from db.world_start import START_DATE as _SD_PUMP
+                if _rot_day > _SD_PUMP.toordinal():
+                    _ci_pump.maybe_autonomous_rotation(conn, player_id, _rot_day)
+                _last_insp_rot["day"] = _rot_day
+                _last_insp_rot["conn"] = id(conn)
+            except Exception as _irx:
+                print(f"[inspections] autonomous rotation skipped: {_irx}")
+
         # Sightings sweep (the belief substrate for seeking): ONCE per
         # game-time advance or pulse tick, every soul in a room remembers
         # the ENRICHED souls (and a visible lord) beside them. Servants may be
@@ -22016,18 +22443,58 @@ def _town_leave_offer(conn, ctx, in_company):
         return None
 
 
+def _town_reach_rows(conn, sid, cid, my_room, now_min=None):
+    """Reachable places for WHERE YOUR FEET CAN TAKE YOU on town-away idle turns."""
+    if conn is None or not sid:
+        return []
+    rows, seen = [], set()
+    def _add(did, dname, kind):
+        if did and dname and did != my_room:
+            k = str(dname).strip().casefold()
+            if k and k not in seen:
+                seen.add(k)
+                rows.append({"id": did, "name": str(dname).strip(), "kind": kind})
+    try:
+        from db import deed_menu as _dm_tr, sneak_state as _ss_tr
+        od = _dm_tr.outdoor_destinations(conn, my_room, cid, now_min=now_min, cap=10) if my_room else None
+        if od is not None:
+            for d in od: _add(d.get("id"), d.get("name"), d.get("kind") or "in this town")
+        elif my_room:
+            _add(sid, _room_name_of(conn, sid), "in this town")
+            for adj in _ss_tr._adjacent_rooms(conn, my_room):
+                _add(adj, _room_name_of(conn, adj), "adjoining")
+        if len(rows) < 6:
+            for st_id, st_nm in _rows(
+                conn, "MATCH (t:LocationNode {id: $s})-[:CONTAINS]->(st:LocationNode) "
+                      "WHERE st.type IN ['Structure', 'Fortification', 'Village', 'Hamlet'] "
+                      "RETURN st.id, st.name ORDER BY st.name, st.id LIMIT 12", {"s": sid}):
+                _add(st_id, st_nm, "in this town")
+                if len(rows) >= 8: break
+        if not rows:
+            for nb_id, nb_nm in _rows(
+                conn, "MATCH (p:LocationNode)-[:CONTAINS]->(t:LocationNode {id: $s}), "
+                      "(p)-[:CONTAINS]->(o:LocationNode) "
+                      "WHERE o.id <> $s AND o.type IN ['Fortification', 'Settlement', 'Village', 'Hamlet'] "
+                      "RETURN o.id, o.name ORDER BY o.name, o.id LIMIT 6", {"s": sid}):
+                _add(nb_id, nb_nm, "nearby")
+    except Exception:
+        pass
+    return rows
+
+
 def _town_ctx(ctx, sid, company, roster_ids, locations, player_id, conn=None):
-    """The snapshot, made true for a town (DATA only - no wording changes): no
-    castle rooms to walk to, no duty or meal for the lord's company away from
-    home, a town soul's hour from her own schedule (`conn`; none without it),
-    none of the keep's own offers (the wrongs, the bribe, the door, the
-    plot, the stay, the physician, the bed, the bite), and the people
-    'elsewhere' cut to souls who are actually in this town."""
+    """The snapshot, made true for a town (DATA only - no wording changes): town
+    destinations, no castle duty for the lord's company away from home, a town
+    soul's hour from her own schedule (`conn`; none without it), none of the
+    keep's own offers, and 'elsewhere' cut to souls in this town."""
     cid = ctx["cid"]
     ctx["town_bubble"] = sid
     ctx["town_company"] = cid in company
     my_room = (locations or {}).get(cid)
-    ctx["reach"], ctx["reach_rows"], ctx["reach_far"] = None, [], []
+    _tr_rows = [] if ctx.get("held") else _town_reach_rows(conn, sid, cid, my_room, ctx.get("now_min"))
+    ctx["reach_rows"] = _tr_rows
+    ctx["reach"] = [r["name"] for r in _tr_rows] or None
+    ctx["reach_far"] = []
     ctx["duty_room"] = None
     # WP-N2 / B3: what she may do about a hungry or tired body in this town
     # (see _town_offer): where the town has a place for it - her hearth at a
@@ -22046,8 +22513,8 @@ def _town_ctx(ctx, sid, company, roster_ids, locations, player_id, conn=None):
     _meal_tm = None
     if _now_tm is not None:
         try:
-            from db import needs as _needs_nm
-            _meal_tm = _needs_nm.next_town_meal(_now_tm)
+            from db import snapshot_facts as _sf_nm
+            _meal_tm = _sf_nm.next_meal_clock(_now_tm, is_town=True)
         except Exception:
             _meal_tm = None
     if cid in company:

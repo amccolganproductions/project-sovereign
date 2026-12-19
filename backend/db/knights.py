@@ -3022,6 +3022,10 @@ def on_patrol_arrival(conn, j, events=None, day_ord=None, set_room=None):
 
     st = _load_finance_state(conn)
     top_tid = top_title_of(conn)
+    try:
+        from db import council_inspections as _ci_pat
+        _ci_pat.record_patrol_debrief(conn, j, cur_day, st=st if (isinstance(st, dict) and top_tid) else None)
+    except Exception as exc: print(f"[knights] patrol debrief skipped: {exc}")
     if isinstance(st, dict) and top_tid:
         mil = (st.setdefault("military", {})).setdefault(top_tid, {})
         rec_list = list(mil.get("recalled_cids") or [])

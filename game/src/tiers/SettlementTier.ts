@@ -3852,7 +3852,8 @@ export class SettlementTier implements Tier {
               const dir = wisp.anchor.subtract(player.anchor);
               dir.y = 0;
               const d = dir.length() || 1;
-              const meet = player.anchor.add(dir.scale(Math.min(1.8, d) / d));
+              const rawMeet = player.anchor.add(dir.scale(Math.min(1.8, d) / d));
+              const meet = streetNav.nearestFree(rawMeet, 3) ?? rawMeet;
               meet.y = groundAt(meet.x, meet.z) + 1.1;
               entry.pos = meet.clone();
               facingHeld.delete(npc.id);
@@ -3916,7 +3917,8 @@ export class SettlementTier implements Tier {
             // hailing someone used to walk right into their space; stand clear of a gallows scaffold.
             const heldKind = lastLife.get(npc.id)?.held;
             const standoff = heldKind === 'hang' || heldKind === 'gallows' ? 2.4 : 1.8;
-            let stand = wisp.anchor.add(dir.scale(Math.min(standoff, d) / d));
+            const rawStand = wisp.anchor.add(dir.scale(Math.min(standoff, d) / d));
+            let stand = streetNav.nearestFree(rawStand, 3) ?? rawStand;
             // (w2+3 review Carbon C15) his own float over the ground there, never hers
             stand.y = groundAt(stand.x, stand.z) + 1.2;
             cancelStroll();   // a stroll in hand stops here: the hail owns the feet

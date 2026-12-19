@@ -100,6 +100,37 @@ def main():
         s3 = cs.on_pressed(conn, k_far, day=sun)
         check("player & kin get sealed summons once; unrelated NPC gets none",
               bool(s1 and s1["letter"]) and s1_dup is None and bool(s2 and s2["letter"]) and s3 is None, f"{s1} {s1_dup} {s2} {s3}")
+        from db import calendar_view as cv, post_engine as pe
+        seat0 = cc.seat_of(conn, county) or {}
+        trow = _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name", {"id": seat0.get("settlement_id") or ""}) if seat0.get("settlement_id") else None
+        tname = (trow[0] if trow else "") or ""
+        lbl0 = cs.seat_place_label(conn, seat0)
+        lt1 = pe.load_letter(conn, s1["letter"]) if s1 and s1.get("letter") else {}
+        check("regression: church summons letter and seat_place_label include town name",
+              bool(tname) and tname in lbl0 and tname in (lt1.get("body") or ""),
+              f"town={tname!r} lbl={lbl0!r} body={(lt1.get('body') or '')!r}")
+        import datetime as _dt
+        p_seat = cv._seat(conn, pid)
+        use_county = p_seat["county_id"] if (p_seat.get("county_id") and cc.head_of(conn, p_seat["county_id"])) else county
+        p_cseat = cc.seat_of(conn, use_county) or {}
+        ptrow = _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name", {"id": p_cseat.get("settlement_id") or ""}) if p_cseat.get("settlement_id") else None
+        ptname = (ptrow[0] if ptrow else "") or ""
+        sun_iso = _dt.date.fromordinal(sun).isoformat()
+        _orig_seat = cv._seat
+        if use_county != p_seat.get("county_id"):
+            cv._seat = lambda _c, _p: {"fort_id": p_seat.get("fort_id") or "", "fort_name": p_seat.get("fort_name") or "", "county_id": use_county}
+        try:
+            mv = cv.month_view(conn, pid, sun_iso, 1)
+            dv = cv.day_view(conn, pid, sun_iso)
+        finally:
+            cv._seat = _orig_seat
+        me = next((e for e in mv["days"][0]["entries"] if e.get("kind") == "church_court"), None)
+        de_row = next((r for r in dv["rows"] if r.get("kind") == "church_court"), None)
+        check("regression: calendar month_view and day_view church_court include town name",
+              bool(ptname and me and de_row)
+              and ptname in (me.get("title") or "") and ptname in (me.get("place") or "")
+              and ptname in (de_row.get("title") or "") and ptname in (de_row.get("place") or ""),
+              f"town={ptname!r} me={me} de={de_row}")
 
         print("\nB. Sunday CHURCH_HELD_KEY + Monday auto-doom + N passes == N-day jump")
         def _stage_b():

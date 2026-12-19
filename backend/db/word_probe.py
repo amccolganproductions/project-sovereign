@@ -572,6 +572,55 @@ def run():
               death_narrative.world_news_for_player(conn) == [])
         check("legacy: the war news pass returns no lines",
               war_engine.news_for_player(conn) == [])
+
+        # --- 7. REGRESSIONS: extra 'the', village written_at, report variety -
+        place_rows = ph.rows(
+            conn, "MATCH (l:LocationNode) WHERE l.type IN ['Settlement', 'Village'] "
+                  "RETURN l.id, l.name ORDER BY l.id")
+        prop = next(((lid, nm) for lid, nm in place_rows
+                     if nm and len(nm) >= 4 and nm[0].isupper() and not nm.lower().startswith("the ")), None)
+        if prop:
+            v_id, v_nm = prop
+            check("article: strips duplicated 'the ' before proper settlement name",
+                  word.strip_place_article(conn, f"He was seen in the {v_nm}.") == f"He was seen in {v_nm}."
+                  and word.render(conn, f"Word arrived from the {v_nm} on Sunday.") == f"Word arrived from {v_nm} on Sunday.")
+            check("article: keeps legitimate 'the ' phrases intact",
+                  word.strip_place_article(conn, f"Met the {v_nm} bailiff in the Great Hall.")
+                  == f"Met the {v_nm} bailiff in the Great Hall."
+                  and word.strip_place_article(conn, "The the castle gate stood shut.") == "The castle gate stood shut.")
+            from db import probe_fixtures
+            v_sender = "probe_word_villager"
+            v_cot = "probe_word_cottage"
+            conn.execute("MATCH (c:Character {id: $id}) DETACH DELETE c", {"id": v_sender})
+            conn.execute("MATCH (l:LocationNode {id: $id}) DETACH DELETE l", {"id": v_cot})
+            probe_fixtures.create_cypher(conn, "CREATE (c:Character {id: $id, name: 'Aldwin Reeve'})", {"id": v_sender})
+            conn.execute(
+                "CREATE (b:LocationNode {id: $id, name: 'Reeve Cottage', type: 'Structure', x: 0.0, y: 0.0, "
+                "elevation: 0.0, local_x: 0.0, local_y: 0.0, width: 8.0, height: 8.0, z_level: 0, "
+                "polygon: '', footprint: '', blob: '{}', visual_buildings: '', visual_roads: '', title: ''})",
+                {"id": v_cot})
+            conn.execute("MATCH (v:LocationNode {id: $v}), (b:LocationNode {id: $b}) CREATE (v)-[:CONTAINS]->(b)",
+                         {"v": v_id, "b": v_cot})
+            conn.execute("MATCH (c:Character {id: $c}), (b:LocationNode {id: $b}) CREATE (c)-[:LOCATED_IN]->(b)",
+                         {"c": v_sender, "b": v_cot})
+            pay = word._letter_payload(conn, v_sender, pid, ["A village matter."], None)
+            d_pay = word._draft_payload(conn, pid, {"id": "probe_lt_v", "sender_cid": v_sender,
+                                                    "recipient_cid": pid, "from_place": v_cot,
+                                                    "draft": {"facts": ["A village matter."]}})
+            check("written_at: resolves sender's actual origin village/settlement (never 'their own hall')",
+                  pay.get("written_at") == v_nm and d_pay.get("written_at") == v_nm,
+                  f"pay={pay.get('written_at')!r} d_pay={d_pay.get('written_at')!r} want={v_nm!r}")
+            conn.execute("MATCH (c:Character {id: $id}) DETACH DELETE c", {"id": v_sender})
+            conn.execute("MATCH (l:LocationNode {id: $id}) DETACH DELETE l", {"id": v_cot})
+        j_vars = {word._format_report_line("osric", "A secret.", "spymaster_find", f"ev_{i}") for i in range(20)}
+        s_vars = {word._format_report_line("osric", "A secret.", "carrier_report", f"ev_{i}", span=True) for i in range(20)}
+        check("informant report variety: deterministic, >=2 templates, preserves core phrases",
+              len(j_vars) >= 2 and len(s_vars) >= 2
+              and all("brought me word" in x for x in j_vars)
+              and all("brings you word" in x for x in s_vars)
+              and word._format_report_line("osric", "A secret.", "spymaster_find", "ev_7")
+              == word._format_report_line("osric", "A secret.", "spymaster_find", "ev_7"),
+              f"j={j_vars} s={s_vars}")
         ph.assert_single_identity()
     finally:
         _op0.gate = _gate0

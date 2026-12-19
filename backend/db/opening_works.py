@@ -17,10 +17,14 @@ normal Day-1 matter). The card lives while the work is neither under way nor
 built; carrying it (finance_works.start_work through the one motion door)
 makes the county's work active and the card clears by itself.
 """
+import zlib
 from db.world_start import START_DATE
 
 MATTER_ID = "opening:works"
 BLOB_KEY = "opening_works"
+_EAGER_TRAITS = frozenset({"diligent", "ambitious", "generous", "brave", "bold", "gregarious"})
+_CAUTIOUS_TRAITS = frozenset({"greedy", "thrifty", "frugal", "temperate", "craven", "shy", "paranoid", "cautious", "content"})
+_RELUCTANT_TRAITS = frozenset({"lazy", "slothful", "cynical", "callous", "wrathful", "arrogant"})
 
 
 def _rows(conn, q, p=None):
@@ -60,20 +64,33 @@ def _blob(conn, county_id):
     return b if isinstance(b, dict) else {}
 
 
+def _choose_work(cands, pid, county_id):
+    """Deterministic lord-keyed pick over top eligible county needs."""
+    if not cands:
+        return ""
+    needed = sorted((c for c in cands if c[1] > 0), key=lambda c: (-c[1], c[2], c[0]))
+    affordable = sorted(cands, key=lambda c: (c[2], c[0]))
+    pool = []
+    for c in needed[:4] + affordable[:5]:
+        if c[0] not in pool:
+            pool.append(c[0])
+        if len(pool) >= 5:
+            break
+    return min(pool, key=lambda k: (zlib.crc32(f"opening_works|{pid}|{county_id}|{k}".encode("utf-8")) & 0xFFFFFFFF, k))
+
+
 def _pick(conn, pid, title_id, county_id):
-    """The startable work the county most needs (finance_works._work_need_score,
-    the steward's own ranking), else the cheapest first instalment; None."""
+    """Deterministic lord-keyed pick among eligible county needs, else short-coin."""
     from db import finance_works as fw
     from db import finance_engine as fe
     state = fe._load_state(conn)
     econ_st = fw._get_econ_for_needs(conn, state)
     seeded = fw._is_seeded_county(econ_st, county_id)
     title = {"id": title_id, "holder_cid": pid, "holder": pid}
-    best_need, cheapest = None, None
-    short_need, short_cheap, min_inst = None, None, None
+    startable, short_cands, min_inst = [], [], None
     for key in sorted(fw.WORKS):
         if not seeded and (key.startswith("ind:") or key == "granary"):
-            continue                     # needs the econ record the daily pass seeds
+            continue
         try:
             ok, _why = fw.can_start(conn, state, title, county_id, key, lord_cid=pid)
         except Exception as exc:
@@ -84,29 +101,14 @@ def _pick(conn, pid, title_id, county_id):
         inst = int(split[0]) // max(1, int(spec["months"]))
         if min_inst is None or inst < min_inst:
             min_inst = inst
-        if not ok:
-            if _why == "short_coin":     # can_start's own short-coin token: the coin ALONE fails
-                if short_cheap is None or (inst, key) < short_cheap:
-                    short_cheap = (inst, key)
-                if seeded:
-                    sc = fw._work_need_score(econ_st, county_id, key)
-                    if sc > 0 and (short_need is None or (-sc, inst, key) < short_need):
-                        short_need = (-sc, inst, key)
-            continue
-        cand = (inst, key)
-        if cheapest is None or cand < cheapest:
-            cheapest = cand
-        if seeded:
-            sc = fw._work_need_score(econ_st, county_id, key)
-            if sc > 0 and (best_need is None or (-sc, inst, key) < best_need):
-                best_need = (-sc, inst, key)
-    key = best_need[2] if best_need else (cheapest[1] if cheapest else "")
+        sc = fw._work_need_score(econ_st, county_id, key) if seeded else 0.0
+        if ok:
+            startable.append((key, sc, inst))
+        elif _why == "short_coin":
+            short_cands.append((key, sc, inst))
+    key = _choose_work(startable, pid, county_id)
     if not key:
-        # Crime-flow B3 (user 12-01): nothing can start. Keep the work the county
-        # most needs (else the cheapest) that fails on the coin ALONE, with what
-        # the chest lacks for its first instalment; the card then asks how the
-        # coin is to be found.
-        key = short_need[2] if short_need else (short_cheap[1] if short_cheap else "")
+        key = _choose_work(short_cands, pid, county_id)
         if not key:
             have, _top = chest(conn, pid, title_id, county_id)
             if min_inst is not None and have < min_inst:
@@ -227,6 +229,42 @@ def steward(conn, pid):
         return "", ""
 
 
+def steward_stance(conn, pid, steward_cid=None, rec=None):
+    """Steward's stance on the Day-1 proposal from actual opinion toward the lord and traits."""
+    cid, name = (steward_cid, "") if steward_cid else steward(conn, pid)
+    if cid and not name:
+        r = _rows(conn, "MATCH (c:Character {id: $c}) RETURN c.name", {"c": cid})
+        name = str(r[0][0]) if r and r[0][0] else ""
+    who = f"{name}, the steward," if name else "The steward"
+    op, traits = 0, set()
+    if cid and conn is not None:
+        try:
+            r = _rows(conn, "MATCH (s:Character {id: $s})-[e:OPINION_OF]->(p:Character {id: $p}) RETURN e.score",
+                      {"s": cid, "p": pid})
+            if r and r[0][0] is not None:
+                op = int(r[0][0])
+            tr = _rows(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.visible_traits, [])", {"c": cid})
+            traits = {str(t).strip().lower() for t in ((tr[0][0] if tr else None) or ()) if t}
+        except Exception:
+            pass
+    thin = False
+    if isinstance(rec, dict) and rec.get("county_id") and int(rec.get("inst_d") or 0) > 0:
+        try:
+            have, _top = chest(conn, pid, rec.get("title_id") or "", rec["county_id"])
+            thin = have < int(rec["inst_d"]) * 2
+        except Exception:
+            pass
+    if op <= -15 or (op < 0 and (traits & _RELUCTANT_TRAITS)):
+        st, line = "reluctant", f"{who} lays the work before the board out of duty, holding little warmth for the spending."
+    elif ((traits & _CAUTIOUS_TRAITS) or thin) and op < 25:
+        st, line = "cautious", f"{who} sets the work forward cautiously, mindful of the chest and its cost."
+    elif op >= 20 or ((traits & _EAGER_TRAITS) and op >= 0):
+        st, line = "eager", f"{who} strongly favours the work and urges starting at once."
+    else:
+        st, line = "measured", f"{who} puts the work forward as sound husbandry, leaving the timing to the lord."
+    return {"stance": st, "opinion": op, "traits": sorted(traits), "line": line}
+
+
 def facts(conn, pid=None, rec=None):
     """Data lines (no instruction) for the council's and the intro's fact lists."""
     pid = pid or _player(conn)
@@ -266,7 +304,8 @@ def facts(conn, pid=None, rec=None):
     what = fmat.work_phrase(motion(rec)["args"], county)
     out = [f"{who} proposes to begin {what}.",
            f"It costs {fm.fmt_lsd(int(rec.get('cost_d') or 0))} in all, paid in "
-           f"{int(rec.get('months') or 1)} monthly instalments of {fm.fmt_lsd(int(rec.get('inst_d') or 0))}."]
+           f"{int(rec.get('months') or 1)} monthly instalments of {fm.fmt_lsd(int(rec.get('inst_d') or 0))}.",
+           steward_stance(conn, pid, _cid, rec)["line"]]
     from db import finance_facts as _ff
     alt = _ff.work_alternatives_line(conn, pid, rec.get("county_id"), rec.get("key"))
     if alt:

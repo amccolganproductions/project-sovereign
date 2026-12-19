@@ -4570,24 +4570,32 @@ def on_tick(conn, fort_id, events_out=None):
         _mark_player_attendance(conn, fort_id)
     except Exception as exc:
         print(f"[drama] attendance sweep failed: {exc}")
-    try: _tick_chapel_confession(conn, fort_id)
+    try: _tick_chapel_confession(conn, fort_id, events_out=events_out)
     except Exception as exc: print(f"[drama] chapel confession beat failed: {exc}")
 
 
 _confess_beat_sweep: dict[str, int] = {}
 
 
-def _tick_chapel_confession(conn, fort_id):
+def _tick_chapel_confession(conn, fort_id, events_out=None, locations=None):
     t = now_abs(conn)
-    if t - _confess_beat_sweep.get(fort_id, -10**9) < 120: return
+    if t - _confess_beat_sweep.get(fort_id, -10**9) < 120: return None
     _confess_beat_sweep[fort_id] = t
     try:
         from db import confession as _cf_bt
         from db.schedule_model import build_castle_pools
-    except ImportError: return
+    except ImportError: return None
     by_role, _chambers = build_castle_pools(conn, fort_id)
     chapels = (by_role or {}).get("chapel") or []
-    if chapels: _cf_bt.chapel_confession_beat(conn, chapels[0], t // 1440)
+    if not chapels: return None
+    locs = _cf_bt._live_locations(locations)
+    beat = _cf_bt.chapel_confession_beat(conn, chapels[0], t // 1440, hour=(t % 1440) // 60, locations=locs)
+    if beat and beat.get("ok") and beat.get("narration") and isinstance(events_out, list):
+        prow = _one(conn, "MATCH (p:Character) WHERE 'Player' IN p.roles RETURN p.id ORDER BY p.id LIMIT 1")
+        pid = str(prow[0]) if prow and prow[0] else ""
+        if pid and _cf_bt._char_loc(conn, pid, locations=locs) == chapels[0]:
+            events_out.append(beat["narration"])
+    return beat
 
 
 _attendance_sweep = {"last": -10**9}

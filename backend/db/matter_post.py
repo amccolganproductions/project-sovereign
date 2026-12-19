@@ -85,15 +85,12 @@ HOUSEKEEPING = ("reorder", "table", "untable", "defer", "undefer", "hear",
 # and a minutes letter that carries the advice offers them (matters_on_letter, bf1104d)
 _REC_VERBS = ("seal", "rec_refuse", "overrule", "let_stand")
 # kinds whose own act sends their answer on the road (route SELF)
-SELF_SOURCES = ("blackmail", "intrigue")
-SELF_KINDS = ("spy_continue", "envoy_continue")
+SELF_SOURCES = ("blackmail", "intrigue", "statecraft", "contract", "rising")
+SELF_KINDS = ("spy_continue", "envoy_continue", "war_threat_warning")
 # sources that always act at once (their own door, or no one to write to)
-DIRECT_SOURCES = ("contract", "council_turning", "justice", "dungeon",
+DIRECT_SOURCES = ("council_turning", "justice", "dungeon",
                   "military", "agenda", "council", "succession",
-                  "faith_policy", "drama", "household",
-                  # a town's choosing of its reeve (db/reeve_choosing.py): the head's letter
-                  # that told it carries the answer's chips, and the answer acts at once
-                  "choosing")
+                  "faith_policy", "drama", "household")
 
 # fiscal kinds -> the officer a decision on them must reach (Argon 11-04: the
 # chancellor, never the steward, for the audit finding - he is its subject)
@@ -138,9 +135,20 @@ _PREFILL = {
     "rec_refuse": "I set the council's advice aside.",
     "overrule": "I overrule the council, and it shall be done.",
     "let_stand": "I let the council's refusal stand.",
+    "confirm_reeve": "I confirm the town's choice.", "overrule_reeve": "I overrule the choosing and name another.",
+    "crush_rising": "I will not yield; put down this rising.", "concede_rising": "I concede your terms for the peace of the shire.",
+    "yield_crown": "I yield the seat.", "war_warn_rival": "Stand down your preparations for war.", "consent": "I give my consent.",
+    "appeal": "I appeal to you to reconsider.", "spy_order": "See to this task at once.", "kin_continue": "Press on with what you have begun.",
+    "kin_ask": "I ask a service of you where you sit.", "blackmail_demand": "Meet my terms, or what I know goes abroad.",
 }
-_CHOICE_PREFILL = {"join": "I will join you.", "back": "I will back it.",
-                   "refuse": "I refuse."}
+_CHOICE_PREFILL = {
+    "join": "I will join you.", "back": "I will back it.", "refuse": "I refuse.", "report": "I write to warn you of a scheme against you.",
+    "answer_call": "My banners answer your call; I ride myself.", "send_banners": "My banners ride to your standard; I hold my own hall.",
+    "beg_off": "I send scutage in place of my banners.", "accept": "I accept your terms.", "decline": "I must decline.",
+    "pay": "I send the silver you named.", "spurn": "I spurn your offer.", "expose": "I write to expose a traitor in your house.",
+    "grant": "I grant your asking.", "obey": "I will obey the King's peace.", "defy": "I defy it openly.",
+    "stand_down": "I stand down and pledge a year's truce.", "deny": "I deny any design for war.", "counter_ransom": "I offer a counter-ransom for my freedom.",
+}
 
 
 def _mt():
@@ -260,14 +268,13 @@ def _seat(conn, pid, seats, cache=None):
     return ""
 
 
-def addressee(conn, pid, m, cache=None):
+def addressee(conn, pid, m, cache=None, verb="", args=None):
     """The soul a decision on this matter must REACH, '' when none (act as
-    always). Statecraft returns its sender (answered through its own pending
-    view, not a deferred record)."""
+    always)."""
     src = m.get("source") or ""
     kind = m.get("kind") or ""
     ref = m.get("ref") or {}
-    if src in DIRECT_SOURCES:
+    if src in DIRECT_SOURCES and not (src == "military" and verb == "war_warn_rival"):
         return ""
     cid = ""
     if src == "petition":
@@ -296,15 +303,22 @@ def addressee(conn, pid, m, cache=None):
     elif src == "blackmail":
         cid = str(ref.get("from_cid") or "")
     elif src == "intrigue":
-        cid = str(ref.get("leader_id") or "")
+        cid = str(ref.get("target_id") or "") if str((args or {}).get("choice") or "") == "report" \
+            else str(ref.get("leader_id") or "")
     elif src == "visit":
-        # the end of the visit that proposed it (visits epic): the answer is a
-        # letter to him, and lands when it reaches him
         cid = str(ref.get("with_cid") or "")
     elif src == "statecraft":
-        if kind == "summons":
-            return ""
-        cid = _inst_sender(conn, ref.get("iid") or "")
+        iid = str(ref.get("iid") or "")
+        if kind == "summons" or iid.startswith("summons:"):
+            from db import war_engine as we; cid = str((we.summons_state(conn) or {}).get("from_cid") or "")
+        else: cid = _inst_sender(conn, iid)
+    elif src == "contract":
+        cid = _inst_sender(conn, ref.get("iid") or "") or str(ref.get("from_cid") or "")
+        if not cid or cid == pid:
+            cid = next((str(p.get("cid") or "") for p in (ref.get("parties") or []) if isinstance(p, dict) and p.get("cid") and p.get("cid") != pid), "")
+    elif src == "rising": cid = str(ref.get("claimant_id") or "")
+    elif src == "choosing": cid = str(ref.get("chosen") or m.get("proposer_cid") or "")
+    elif src == "military" and verb == "war_warn_rival": cid = str(ref.get("attacker_ruler_id") or "")
     if not cid or cid == pid:
         return ""
     try:
@@ -405,6 +419,10 @@ def _travels(m, verb):
     if verb in _REC_VERBS and m.get("council_rec"):
         return True
     src, kind = m.get("source") or "", m.get("kind") or ""
+    if src == "military": return verb == "war_warn_rival"
+    if src == "contract": return verb in ("answer", "decree", "consent", "appeal", "hold_firm", "relent", "bargain")
+    if src == "choosing": return verb in ("confirm_reeve", "overrule_reeve")
+    if src == "rising": return bool((m.get("ref") or {}).get("claimant_id"))
     if src in DIRECT_SOURCES:
         return False
     if src == "knights" and kind == "knight_ceremony" and verb == "dub":
@@ -517,16 +535,12 @@ def route(conn, pid, m, verb, args=None, cache=None, locs=None, ignore_room=Fals
         return "direct", ""
     src = m.get("source") or ""
     is_rec = verb in _REC_VERBS and bool(m.get("council_rec"))
-    if not is_rec and src == "intrigue" and str(args.get("choice") or "") == "report":
-        return "direct", ""     # the warning rides to the plot's TARGET by its own letter
-    cid = _rec_addressee(conn, pid, m, cache) if is_rec else addressee(conn, pid, m, cache)
+    cid = _rec_addressee(conn, pid, m, cache) if is_rec else addressee(conn, pid, m, cache, verb=verb, args=args)
     if not cid:
         return "direct", ""
     souls = (cid,) + (tuple((m.get("ref") or {}).get("rec_souls") or ()) if is_rec else ())
     if not ignore_room and any(c and c != pid and _mt()._alive(conn, c) and face_to_face(conn, pid, c, locs, cache) for c in souls):
         return "direct", ""
-    if not is_rec and src == "statecraft":
-        return "pending", cid
     if not is_rec and (src in SELF_SOURCES or (m.get("kind") or "") in SELF_KINDS):
         return "self", cid
     return "deferred", cid
@@ -544,7 +558,7 @@ def prefill(m, verb, args=None):
     args = args or {}
     choice = str(args.get("choice") or "")
     if verb in ("answer", "decree") and choice:
-        if choice in _CHOICE_PREFILL and (m.get("source") == "intrigue"):
+        if choice in _CHOICE_PREFILL:
             return _CHOICE_PREFILL[choice]
         v = next((x for x in m.get("verbs") or [] if x.get("id") == verb), None) or {}
         lab = next((str(c.get("label") or "") for c in v.get("choices") or []
@@ -716,9 +730,10 @@ def gate(conn, pid, m, verb, args):
     how, cid = route(conn, pid, m, verb, args)
     if how == "direct":
         return None
-    if how in ("deferred", "self") and pid in _riders(conn):    # no post leaves the road (order_gate's rule)
+    allow_cap = _is_captive_matter(conn, pid, m, cid)
+    if how in ("deferred", "self") and pid in _riders(conn):
         return {"ok": False, "reason": _ON_THE_ROAD if jo is not None else _ON_THE_ROAD_ANSWER, "lines": []}
-    if how in ("deferred", "self") and not _has_post(conn, pid):
+    if how in ("deferred", "self") and not allow_cap and not _has_post(conn, pid):
         return {"ok": False, "reason": _NO_POST_ANSWER, "lines": []}
     page_why = ""
     if jo is not None and how == "deferred":
@@ -737,13 +752,117 @@ def gate(conn, pid, m, verb, args):
         if paged is not None:
             return {**paged, "lines": [paged["line"]]}
     to = {"cid": cid, "name": _label(conn, pid, cid)}
-    if how == "pending":
-        return {"ok": False, "reason": "by_pending", "letter_to": to,
-                "inst_id": str((m.get("ref") or {}).get("iid") or ""), "lines": []}
-    return {"ok": False, "reason": "by_letter", "letter_to": to, "route": how,
-            "matter_id": m["id"], "verb": verb, "why": page_why,
-            "choice": str((args or {}).get("choice") or ""),
-            "prefill": prefill(m, verb, args), "lines": []}
+    return {"ok": False, "reason": "by_letter", "letter_to": to, "route": how, "matter_id": m["id"], "verb": verb,
+            "why": page_why, "choice": str((args or {}).get("choice") or ""), "args": dict(args or {}),
+            "prefill": prefill(m, verb, args), "label": m.get("line") or verb,
+            "in_reply_to": _matter_reply_to(conn, m), "allow_captive_reply": allow_cap, "lines": []}
+
+def _is_my_captor(conn, pid, cid):
+    try:
+        from db import dungeon
+        e = dungeon.edge_of(conn, pid) if (pid and cid) else None
+        ctop = (e[0] if isinstance(e, tuple) else (e.get("captor_top") or "")) if e else ""
+        r = _mt()._rows(conn, "MATCH (h:Character)-[:HOLDS_TITLE]->(t:TitleNode {id: $t}) RETURN h.id ORDER BY h.id LIMIT 1", {"t": ctop}) if ctop else []
+        return bool(r and str(r[0][0]) == str(cid))
+    except Exception: return False
+
+def _is_captive_matter(conn, pid, m, cid):
+    return m.get("source") == "statecraft" and m.get("kind") in ("price_demand", "ransom_demand") and _is_my_captor(conn, pid, cid)
+
+def _matter_reply_to(conn, m):
+    ref = m.get("ref") or {}
+    if ref.get("letter_id"): return str(ref["letter_id"])
+    iid = str(ref.get("iid") or "")
+    if iid.startswith("summons:"):
+        from db import war_engine as we; return str((we.summons_state(conn) or {}).get("letter") or "")
+    if iid:
+        from db import diplomacy; return str(((diplomacy.load_state(conn).get("instruments") or {}).get(iid) or {}).get("letter_id") or "")
+    return ""
+
+def is_captive_reply(conn, pid, recipient_cid, answers):
+    if not (pid and recipient_cid and answers) or not _is_my_captor(conn, pid, recipient_cid): return False
+    from db import diplomacy as dp; insts = dp.load_state(conn).get("instruments") or {}
+    for a in answers:
+        mid = str((a or {}).get("matter_id") or "")
+        iid = mid.split(":", 2)[2] if mid.startswith("gate:statecraft:") else (mid.split(":", 1)[1] if mid.startswith("inst:") else "")
+        inst = insts.get(iid) or {}
+        if (inst.get("state") != "arrived" or inst.get("to_cid") != pid
+                or inst.get("kind") not in ("price_demand", "ransom_demand") or inst.get("from_cid") != recipient_cid):
+            return False
+    return True
+
+def _resolve_gate(conn, pid, source, ref_id, choice, target_cid="", args=None):
+    src, ref, ch, a, mt = str(source or ""), str(ref_id or ""), str(choice or ""), dict(args or {}), _mt()
+    def _ok(to_cid, verb, pref, lab, *, mid="", reply="", cap=False, iid="", kind="", mint=True, out_a=None):
+        return True, "", {"to_cid": to_cid, "route": "self", "mint_letter": mint, "matter_id": mid or f"gate:{src}:{ref}",
+                          "verb": verb, "choice": ch, "args": a if out_a is None else out_a, "prefill": pref, "label": lab,
+                          "in_reply_to": reply, "allow_captive_reply": cap, "inst_id": iid, "kind": kind or src, "source": src, "ref_id": ref}
+    if src == "statecraft":
+        from db import diplomacy as dp
+        if ref.startswith(dp.SUMMONS_PREFIX):
+            s = dp._summons_view(conn)
+            if not s or dp.SUMMONS_PREFIX + s["war_id"] != ref: return False, "No such summons stands.", {}
+            return (False, "There is no such answer.", {}) if ch not in dp.SUMMONS_LABELS else _ok(
+                s.get("from_cid") or "", "answer", _CHOICE_PREFILL.get(ch, dp.SUMMONS_LABELS[ch]), f"Summons: {dp.SUMMONS_LABELS[ch]}", reply=s.get("letter") or "", iid=ref, kind="summons")
+        inst = (dp.load_state(conn).get("instruments") or {}).get(ref)
+        if not inst or inst.get("to_cid") != pid or inst.get("state") != "arrived": return False, "That letter is already answered or no longer stands.", {}
+        ans = {x["id"]: x["label"] for x in dp.answers_of(inst)}
+        if ch not in ans: return False, "There is no such answer.", {}
+        to_cid = str(inst.get("from_cid") or "")
+        if inst.get("kind") == "rising_demand" and (not to_cid or to_cid == pid or not mt._alive(conn, to_cid)): return True, "", {"direct": True}
+        return _ok(to_cid, "answer", _CHOICE_PREFILL.get(ch, f"My word on it: {ans[ch].lower()}."), ans[ch], reply=str(inst.get("letter_id") or ""),
+                   cap=inst.get("kind") in ("price_demand", "ransom_demand") and _is_my_captor(conn, pid, to_cid), iid=ref, kind=inst.get("kind") or "")
+    if src == "betray":
+        lt = _pe().load_letter(conn, ref); of = (lt or {}).get("betray_offer") or {}
+        if not of or (lt or {}).get("recipient_cid") != pid or (lt or {}).get("betray_answered"): return False, "That offer is no longer open.", {}
+        return (False, "There is no such answer.", {}) if ch not in ("pay", "spurn", "expose") else _ok(
+            str(of.get("target_cid") or "") if ch == "expose" else str(of.get("seller_cid") or ""), "answer", _CHOICE_PREFILL[ch],
+            {"pay": "Pay for the secrets", "spurn": "Spurn the offer", "expose": "Expose the traitor"}[ch], reply="" if ch == "expose" else ref)
+    if src == "intrigue":
+        import json as _j; from db import plots; p = plots.get_plot(conn, ref)
+        det = p.get("detail") if isinstance((p or {}).get("detail"), dict) else (_j.loads((p or {}).get("detail") or "{}") if p else {})
+        inv = ((det or {}).get("invites") or {}).get(pid) if p else None
+        if not p or p.get("state") not in plots.ACTIVE_STATES or not inv or inv.get("state") != "awaiting": return False, "There is nothing to answer.", {}
+        if ch not in ("join", "back", "refuse", "report") or (ch == "join" and inv.get("role") != "recruit"): return False, "That answer cannot be given.", {}
+        return _ok(str(p.get("target_id") or "") if ch == "report" else str(p.get("leader_id") or ""), "answer", _CHOICE_PREFILL[ch],
+                   {"join": "Join the scheme", "back": "Back the scheme", "refuse": "Refuse", "report": "Warn of the scheme"}[ch],
+                   mid=f"plot_invite:{ref}", reply="" if ch == "report" else str(inv.get("letter_id") or ""), kind="plot_invite", mint=False)
+    if src == "tourney":
+        from db import diplomacy as dp, tournaments
+        if ch not in ("accept", "decline"): return False, "Accept or decline.", {}
+        inst = next((i for i in (dp.load_state(conn).get("instruments") or {}).values() if i.get("kind") == "tourney_invite"
+                     and i.get("to_cid") == pid and i.get("state") == "arrived" and (i.get("id") == ref or (i.get("payload") or {}).get("tourney_id") == ref)), None)
+        if inst: return _resolve_gate(conn, pid, "statecraft", inst["id"], ch, target_cid, a)
+        rec = (tournaments._load(conn).get("tourneys") or {}).get(ref)
+        if not rec or rec.get("done") or not tournaments._elig(conn, pid): return False, "That tournament invitation is no longer open.", {}
+        host = str(rec.get("host_cid") or "")
+        return (True, "", {"direct": True}) if (not host or host == pid) else _ok(host, "answer", _CHOICE_PREFILL[ch], f"Tournament: {ch.title()}", kind="tourney_invite")
+    if src == "envoy_continue":
+        from db import diplomacy as dp; st = dp.load_state(conn); e = dp._envoys(st).get(ref)
+        return (False, "Your envoy awaits no word.", {}) if (not e or e.get("by") != pid or not e.get("awaiting_continue") or not dp.report_heard(conn, e.get("report_id"), st)) else _ok(str(e.get("cid") or ""), src, _PREFILL.get("envoy_polite" if ch == "polite" else src, "Press on."), "Answer envoy")
+    if src in ("spy_continue", "spy_order", "spy_stand_down"):
+        from db import finance_engine as fe, spy_staff; ag = spy_staff._agents(spy_staff._ensure(fe._load_state(conn))).get(ref)
+        return (False, "That agent is not abroad to receive orders.", {}) if (not ag or ag.get("owner_pid") != pid or ag.get("state") not in ("running", "awaiting_orders", "travelling")) else _ok(str(ag.get("cid") or ""), src, _PREFILL.get("spy_stand_down" if (src == "spy_stand_down" or ch == "stand_down") else src, "Go on with your task."), "Orders to agent")
+    if src in ("kin_continue", "kin_ask"):
+        from db import diplomacy as dp, kin_abroad; rec = kin_abroad._kin_state(dp.load_state(conn))["recs"].get(ref)
+        return (False, "Your kinswoman awaits no such word.", {}) if (not rec or (src == "kin_continue" and (rec.get("home_ruler") != pid or not rec.get("awaiting_continue")))) else _ok(ref, src, _PREFILL.get(src, "I ask a service of you."), "Letter to kin abroad")
+    if src == "blackmail_demand":
+        from db import blackmail; tcid = str(target_cid or a.get("target_cid") or "")
+        dem = str(a.get("demand") or ch.split(":", 1)[0]); sd = {**a, "deed_id": ref, "demand": dem}
+        ok_b, why_b = blackmail.validate_letter_demand(conn, pid, tcid, sd)
+        return (False, why_b or "That demand cannot be sent.", {}) if not ok_b else _ok(tcid, src, _PREFILL[src], f"Demand: {dem}", out_a={**sd, "target_cid": tcid})
+    return False, "Unknown letter answer source.", {}
+
+def answer_gate(conn, pid, source, ref_id, choice, target_cid="", args=None):
+    ok, why, sp = _resolve_gate(conn, pid, source, ref_id, choice, target_cid, args)
+    if not ok: return {"ok": False, "reason": why}
+    to_cid = sp.get("to_cid") or ""
+    if sp.get("direct") or not to_cid or to_cid == pid or not _mt()._alive(conn, to_cid) or face_to_face(conn, pid, to_cid): return {"ok": True, "direct": True}
+    if pid in _riders(conn): return {"ok": False, "reason": _ON_THE_ROAD_ANSWER}
+    if not sp.get("allow_captive_reply") and not _has_post(conn, pid): return {"ok": False, "reason": _NO_POST_ANSWER}
+    return {"ok": False, "reason": "by_letter", "route": sp["route"], "letter_to": {"cid": to_cid, "name": _label(conn, pid, to_cid)},
+            "matter_id": sp["matter_id"], "verb": sp["verb"], "choice": sp["choice"], "args": sp["args"], "prefill": sp["prefill"],
+            "label": sp["label"], "in_reply_to": sp["in_reply_to"], "allow_captive_reply": bool(sp.get("allow_captive_reply"))}
 
 
 # ------------------------------------------------------ the letter's answers
@@ -760,12 +879,13 @@ def check_answers(conn, pid, recipient_cid, answers):
         return False, f"A letter carries at most {MAX_ANSWERS} answers.", []
     if pid in _riders(conn):
         return False, _ON_THE_ROAD_ANSWER, []
-    if not _has_post(conn, pid):
+    if not is_captive_reply(conn, pid, recipient_cid, answers) and not _has_post(conn, pid):
         return False, _NO_POST_ANSWER, []
     mt = _mt()
-    has_cause = any(str((a or {}).get("matter_id") or "").startswith("cause:") for a in answers if isinstance(a, dict))
-    matters, _n, _ctx = mt.build(conn, pid, write=False, skip=() if has_cause else ("military",), light=True)
-    by_id = {x["id"]: x for x in matters}
+    need_docket = any(not str((a or {}).get("matter_id") or "").startswith("gate:") for a in answers if isinstance(a, dict))
+    need_mil = any(str((a or {}).get("matter_id") or "").startswith(("cause:", "war_threat_warning:")) for a in answers if isinstance(a, dict))
+    by_id = ({x["id"]: x for x in mt.build(conn, pid, write=False, skip=() if need_mil else ("military",), light=True)[0]}
+             if need_docket else {})
     seen, rows = set(), []
     for a in answers:
         a = a if isinstance(a, dict) else {}
@@ -778,6 +898,14 @@ def check_answers(conn, pid, recipient_cid, answers):
         if not mid or mid in seen:
             return False, "That answer cannot be sealed.", []
         seen.add(mid)
+        if mid.startswith("gate:") or (mid.startswith("inst:") and mid not in by_id):
+            g_src, g_ref = (mid.split(":", 2)[1], mid.split(":", 2)[2]) if mid.startswith("gate:") else ("statecraft", mid.split(":", 1)[1])
+            ok_g, why_g, sp = _resolve_gate(conn, pid, g_src, g_ref, choice, recipient_cid, args)
+            if not ok_g: return False, why_g, []
+            if sp.get("direct") or sp.get("to_cid") != recipient_cid:
+                return False, f"That answer must go to {_label(conn, pid, sp.get('to_cid') or '')}.", []
+            rows.append({**sp, "matter_id": mid, "agenda_id": "", "line": sp["label"], "order_key": "", "order_args": {}})
+            continue
         m = by_id.get(mid)
         if m is None:
             return False, "That matter is already settled.", []
@@ -808,16 +936,16 @@ def check_answers(conn, pid, recipient_cid, answers):
                 return False, "That order cannot be sealed twice.", []
         how, cid = route(conn, pid, m, verb, args, ignore_room=True)
         if how not in ("deferred", "self"):
-            return False, ("That is answered in its own letter."
-                           if how == "pending" else
-                           "That is not a matter to answer by letter."), []
+            return False, "That is not a matter to answer by letter.", []
         if cid != recipient_cid:
             return False, f"That answer must go to {_label(conn, pid, cid)}.", []
-        rows.append({"matter_id": mid, "verb": verb, "choice": choice, "args": args,
-                     "route": how, "kind": m.get("kind") or "",
-                     "agenda_id": str((m.get("ref") or {}).get("agenda_id") or ""),
-                     "prefill": prefill(m, verb, args), "line": m.get("line") or "",
-                     "order_key": order_key(jo[0], jo[1]) if jo else "", "order_args": dict(jo[1]) if jo else {}})
+        src_m = m.get("source") or ""
+        rows.append({"matter_id": mid, "verb": verb, "choice": choice, "args": args, "route": how, "kind": m.get("kind") or "",
+                     "source": src_m, "inst_id": str((m.get("ref") or {}).get("iid") or ""), "in_reply_to": _matter_reply_to(conn, m),
+                     "mint_letter": not (how == "self" and src_m in ("blackmail", "intrigue")),
+                     "allow_captive_reply": _is_captive_matter(conn, pid, m, cid), "ref": dict(m.get("ref") or {}),
+                     "agenda_id": str((m.get("ref") or {}).get("agenda_id") or ""), "prefill": prefill(m, verb, args),
+                     "line": m.get("line") or "", "order_key": order_key(jo[0], jo[1]) if jo else "", "order_args": dict(jo[1]) if jo else {}})
     return True, "", rows
 
 
@@ -853,27 +981,80 @@ def seal_deferred(conn, letter, rows, now_min):
     return len(rows)
 
 
-def act_self(conn, pid, rows, note):
-    """The SELF answers act at once; the lord's words ride in each kind's own
-    letter or instrument. -> [{matter_id, ok, reason, lines}]."""
-    mt = _mt()
-    out = []
+def _envoy_args(args, ch):
+    arg = dict(args.get("arg") or {}) if isinstance(args.get("arg"), dict) else {}
+    if args.get("gift_d") is not None: arg.setdefault("gift_d", int(args["gift_d"]))
+    if args.get("gift_from") in ("title", "purse"): arg.setdefault("gift_from", args["gift_from"])
+    if args.get("ours_cid"): arg.setdefault("ours", str(args["ours_cid"]))
+    if args.get("theirs_cid"): arg.setdefault("theirs", str(args["theirs_cid"]))
+    tgt = str(args.get("target_cid") or args.get("task_target") or "")
+    nt = "improve_relations" if ch == "polite" else str(args.get("next_task") or args.get("task") or ("" if ch in ("continue", "task") else ch) or "improve_relations")
+    cont = bool(args["continue_task"]) if args.get("continue_task") is not None else (ch == "continue")
+    return cont, nt, tgt, arg
+
+
+def act_self(conn, pid, rows, note, reply_letter_id=""):
+    """The SELF answers act at once; player prose rides in `reply_letter_id` (or
+    each self-minting kind's own letter). -> [{matter_id, ok, reason, lines}]."""
+    mt, pe, out, rlid = _mt(), _pe(), [], str(reply_letter_id or "")
     for r in rows:
-        if r.get("route") != "self":
-            continue
-        args = dict(r.get("args") or {})
-        args["note"] = note or r.get("prefill") or ""
+        if r.get("route") != "self": continue
+        args, body_txt = dict(r.get("args") or {}), note or r.get("prefill") or ""
+        args["note"] = body_txt
+        mid, src, verb, ch, rid = r["matter_id"], r.get("source") or "", r.get("verb") or "", r.get("choice") or "", r.get("ref_id") or ""
         try:
-            res = mt.act(conn, pid, r["matter_id"], r["verb"], args)
+            if src == "statecraft" or (src == "contract" and verb in ("answer", "decree") and r.get("inst_id")):
+                from db import diplomacy as dp
+                res = dp.answer(conn, r.get("inst_id") or mid.split(":", 2)[-1], ch, note=body_txt, reply_letter_id=rlid)
+                if res.get("ok"): mt.bump_epoch()
+            elif src == "betray":
+                from db import plot_betray
+                res = plot_betray.answer_betray_offer(conn, pid, rid, ch, body=body_txt, now=pe._now_abs(conn), purse_choice=str(args.get("purse") or "privy"), reply_letter_id=rlid)
+                if res.get("ok"): res.setdefault("lines", [f"Your reply ({res.get('outcome') or ch}) is sealed."])
+            elif src == "tourney":
+                from db import tournaments; res = tournaments.answer_invite(conn, pid, rid, ch == "accept")
+                if res.get("ok"): res.setdefault("lines", ["Your reply to the tournament invitation is sealed."])
+            elif src == "envoy_continue" and mid.startswith("gate:"):
+                from db import diplomacy as dp; cont, nt, tgt, ea = _envoy_args(args, ch)
+                res = dp.continue_envoy_task(conn, pid, rid, cont, next_task=nt, target_cid=tgt, arg=ea)
+            elif src in ("spy_continue", "spy_order", "spy_stand_down") and mid.startswith("gate:"):
+                from db import spy_staff
+                res = (spy_staff.stand_down_agent(conn, pid, rid) if (src == "spy_stand_down" or ch == "stand_down") else spy_staff.order_agent(conn, pid, rid, str(args.get("task") or ch or "watch_court"), task_target_cid=str(args.get("task_target_cid") or ""), task_sub=str(args.get("task_sub") or ""), task_target=str(args.get("task_target") or "")))
+                if res.get("ok"): res.setdefault("lines", ["Your orders ride to your agent."])
+            elif src in ("kin_continue", "kin_ask"):
+                from db import kin_abroad; cont, nt, tgt, ea = _envoy_args(args, ch)
+                kmode = str(args.get("mode") or (ch if ch in ("envoy_task", "spy_work") else "envoy_task"))
+                ktask = str(args.get("task") or ("" if ch in ("envoy_task", "spy_work") else ch) or "")
+                res = (kin_abroad.continue_kin_task(conn, pid, rid, cont, next_task=nt, target_cid=tgt, arg=ea) if src == "kin_continue" else kin_abroad.ask_kin_abroad(conn, pid, rid, kmode, task=ktask, target_cid=tgt, arg=ea))
+            elif src == "blackmail_demand":
+                from db import blackmail
+                res = blackmail.open_demand_from_spec(conn, pid, str(args.get("target_cid") or ""), args, via="letter", now_min=pe._now_abs(conn), status="in_flight")
+                if res.get("ok") and rlid:
+                    rec = res["demand"]; lt = pe.load_letter(conn, rlid)
+                    if lt is not None: lt.update({"intent": "demand", "blackmail_demand": rec["id"], "blackmail_deed_id": rec["deed_id"]}); pe.save_letter(conn, lt)
+                    blackmail._store(conn, rec, letter_id=rlid); res = {"ok": True, "bm_id": rec["id"], "letter_id": rlid, "lines": ["Your demand is sealed."]}
+            elif verb == "war_warn_rival":
+                from db import war_warning; today = int(mt._today(conn))
+                res = war_warning.send_warning(conn, pid, str((r.get("ref") or {}).get("attacker_top") or ""), "letter", today, note=body_txt, reply_letter_id=rlid)
+                if res.get("ok"):
+                    ms = mt.load_matters_state(conn); ms["war_resolved"] = {**(ms.get("war_resolved") or {}), mid: today + 30}; mt.save_matters_state(conn, ms); mt.bump_epoch()
+            elif src == "intrigue" and ch == "report":
+                before = {l["id"] for l in pe.all_letters(conn) if l.get("sender_cid") == pid}; res = mt.act(conn, pid, mid, verb, args)
+                if res.get("ok") and body_txt:
+                    for nl in pe.all_letters(conn):
+                        if nl["id"] not in before and nl.get("sender_cid") == pid and nl.get("plot_warning") and not nl.get("body"):
+                            nl["body"] = body_txt; pe.save_letter(conn, nl); break
+            else: res = mt.act(conn, pid, mid, verb, args)
         except Exception as exc:
-            print(f"{LOG} {r['matter_id']} {r['verb']} failed: {exc}")
+            print(f"{LOG} {mid} {verb} failed: {exc}")
             res = {"ok": False, "reason": "It could not be done.", "lines": []}
-        if res.get("ok") and r.get("kind") in SELF_KINDS:
-            _note_on_order(conn, r, args["note"])
-        print(f"{LOG} {r['matter_id']} {r['verb']} sent in its own letter: "
-              f"{'ok' if res.get('ok') else res.get('reason')}")
-        out.append({"matter_id": r["matter_id"], "ok": bool(res.get("ok")),
-                    "reason": res.get("reason") or "", "lines": list(res.get("lines") or [])})
+        if res.get("ok") and (r.get("kind") in SELF_KINDS or src in ("envoy_continue", "spy_continue", "spy_order")):
+            _note_on_order(conn, r, body_txt)
+        print(f"{LOG} {mid} {verb} sent: {'ok' if res.get('ok') else res.get('reason')}")
+        item = {"matter_id": mid, "ok": bool(res.get("ok")), "reason": res.get("reason") or "", "lines": list(res.get("lines") or [])}
+        for k in ("succession", "game_over", "moved"):
+            if res.get(k) is not None: item[k] = res[k]
+        out.append(item)
     return out
 
 
@@ -888,22 +1069,20 @@ def _note_on_order(conn, row, note):
     if not note:
         return
     mid = str(row.get("matter_id") or "")
+    oid = str(row.get("ref_id") or (mid.split(":", 1)[1] if ":" in mid else ""))
     try:
         from db import diplomacy
-        if row.get("kind") == "spy_continue":
+        if row.get("kind") in ("spy_continue", "spy_order"):
             from db import finance_engine as fe
             from db import spy_staff
-            aid = mid.split(":", 1)[1] if ":" in mid else ""
-            agent = spy_staff._agents(spy_staff._ensure(fe._load_state(conn))).get(aid) or {}
+            agent = spy_staff._agents(spy_staff._ensure(fe._load_state(conn))).get(oid) or {}
             iid = agent.get("order_inst") or ""
             if iid:
                 diplomacy.edit_instrument(
                     conn, iid, lambda inst, _st: inst.setdefault("payload", {}).__setitem__("note", note))
         elif row.get("kind") == "envoy_continue":
-            eid = mid.split(":", 1)[1] if ":" in mid else ""
-
             def _fn(st):
-                e = diplomacy._envoys(st).get(eid)
+                e = diplomacy._envoys(st).get(oid)
                 if isinstance(e, dict):
                     e["order_note"] = note
             diplomacy.edit(conn, _fn)

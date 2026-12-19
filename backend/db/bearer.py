@@ -573,6 +573,21 @@ def render_digest_letter(conn, pid, facts, word_event_ids=(), now_min=None):
         return None
 
 
+def council_check_letter(conn, pid, ev_id, abs_min, room_name="", sender_cid=None, now_min=None):
+    try:
+        sender = str(sender_cid or "").strip()
+        if not sender or sender == pid or not _alive_adult(conn, sender): sender = (pick_bearer(conn, pid, "chancellor") or ("",))[0]
+        if not sender: return None
+        from db import council_session as cs, drama_engine as de
+        hall = f"the {cs.the(room_name)}" if room_name else "the council hall"
+        facts = [f"The council is scheduled on {de.date_of_abs(int(abs_min)).strftime('%A, %d %b %Y')} {cs.clock_words(int(abs_min))} in {hall}.",
+                 "No actionable matters and no fresh officer reports stand on the agenda; the chancellor asks whether to stand the sitting down or hold it anyway."]
+        lid = _letter_to_lord(conn, sender, pid, "council_check", facts, {"office": "chancellor", "write_after": _now_min(conn) if now_min is None else int(now_min), "council_ev_id": str(ev_id)})
+        if lid: _stamp_matters(conn, lid, [f"council_check:{ev_id}"])
+        return lid
+    except Exception: return None
+
+
 def petition_letter(conn, petition, pid=None):
     """A petition that comes by the petitioner's own letter: mint it and hold
     the card on it. -> letter id or None (no letter, no hold: the walk-up

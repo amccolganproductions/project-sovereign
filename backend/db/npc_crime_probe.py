@@ -478,13 +478,18 @@ set_traits(A, hid=["Thief"])
 set_stress(A, 80)
 refresh_A()
 snap_A = ie._snapshot_context(conn, fort_id, mA, ROSTER, L_Q, pid, NOW)
-# a plain soul in the same room
+# a plain, calm soul in the same room (no traits, no quarrel, calm mood)
 set_traits(B)
+set_stress(B, 10)
+for _bx in (A, M, Q, pid):
+    set_opinion(B, _bx, 10)
+main.character_moods[B] = "calm"
 mB = member(B)
 ROSTER_B = [mA, mM, mB, mQ]
 snap_plain = ie._snapshot_context(conn, fort_id, mB, ROSTER_B,
                                   {A: ROOM, M: ROOM, B: ROOM, Q: ROOM,
                                    pid: ROOM}, pid, NOW)
+main.character_moods.pop(B, None)
 check("S1 the snapshot carries the offer for the Thief, not for a plain soul",
       snap_A.get("crime_choices") == ["steal"]
       and (snap_A.get("crime_marks") or {}).get("steal")

@@ -4559,6 +4559,16 @@ def _run_day_passes_impl(day_ord, events, _from_day=None):
             knights.patrol_daily_pass(_conn, day_ord, events)
         except Exception as e:
             print(f"[tick] knight patrol pass skipped: {e}")
+        try:
+            from db import council_inspections as _ci_rot, needs as _needs_rot
+            from db.world_start import START_DATE as _SD_ROT
+            if not getattr(_needs_rot, "SPAN_SUSPEND", False) and int(day_ord) > _SD_ROT.toordinal():
+                _pid_rot = next((r[0] for r in _rows(
+                    "MATCH (c:Character) WHERE 'Player' IN c.roles RETURN c.id ORDER BY c.id LIMIT 1")), "")
+                if _pid_rot:
+                    _ci_rot.maybe_autonomous_rotation(_conn, _pid_rot, day_ord)
+        except Exception as e:
+            print(f"[tick] autonomous inspection rotation skipped: {e}")
         journeys = _load_journeys()
         # 2026-09-17: the stride-time call in _advance_journeys is the one that fires.
         noble_travel.check_crossing(journeys, events)
@@ -4705,6 +4715,12 @@ def _run_day_passes_impl(day_ord, events, _from_day=None):
         diplomacy.daily_step(_conn, day_ord, events)
     except Exception as e:
         print(f"[tick] diplomacy pass skipped: {e}")
+    try:
+        from db import needs as _needs_su, post_engine as _pe_su
+        if getattr(_needs_su, "SPAN_SUSPEND", False):
+            _pe_su.deliver_same_place_urgent(_conn, events_out=events)
+    except Exception as e:
+        print(f"[tick] span urgent desk flush skipped: {e}")
 
     _dp_step("kin abroad")
     # Kin abroad (C6b Part 5): the letters home, the asks, the weekly watch on a

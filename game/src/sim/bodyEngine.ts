@@ -54,7 +54,11 @@ export type WireBody = {
 export interface BodyRoom { id: string; name: string; z_level: number }
 /** The walking surface (keep: the tier's InteriorNav, method by method). */
 export interface BodyNav {
-  nearestFree(pos: Vector3, maxR?: number): Vector3 | null;
+  nearestFree(pos: Vector3, maxR?: number, opts?: { roomId?: string; minClear?: number; from?: Vector3 }): Vector3 | null;
+  standNear?(target: Vector3, from: Vector3, desiredDist: number, opts?: {
+    minDist?: number; maxDist?: number; roomId?: string;
+    taken?: readonly { x: number; z: number }[]; preferFaceYaw?: number;
+  }): Vector3;
   refine(from: Vector3, targets: Vector3[], roomId?: string): Vector3[];
   /** The room a point stands in; outdoors the place's id on open ground, never null there
    *  (heldWalkTo's swung place searches only "in the partner's own room"). */
@@ -374,7 +378,7 @@ export function createBodyEngine(host: BodyHost) {
      *  the lord's own rise is risePlayer. */
     /** MIRROR: idle_engine.WALKING_HOLDS — the holds two bodies walk in. */
     const WALKING_HOLD_VERBS = new Set(['arm', 'hold_hands']);
-    const riseNpc = (cid: string): void => {
+    const riseNpc = (cid: string, o: { stepOff?: boolean } = {}): void => {
       const w = cid === 'player' ? null : bodyWisp(cid);
       if (!w || w.postureState.kind === 'ride') return;
       const npc = host.roster?.npcs.find((n) => n.id === cid);
@@ -391,7 +395,7 @@ export function createBodyEngine(host: BodyHost) {
       const stamp = bumpPose(cid);
       const asked = host.api.riseNpc(cid);
       holdPose(cid, asked);
-      applyBody(cid, { station_id: null, kind: 'stand', verb: 'stand' }, { local: true });
+      applyBody(cid, { station_id: null, kind: 'stand', verb: 'stand' }, { local: true, stepOff: o.stepOff });
       // A REFUSED rise (she left, or a hold took her since the last read)
       // changed nothing on the server: read the room again rather than
       // leave her up here and booked there — unless a newer action owns her.
@@ -479,12 +483,27 @@ export function createBodyEngine(host: BodyHost) {
      *  owns her; the family folds where it ends), and never at the head of a
      *  lane about to walk the feet somewhere chosen (two movements fight).
      *  False when there is no step to take (already on free floor). */
+    /** Pick a clear floor stop around `target` for a walker from `from`. */
+    const resolveStand = (
+      target: Vector3, from: Vector3, dist: number,
+      opts?: { minDist?: number; maxDist?: number; roomId?: string; preferFaceYaw?: number },
+    ): Vector3 => {
+      if (host.nav.standNear) return host.nav.standNear(target, from, dist, opts);
+      const dir = from.subtract(target); dir.y = 0;
+      const d = dir.length() || 1;
+      const raw = target.add(dir.scale(Math.min(dist, d) / d));
+      raw.y = from.y;
+      return host.nav.nearestFree(raw, 1.5, { roomId: opts?.roomId, from }) ?? raw;
+    };
     const stepOffInto = (
       cid: string, w: Wisp, kind: PoseKind,
       contact: { surfaceY?: number } | undefined, landed?: () => void,
+      preferYaw?: number,
     ): boolean => {
       if (w.route?.length) return false;
-      const off = host.nav.nearestFree(w.anchor);
+      const off = (preferYaw !== undefined && host.nav.standNear)
+        ? host.nav.standNear(w.anchor, w.anchor, 0.55, { minDist: 0.35, maxDist: 1.2, preferFaceYaw: preferYaw })
+        : host.nav.nearestFree(w.anchor);
       if (!off || Math.hypot(off.x - w.anchor.x, off.z - w.anchor.z) < 0.05) return false;
       bodySettle(cid, w, kind, contact);
       // (w2+3 review Carbon C21) the floor's height where the step LANDS (a hill, a sloped street):
@@ -536,7 +555,7 @@ export function createBodyEngine(host: BodyHost) {
         const kind = opts.kind ?? fk ?? 'stand';
         const contact = fk ? { surfaceY: floorY } : undefined;
         if (opts.stepOff && (wasOn || kind === 'stand')
-            && stepOffInto(cid, w, kind, contact, opts.landed)) return true;
+            && stepOffInto(cid, w, kind, contact, opts.landed, prevSt?.faceYaw)) return true;
         bodySettle(cid, w, kind, contact);
         opts.landed?.();
         return true;
@@ -657,8 +676,8 @@ export function createBodyEngine(host: BodyHost) {
         }
       };
       if (target && Vector3.Distance(wisp.anchor, target.anchor) > 1.1) {
-        const dir = target.anchor.subtract(wisp.anchor).normalize();
-        const spot = target.anchor.subtract(dir.scale(0.8));
+        const bedside = c.target_cid ? pair.bedsideOf(c.target_cid, target) : null;
+        const spot = bedside ?? resolveStand(target.anchor, wisp.anchor, 0.8, { minDist: 0.55, maxDist: 1.5 });
         spot.y = wisp.anchor.y;
         // Crossing the room means getting up to do it (who-moves audit
         // 2026-10-12) — on the book first (P3): the lord's rise, or hers
@@ -953,10 +972,9 @@ export function createBodyEngine(host: BodyHost) {
         // re-folded seated at the new spot, or walking in a chair, is the bug.
         const target = (turn.approach_cid
           ? host.liveByCid.get(turn.approach_cid)?.wisp : null) ?? host.playerWisp;
-        const dir = wisp.anchor.subtract(target.anchor);
-        dir.y = 0;
-        const d = dir.length() || 1;
-        const stand = target.anchor.add(dir.scale(Math.min(0.9, d) / d));
+        const d = Math.hypot(wisp.anchor.x - target.anchor.x, wisp.anchor.z - target.anchor.z) || 1;
+        const stand = resolveStand(target.anchor, wisp.anchor, Math.min(0.9, d),
+          { minDist: 0.65, maxDist: 1.8, roomId: room.id });
         stand.y = baseYAt(stand.x, stand.z) + (host.anchorOffset?.(npcId) ?? 1.05);
         bodyClaim(npcId, null);
         if (wisp.postureState.kind !== 'stand') wisp.setPosture('stand');
@@ -1073,14 +1091,10 @@ export function createBodyEngine(host: BodyHost) {
           const walker = bodyOf(walkerCid)!;
           const otherCid = walkerCid === b.winner ? b.loser : b.winner;
           const other = walker === wa ? wb : wa;
-          let spot: Vector3;
-          if (pair.seatedOrLying(bindOf(otherCid))) {
-            const y = other.yaw;
-            spot = other.anchor.add(new Vector3(Math.sin(y) * 0.8, 0, Math.cos(y) * 0.8));
-          } else {
-            const dir = other.anchor.subtract(walker.anchor).normalize();
-            spot = other.anchor.subtract(dir.scale(0.8));
-          }
+          const spot = resolveStand(other.anchor, walker.anchor, 0.8, {
+            minDist: 0.6, maxDist: 1.5,
+            preferFaceYaw: pair.seatedOrLying(bindOf(otherCid)) ? other.yaw : undefined,
+          });
           spot.y = walker.anchor.y;
           // The walker leaves any place he held on the book too, as
           // stageContact does: the lord's rise, or the server asked (P3).
@@ -1721,7 +1735,18 @@ export function createBodyEngine(host: BodyHost) {
         // two lay at any angle, head to someone's feet.
         const pYaw = pair.bodyYaw(pw);
         const flank = Vector3.Dot(dir, pair.pSide(pYaw)) >= 0 ? 1 : -1;
-        const pos = stays ? w.anchor.clone() : pw.anchor.add(pair.pSide(pYaw).scale(0.6 * flank));
+        let pos: Vector3;
+        if (stays) {
+          pos = w.anchor.clone();
+        } else {
+          const c1 = pw.anchor.add(pair.pSide(pYaw).scale(0.6 * flank));
+          const c2 = pw.anchor.add(pair.pSide(pYaw).scale(-0.6 * flank));
+          const ok = (p: Vector3): boolean => {
+            const f = host.nav.nearestFree(p, 0.3, { roomId: room.id });
+            return !!f && Math.hypot(f.x - p.x, f.z - p.z) < 0.05;
+          };
+          pos = ok(c1) ? c1 : ok(c2) ? c2 : (host.nav.nearestFree(c1, 1.0, { roomId: room.id }) ?? c1);
+        }
         pos.y = w.anchor.y;
         const lieYaw = stays ? pair.bodyYaw(w) : pYaw;
         if (isPlayer) host.focusPlayer?.(pos);

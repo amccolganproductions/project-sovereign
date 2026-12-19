@@ -288,6 +288,22 @@ class SendRequest(BaseModel):
     # the visit this letter carries. Delivered to the soul it is written to, it
     # is answered there and then (visits.on_letter).
     visit_id: str = ""
+    in_reply_to: str = ""
+
+
+class AnswerGateRequest(BaseModel):
+    source: str
+    ref_id: str
+    choice: str = ""
+    target_cid: str = ""
+    args: dict = {}
+
+
+@router.post("/api/letter/answer_gate")
+def letter_answer_gate(req: AnswerGateRequest):
+    from db import matter_post
+    pid = _player_id()
+    return matter_post.answer_gate(_conn, pid, req.source, req.ref_id, req.choice, req.target_cid, req.args) if pid else {"ok": False, "reason": "There is no lord to act."}
 
 
 DEED_IDS_MAX = 3
@@ -333,13 +349,18 @@ def _days_words(n):
 def send_letter(req: SendRequest):
     pe = _pe()
     pid = _player_id()
+    captive_exempt = False
     if pid:
         try:
             from db import dungeon as _dg_pa
             if _dg_pa.edge_of(_conn, pid):
-                raise HTTPException(
-                    status_code=423,
-                    detail="Your correspondence is censored while held captive; use the Captivity card to smuggle a letter.")
+                from db import matter_post as _mp_cap
+                no_extra = not (req.betray_answer or req.betray_offer or req.orders or req.deed_ids or req.contract_ids or req.visit_id)
+                captive_exempt = no_extra and _mp_cap.is_captive_reply(_conn, pid, req.recipient_cid, list(req.matters or []))
+                if not captive_exempt:
+                    raise HTTPException(
+                        status_code=423,
+                        detail="Your correspondence is censored while held captive; use the Captivity card to smuggle a letter.")
         except HTTPException:
             raise
         except Exception:
@@ -476,11 +497,13 @@ def send_letter(req: SendRequest):
     # Answers whose kind seals its OWN letter act now, these words riding in
     # it; with nothing else to carry, no second (ordinary) letter is minted.
     self_rows = [r for r in matter_rows if r.get("route") == "self"]
+    self_own = [r for r in self_rows if not r.get("mint_letter")]
+    self_ride = [r for r in self_rows if r.get("mint_letter")]
     deferred_rows = [r for r in matter_rows if r.get("route") == "deferred"]
-    if self_rows and not deferred_rows and not order_rows and not deed_ids and not contract_ids \
+    if self_own and not self_ride and not deferred_rows and not order_rows and not deed_ids and not contract_ids \
             and not req.betray_offer:
         from db import matter_post
-        results = matter_post.act_self(_conn, pid, self_rows, body)
+        results = matter_post.act_self(_conn, pid, self_own, body)
         if not any(r["ok"] for r in results):
             raise HTTPException(status_code=400, detail=(
                 results[0]["reason"] if results and results[0]["reason"]
@@ -497,8 +520,10 @@ def send_letter(req: SendRequest):
     # A letter that carries ORDERS or matter answers, sealed while he is a guest in another keep, rides from THAT keep
     # (it left from his seat and landed in no time at the officer's bed). Ordinary letters are left as they were.
     origin_place = pen_town or (_stand_place(pid) if (order_rows or matter_rows) else None)
+    reply_to = str(req.in_reply_to or "") or next((str(r.get("in_reply_to") or "") for r in matter_rows if r.get("in_reply_to")), "")
     lid = pe.create_letter(_conn, pid, req.recipient_cid, body, intent=intent,
-                           signed=True, origin="player", from_place=origin_place)
+                           signed=True, origin="player", from_place=origin_place,
+                           reply_to=reply_to, allow_captive=captive_exempt)
     if not lid:
         raise HTTPException(status_code=500, detail="The letter would not seal")
     letter = pe.load_letter(_conn, lid)
@@ -584,14 +609,27 @@ def send_letter(req: SendRequest):
     matter_results = []
     if matter_rows and letter is not None:
         # sealed: a deferred answer rides and takes effect when the letter
-        # reaches them; a self-sealing kind acts now with these words
+        # reaches them; a self-sealing kind acts now with these words riding on `lid`
         from db import matter_post
         try:
             matter_post.seal_deferred(_conn, letter, deferred_rows, pe._now_abs(_conn))
         except Exception as exc:
             print(f"[matter-post] answers not sealed on {lid}: {exc}")
         if self_rows:
-            matter_results = matter_post.act_self(_conn, pid, self_rows, body)
+            matter_results = matter_post.act_self(_conn, pid, self_rows, body, reply_letter_id=lid)
+            no_side = not (deferred_rows or order_rows or deed_ids or contract_ids or req.visit_id or req.betray_offer)
+            if self_ride and not any(r["ok"] for r in matter_results) and no_side:
+                pe.set_state(_conn, letter, "ignored")
+                raise HTTPException(status_code=400, detail=(matter_results[0]["reason"] if matter_results and matter_results[0]["reason"] else "That answer cannot be sealed."))
+            ok_ride = [r for r in self_ride if r["matter_id"] in {x["matter_id"] for x in matter_results if x["ok"]}]
+            if ok_ride:
+                letter = pe.load_letter(_conn, lid) or letter
+                cur_ma = list(letter.get("matter_answers") or [])
+                for r in ok_ride:
+                    cur_ma.append({"matter_id": r["matter_id"], "verb": r["verb"], "choice": r["choice"], "line": r["line"], "landed": True})
+                    if r.get("inst_id") and not letter.get("instrument_id"):
+                        letter["instrument_id"], letter["instrument_choice"] = r["inst_id"], r["choice"]
+                letter["matter_answers"] = cur_ma; pe.save_letter(_conn, letter)
         # (matter_post stamps the letter BY ID too: re-read before the eta save below)
         letter = pe.load_letter(_conn, lid) or letter
     # A letter written and sealed is a thing set out and finished — the
@@ -634,7 +672,6 @@ def send_letter(req: SendRequest):
                       if len(contract_ids) == 1 else
                       " It tells them of the matches; their answers will ride back.")
     if letter is not None and letter.get("matter_answers"):
-        # say what rides with it: the answer stands only when it reaches them
         _ans = [a for a in letter["matter_answers"] if isinstance(a, dict) and not a.get("order")]
         _ord = [a for a in letter["matter_answers"] if isinstance(a, dict) and a.get("order")]
         if _ans and _ord:
@@ -645,10 +682,13 @@ def send_letter(req: SendRequest):
         elif _ans:
             narration += (" It carries your answer; it stands when it reaches them." if len(_ans) == 1
                           else " It carries your answers; they stand when it reaches them.")
-    return {"status": "ok", "letter_id": lid,
-            "body": body, "edited": edited,
-            "narration": narration,
-            **({"matter_results": matter_results} if matter_results else {})}
+    out = {"status": "ok", "letter_id": lid, "body": body, "edited": edited, "narration": narration}
+    if matter_results:
+        out["matter_results"] = matter_results
+        for r in matter_results:
+            for k in ("succession", "game_over", "moved"):
+                if r.get(k) is not None: out[k] = r[k]
+    return out
 
 
 # ---------------------------------------------------------------------------

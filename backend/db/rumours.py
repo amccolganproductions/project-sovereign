@@ -37,6 +37,7 @@ from db import deed_catalog, deeds
 
 GARBLE_ODDS = 0.04
 INVENT_ODDS = 0.01
+JEALOUS_INVENT_ODDS = 0.04      # burning romantic rival (jealousy_heat >= RIVAL_HEAT) daily tale odds
 INVENT_OPINION_MAX = -60
 INVENT_COOLDOWN_DAYS = 90
 
@@ -46,8 +47,8 @@ INVENT_COOLDOWN_DAYS = 90
 # soul's own reason ("your grudge", "your envy of their office", "your hatred of them").
 TALE_CHOICE_TEXT = (
     "- invent_tale: make up a tale that {target_name} {deed_words}, and keep it ready to tell "
-    "(name {target_name} as target). It is a lie; if it is ever looked into, the trail leads back "
-    "to you. Answers {motive}.")
+    "(name {target_name} as target). It is a lie; if inquiry exposes it, the trail leads back "
+    "to you as a formal slander crime. Answers {motive}.")
 
 # CASES C7a: LAZY SUSPICION - a soul who knows a deed was done but not by whom may voice who he THINKS did it
 # (a `suspected` tale, minted once when told). {deed_words} the deed in plain words, {suspect_name} his guess.
@@ -61,8 +62,9 @@ WORD_BRING_FACT = "{bringer} would have the lord look into a matter against {acc
 
 BRING_CHOICE_TEXT = (
     "- bring_tale: take the matter of {matter} against {target_name} to the lord, to be looked into "
-    "(name {target_name} as target). If it holds, they answer for it; if it falls, it is your word "
-    "that is doubted. Answers {motive}.")
+    "(name {target_name} as target). If it holds, they answer for it; if it falls, your word is "
+    "doubted, and if inquiry exposes a fabricated tale, its maker answers for a formal slander crime. "
+    "Answers {motive}.")
 
 # CASES C5g-2b: {motive} words for the two choice texts above - DATA keyed by the motive the
 # soul has toward the target (idle_engine._tale_motive's keys). These four phrases are shown to
@@ -589,7 +591,7 @@ def invent_daily(conn, day_ord, souls=None, place_of_soul=None, county_of=None):
     if not soul_ids:
         return []
 
-    deceitful = []
+    live_ids, deceitful_set = [], set()
     for cid, vis, hid in deeds._rows(
             conn,
             "MATCH (c:Character) WHERE c.id IN $ids "
@@ -598,9 +600,18 @@ def invent_daily(conn, day_ord, souls=None, place_of_soul=None, county_of=None):
             "AND NOT 'Player' IN c.roles "
             "RETURN c.id, c.visible_traits, c.hidden_traits ORDER BY c.id",
             {"ids": soul_ids}):
+        live_ids.append(cid)
         if "Deceitful" in set((vis or []) + (hid or [])):
-            deceitful.append(cid)
-    if not deceitful:
+            deceitful_set.add(cid)
+    jealous_rivals = {}
+    if live_ids:
+        try:
+            from db import jealousy_heat as _jh
+            jealous_rivals = _jh.burning_rival_heats(conn, live_ids, today=day_ord)
+        except Exception as exc:
+            print(f"[rumours] jealousy rival_heats skipped: {exc}")
+    candidates = sorted(deceitful_set | set(jealous_rivals))
+    if not candidates:
         return []
 
     lo_min = now_min - INVENT_COOLDOWN_DAYS * 1440
@@ -613,7 +624,7 @@ def invent_daily(conn, day_ord, souls=None, place_of_soul=None, county_of=None):
             "AND coalesce(d.rumour_origin, '') = 'invented' "
             "AND d.minute >= $lo AND d.minute <= $hi "
             "RETURN d.rumour_by",
-            {"ids": deceitful, "lo": lo_min, "hi": hi_min})
+            {"ids": candidates, "lo": lo_min, "hi": hi_min})
         if r and r[0]
     }
 
@@ -630,12 +641,14 @@ def invent_daily(conn, day_ord, souls=None, place_of_soul=None, county_of=None):
         return []
 
     minted = []
-    for inventor in deceitful:
+    for inventor in candidates:
         if inventor in recent_by:
             continue
-        if odds < 1.0:
+        jr = jealous_rivals.get(inventor) or {}
+        eff_odds = 1.0 if odds >= 1.0 else (max(odds, float(JEALOUS_INVENT_ODDS)) if jr else odds)
+        if eff_odds < 1.0:
             roll = _h01(f"invent|{day_ord}|{inventor}")
-            if roll >= odds:
+            if roll >= eff_odds:
                 continue
         if place_of_soul is not None:
             keep = place_of_soul.get(inventor) or ""
@@ -656,38 +669,43 @@ def invent_daily(conn, day_ord, souls=None, place_of_soul=None, county_of=None):
                 co = ""
         if not keep or co not in pcounties or not tale_budget_open(conn, keep, now_min):
             continue
-        op_rows = deeds._rows(
-            conn,
-            "MATCH (a:Character {id: $a})-[r:OPINION_OF]->(b:Character) "
-            "WHERE r.score <= $mx AND NOT coalesce(b.is_dead, false) "
-            "AND NOT coalesce(b.is_placeholder, false) "
-            "RETURN b.id, r.score ORDER BY r.score, b.id",
-            {"a": inventor, "mx": int(INVENT_OPINION_MAX)})
-        if not op_rows:
-            continue
         mk = tale_info(conn, [inventor], now_min).get(inventor)
         if not mk or not mk["adult"]:
             continue
         known = _known_set_of(conn, inventor)
-        known_rows = [(b, int(sc or 0)) for b, sc in op_rows
-                      if b and b != inventor and b in known]
-        if not known_rows:
+        targets = [r for r in sorted(
+            (r for r in jr if r and r != inventor and r in known),
+            key=lambda r: (-int(jr[r]), _h01(f"invent_tgt|{day_ord}|{inventor}|{r}"), r))]
+        if inventor in deceitful_set:
+            op_rows = deeds._rows(
+                conn,
+                "MATCH (a:Character {id: $a})-[r:OPINION_OF]->(b:Character) "
+                "WHERE r.score <= $mx AND NOT coalesce(b.is_dead, false) "
+                "AND NOT coalesce(b.is_placeholder, false) "
+                "RETURN b.id, r.score ORDER BY r.score, b.id",
+                {"a": inventor, "mx": int(INVENT_OPINION_MAX)})
+            known_rows = [(b, int(sc or 0)) for b, sc in op_rows
+                          if b and b != inventor and b in known and b not in targets]
+            known_rows.sort(
+                key=lambda item: (
+                    item[1],
+                    _h01(f"invent_tgt|{day_ord}|{inventor}|{item[0]}"),
+                    item[0]))
+            targets.extend(b for b, _sc in known_rows)
+        if not targets:
             continue
-        known_rows.sort(
-            key=lambda item: (
-                item[1],
-                _h01(f"invent_tgt|{day_ord}|{inventor}|{item[0]}"),
-                item[0]))
-        target = known_rows[0][0]
-        # C5g-2b: only a kind that could stick to him, and one tale per keep per month
-        fit = plausible_kinds(conn, target, None, now_min)
-        if not fit:
-            continue
-        k0 = zlib.crc32(f"invent_kind|{day_ord}|{inventor}|{target}".encode()) % len(fit)
-        plan = None
-        for i_k in range(len(fit)):        # the first keyed kind that has a deed to plant
-            plan = tale_plan(conn, target, fit[(k0 + i_k) % len(fit)], now_min,
-                             salt=f"{day_ord}|{inventor}")
+        target, plan = "", None
+        for cand_t in targets:
+            fit = plausible_kinds(conn, cand_t, None, now_min)
+            if not fit:
+                continue
+            k0 = zlib.crc32(f"invent_kind|{day_ord}|{inventor}|{cand_t}".encode()) % len(fit)
+            for i_k in range(len(fit)):        # the first keyed kind that has a deed to plant
+                plan = tale_plan(conn, cand_t, fit[(k0 + i_k) % len(fit)], now_min,
+                                 salt=f"{day_ord}|{inventor}")
+                if plan:
+                    target = cand_t
+                    break
             if plan:
                 break
         if not plan:

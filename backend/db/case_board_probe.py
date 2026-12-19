@@ -280,6 +280,110 @@ def main():
         check("an honest soul confronted: stung, harder",
               r["outcome"] == "stung" and score(conn, "cb_wit", "cb_lord", "OPINION_OF") == o1 + cb.CONFRONT_COST[0]
               and cb.CONFRONT_COST[0] < cb.PRESS_COST[0], str(r))
+
+        print("\nF. expanded contradicts() (item, witchcraft, hidden_tally, box, watch) & crisp reasons")
+        probe_fixtures.create_cypher(conn, "CREATE (l:LocationNode {id: 'cb_count_rm', name: 'the counting room', type: 'Room'})")
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'cb_cup', name: 'A silver cup', value: 100, bonus: '', blob: $b})",
+                                     {"b": json.dumps({"kind": "valuable", "stolen_deed": "deed_cb_f"})})
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'cb_bowl', name: 'A pewter bowl', value: 5, bonus: '', blob: '{}'})")
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'cb_tally', name: 'Private tally', value: 0, bonus: 'statecraft_book', blob: $b})",
+                                     {"b": json.dumps({"kind": "statecraft_book", "book_type": "hidden_tally", "steward_cid": "cb_doer"})})
+        probe_fixtures.create_cypher(conn, "CREATE (i:ItemNode {id: 'cb_poppet', name: 'A hex poppet', value: 0, bonus: '', blob: $b})",
+                                     {"b": json.dumps({"kind": "witch_item", "craft": "hex_poppet"})})
+        didF = deeds.record(conn, "embezzlement", "cb_doer", victim_id="cb_vic", minute=399200,
+                            origin="opening", ref_id="cb_f", facts=["pence:300"], deed_id="deed_cb_f", crime_key="embezzlement")
+        ct.lay(conn, didF, "steward_skim", place="cb_fort", room="cb_count_rm", minute=399200,
+               present=["cb_doer", "cb_wit"], keep=["cb_doer"], items=["cb_cup"])
+        cidF = je.open_inquiry(conn, didF, opened_by="cb_lord", minute=399700)["case_id"]
+        caseF = je.case_of(conn, cidF)
+        ev_cup = cb._ev_norm("f", "item", "cb_lord", ["cb_doer"], r="cb_cup")
+        ev_bowl = cb._ev_norm("f", "item", "cb_lord", ["cb_doer"], r="cb_bowl")
+        ev_cup_other = cb._ev_norm("f", "item", "cb_lord", ["cb_away"], r="cb_cup")
+        ev_tally_k = cb._ev_norm("f", "hidden_tally", "cb_ear", ["cb_doer"], r="cb_tally")
+        ev_tally_it = cb._ev_norm("f", "item", "cb_ear", ["cb_doer"], r="cb_tally")
+        ev_box_hi = cb._ev_norm("f", "box", "cb_lord", ["cb_doer"], r="240")
+        ev_box_zero = cb._ev_norm("f", "box", "cb_lord", ["cb_doer"], r="0")
+        ev_box_tiny = cb._ev_norm("f", "box", "cb_lord", ["cb_doer"], r="5")
+        ev_w_dark = cb._ev_norm("f", "watch", "cb_ear", [], r="the hall, the yard (after dark)", t="cb_doer")
+        ev_w_room = cb._ev_norm("f", "watch", "cb_ear", [], r="the counting room", t="cb_doer")
+        ev_w_comp = cb._ev_norm("f", "watch", "cb_ear", ["cb_wit"], r="the yard", t="cb_doer")
+        ev_w_none = cb._ev_norm("f", "watch", "cb_ear", ["cb_away"], r="the orchard", t="cb_doer")
+        ev_w_wrong = cb._ev_norm("f", "watch", "cb_ear", [], r="the counting room", t="cb_away")
+        ev_witch = cb._ev_norm("f", "witchcraft", "cb_ear", ["cb_doer"], r="cb_poppet", t="A hex poppet")
+        c_cup = cb.contradicts(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_cup)
+        check("tied item contradicts deny & dont_know, returns pure bool",
+              c_cup is True and cb.contradicts(conn, caseF, "cb_doer", "what_saw", "dont_know", [], ev_cup) is True)
+        ok_b, why_b = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_bowl)
+        ok_o, why_o = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_cup_other)
+        check("untied item & wrong-owner item fail with crisp reasons",
+              not ok_b and "Nothing ties" in why_b and not ok_o and "not found in their keeping" in why_o, f"{why_b} | {why_o}")
+        check("hidden_tally (both k='hidden_tally' and k='item') contradicts deny",
+              cb.contradicts(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_tally_k)
+              and cb.contradicts(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_tally_it))
+        ok_z, why_z = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_box_zero)
+        ok_t, why_t = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_box_tiny)
+        check("box contradicts when coin substantial; empty/tiny fail with crisp reasons",
+              cb.contradicts(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_box_hi)
+              and not ok_z and "empty" in why_z and not ok_t and "Too little" in why_t, f"{why_z} | {why_t}")
+        ok_wn, why_wn = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_w_none)
+        ok_ww, why_ww = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_w_wrong)
+        # Blocker #1 regression: hidden tr['present'], secret det['cover'], 'unmask', and undelivered findings MUST NOT link watch
+        ok_w_hidden, why_w_hidden = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_w_comp, pid="cb_lord")
+        det_oracle = dict(caseF["detail_obj"])
+        det_oracle["cover"] = [{"by": "cb_doer", "who": ["cb_away"], "kind": "alibi"}]
+        det_oracle["found"] = [
+            {"k": "unmask", "c": ["cb_wit"], "r": "", "by": "cb_lord", "d": 105},
+            {"k": "present", "c": ["cb_wit"], "r": "", "by": "cb_ear", "d": 105},  # undelivered officer finding
+        ]
+        caseF_oracle = {**caseF, "detail_obj": det_oracle}
+        ok_w_cover, _ = cb.contradiction_check(conn, caseF_oracle, "cb_doer", "what_saw", "deny", [], ev_w_none, pid="cb_lord")
+        ok_w_undlv, _ = cb.contradiction_check(conn, caseF_oracle, "cb_doer", "what_saw", "deny", [], ev_w_comp, pid="cb_lord")
+        check("NO ORACLE (watch): hidden tr['present'], det['cover'], 'unmask', and undelivered findings never link watch",
+              not ok_w_hidden and bool(why_w_hidden) and not ok_w_cover and not ok_w_undlv,
+              f"hidden={ok_w_hidden} cover={ok_w_cover} undlv={ok_w_undlv}")
+        # Once delivered (lord's own finding or lord-held testimony), watch companion DOES link cleanly
+        caseF_dlv = {**caseF, "detail_obj": {**caseF["detail_obj"], "found": [{"k": "present", "c": ["cb_wit"], "r": "", "by": "cb_lord", "d": 105}]}}
+        check("watch (after-dark / crime-room / delivered-linked-companion) contradicts deny; unrelated/wrong fail cleanly",
+              cb.contradicts(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_w_dark)
+              and cb.contradicts(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_w_room)
+              and cb.contradiction_check(conn, caseF_dlv, "cb_doer", "what_saw", "deny", [], ev_w_comp, pid="cb_lord")[0]
+              and not ok_wn and bool(why_wn) and not ok_ww and "neither followed" in why_ww, f"{why_wn} | {why_ww}")
+        ok_wc, why_wc = cb.contradiction_check(conn, caseF, "cb_doer", "what_saw", "deny", [], ev_witch)
+        check("witchcraft finding does not contradict plain theft (crisp reason)",
+              not ok_wc and "Witching goods" in why_wc, why_wc)
+        didW = deeds.record(conn, "heresy", "cb_doer", victim_id="cb_vic", minute=399300,
+                            origin="opening", ref_id="cb_w", deed_id="deed_cb_w", crime_key="heresy")
+        cidW = je.open_inquiry(conn, didW, opened_by="cb_lord", minute=399800)["case_id"]
+        caseW = je.case_of(conn, cidW)
+        ok_bw, why_bw = cb.contradiction_check(conn, caseW, "cb_doer", "what_saw", "deny", [], ev_box_hi)
+        check("witchcraft contradicts deny on heresy case; box fails on non-coin case",
+              cb.contradicts(conn, caseW, "cb_doer", "what_saw", "deny", [], ev_witch)
+              and not ok_bw and "strongbox" in why_bw, why_bw)
+        # press() end-to-end: linked suspect returns crisp reason; tied item cracks deny; zero oracle on honest vs liar
+        kdF = cb.item_key_t(ty.record(conn, "cb_doer", caseF, "what_saw",
+                                      {"id": "deny", "kind": "deny", "refs": {}}, ears={"cb_lord"}))
+        kaF = cb.item_key_t(ty.record(conn, "cb_away", caseF, "what_saw",
+                                      {"id": "deny", "kind": "deny", "refs": {}}, ears={"cb_lord"}))
+        je.add_findings(conn, cidF, [{"k": "suspect", "c": ["cb_doer"], "r": "", "by": "cb_ear", "d": 105},
+                                     {"k": "item", "c": ["cb_doer"], "r": "cb_cup", "by": "cb_lord", "d": 106}])
+        fsF = je.case_of(conn, cidF)["detail_obj"]["found"]
+        k_sus = cb.item_key_f(next(x for x in fsF if x["k"] == "suspect"))
+        k_cup = cb.item_key_f(next(x for x in fsF if x["k"] == "item"))
+        keysF = {kdF, kaF, k_sus, k_cup}
+        cb.apply_op(conn, cidF, {"op": "link", "a": kdF, "b": k_sus, "rel": "c"}, keysF, set())
+        cb.apply_op(conn, cidF, {"op": "link", "a": kaF, "b": k_sus, "rel": "c"}, keysF, set())
+        cb.apply_op(conn, cidF, {"op": "link", "a": kdF, "b": k_cup, "rel": "c"}, keysF, set())
+        cb._h01 = lambda k: 0.0
+        r_sus_d = cb.press(conn, "cb_lord", here, cidF, kdF, k_sus, [])
+        r_sus_a = cb.press(conn, "cb_lord", here, cidF, kaF, k_sus, [])
+        check("NO ORACLE: linked suspect gives identical crisp reason on liar & honest, and appears in hold line",
+              r_sus_d["outcome"] == "hold" and bool(r_sus_d.get("reason"))
+              and r_sus_d["reason"] == r_sus_a.get("reason") and r_sus_d["reason"] in r_sus_d["line"],
+              f"{r_sus_d} | {r_sus_a}")
+        r_cup_d = cb.press(conn, "cb_lord", here, cidF, kdF, k_cup, ["cb_ear"])
+        check("linked tied item cracks doer's deny with empty reason",
+              r_cup_d["outcome"] == "crack" and r_cup_d.get("reason") == ""
+              and cb.cracked(conn, "cb_doer", cidF, "what_saw"), str(r_cup_d))
     finally:
         cb._h01 = real_h01
     print(f"\n{PASS} passed, {FAIL} failed")

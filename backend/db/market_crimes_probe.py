@@ -431,12 +431,14 @@ def run(conn):
         {"id": merch_cid},
     )
 
-    # 7e. County walk starts at an h01(week)-chosen offset so MAX_WEEKLY_CRIMES rotates
+    # 7e. County walk rotates non-player counties by h01(week) offset while prioritizing player counties
     all_ctys = sorted(st.get("counties", {}).keys())
-    cty3 = county_rows[2][0] if len(county_rows) >= 3 else next(
-        (c for c in all_ctys if c not in (cty1, cty2)), cty2
-    )
-    rot_ctys = sorted({cty1, cty2, cty3})
+    rot_ctys = sorted(c for c in all_ctys if c != cty1)[:3]
+    if len(rot_ctys) < 3:
+        cty3 = county_rows[2][0] if len(county_rows) >= 3 else next(
+            (c for c in all_ctys if c not in (cty1, cty2)), cty2
+        )
+        rot_ctys = sorted({cty1, cty2, cty3})
     seen_first = {mc._rotate_counties(rot_ctys, w)[0] for w in range(1, 40)}
     rot_week = f06_week + 20
     for w_try in range(f06_week + 20, f06_week + 200):

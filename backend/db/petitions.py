@@ -111,7 +111,13 @@ PETITION_KINDS = {
         "grant": {"opinion": 12, "trust": 6, "franchise": True},
         "waive": {"opinion": 18, "trust": 10, "franchise": True, "waive": True},
         "refuse": {"opinion": -8, "franchise": True}},
+    "town_petition": {
+        "why": "{name} comes for the town about {matter}",
+        "ask": "{ask}",
+        "grant": {"opinion": 8, "trust": 4, "town_petition": True},
+        "refuse": {"opinion": -6}},
 }
+STRUCTURED_SOURCES = frozenset({"chip", "act", "structured_act"})
 MARRIAGE_KINDS = ("khul_permission", "concubine_leave")   # answered through db/marriage_player.py
 APPEAL_CHOICES = ("hold_firm", "relent", "bargain")
 
@@ -367,6 +373,26 @@ def open_petition(conn, kind, cid, day, *, name="", role="", target_cid="",
     except Exception as exc:
         print(f"[petitions] petitioner's decision not kept: {exc}")
     return dict(rec)
+
+
+def lodge_town_petition(conn, petitioner_cid, matter_text, *, settlement_id="", county_id="", ask="", motion=None, day=None, pid=None, source="chip"):
+    """Lodge an explicit chip/structured-act town petition onto the Matters queue (never prose)."""
+    src, clean = str(source or "").strip().lower(), " ".join(str(matter_text or "").split()).strip()[:160]
+    if src not in STRUCTURED_SOURCES: return {"ok": False, "petition": None, "matter_id": "", "reason": "Requires an explicit structured act or chip."}
+    if not petitioner_cid or not clean: return {"ok": False, "petition": None, "matter_id": "", "reason": "Missing petitioner or town matter."}
+    mt = _m()
+    pid, d_ord, sid, role_s = pid or mt.player_id(conn), int(day if day is not None else (mt._today(conn) or 0)), str(settlement_id or ""), ""
+    if not sid and (r := _first(conn, "MATCH (c:Character {id: $c})-[:HEADS]->(s:LocationNode) RETURN s.id, s.name, s.blob ORDER BY s.id LIMIT 1", {"c": petitioner_cid})):
+        sid = str(r[0] or "")
+        try: kw = "Mayor" if (json.loads(r[2] or "{}") or {}).get("kind") == "City" else "Reeve"
+        except Exception: kw = "Reeve"
+        role_s = f"{kw} of {r[1]}" if r[1] else kw
+    extra = {"settlement_id": sid, "county_id": str(county_id or ""), "source": src}
+    if isinstance(motion, dict) and motion.get("kind"): extra["queued_motion"] = {"kind": str(motion["kind"]), "args": dict(motion.get("args") or {})}
+    rec = open_petition(conn, "town_petition", petitioner_cid, d_ord, role=role_s, matter=clean, ask=" ".join(str(ask or clean).split()).strip()[:160], pid=pid, check=True, extra=extra, in_person=True)
+    if not rec: return {"ok": False, "petition": None, "matter_id": "", "reason": "Petition could not be lodged."}
+    _set_field(conn, rec["id"], "staged", True); rec["staged"] = True
+    return {"ok": True, "petition": rec, "matter_id": rec["id"], "reason": ""}
 
 
 def _ward_excluded():
@@ -816,6 +842,11 @@ def answer(conn, pid, petition_id, choice, by=None):
         else:
             _kf.on_franchise_refused(conn, p.get("struct_id") or "", p["cid"], p["id"])
             franchise_line = f"You refused {name}'s petition for {p.get('matter') or 'the franchise'}."
+    if choice == "grant" and effects.get("town_petition") and isinstance(p.get("queued_motion"), dict) and p["queued_motion"].get("kind"):
+        qm = p["queued_motion"]
+        tid_tp = _m().council_title_id(conn, pid)
+        if tid_tp:
+            _m().table(conn, tid_tp, "", str(qm["kind"]), dict(qm.get("args") or {}), day=_m()._today(conn))
     _bump(conn, p["cid"], pid, effects)
     today = _m()._today(conn)
     rest = int(effects.get("respite_days") or 0) if choice == "grant" else 0

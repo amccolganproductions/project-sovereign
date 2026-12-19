@@ -376,8 +376,17 @@ def taste_score(evaluator, target):
             return _age_score(evaluator, target, sheet)
         spread = 1.0
         if _REDISTRIBUTE:
-            spread = (sum(w for _, w, _ in sheet["axes"])
-                      / sum(w for _, w, _, _ in usable))
+            ev_sx = str(getattr(evaluator, "sexuality", "") or "").strip()
+            ev_g = getattr(evaluator, "gender", None)
+            tg_g = getattr(target, "gender", None)
+            _orient_ok = not (
+                ev_sx.lower().startswith("asexual")
+                or (ev_sx == "Heterosexual" and ev_g and tg_g and ev_g == tg_g)
+                or (ev_sx == "Homosexual" and ev_g and tg_g and ev_g != tg_g)
+            )
+            if _orient_ok:
+                spread = (sum(w for _, w, _ in sheet["axes"])
+                          / sum(w for _, w, _, _ in usable))
 
         score = 0.0
         for axis, weight, spec, value in usable:

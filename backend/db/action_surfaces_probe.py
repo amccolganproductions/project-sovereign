@@ -638,11 +638,12 @@ try:
           and _dead("probe_as_v1") and "case_id" in _r, str(_r))
     # Crimes & Punishment C3: a murder FOUND is pressing by nature (not a
     # grievance): the case is 'accused' (a commoner's, the lord's moot) or
-    # 'bound_over' (a noble's, the shire), or 'moot' when no one is known.
+    # 'bound_over' (a noble's, the shire), 'moot' when no one is known, or
+    # 'inquiry' when an unseen murder opens an investigation first.
     _mc = rows("MATCH (k:CaseNode {id: $i}) RETURN k.state",
                {"i": _r.get("case_id") or ""}) if _r.get("case_id") else []
     check("8b2 ...the murder case is pressed by nature (never a grievance)",
-          _mc and _mc[0][0] in ("accused", "bound_over", "moot"), str(_mc))
+          _mc and _mc[0][0] in ("accused", "bound_over", "moot", "inquiry"), str(_mc))
 
     _fresh("probe_as_v2")
     _locs = {pid: room, "probe_as_v2": room}

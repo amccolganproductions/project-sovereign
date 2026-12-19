@@ -43,6 +43,7 @@ EVERY way a moot ends calls it: sit_without_judge, rise, and the NPC pass
 """
 import datetime
 import json
+import zlib
 
 from db import council_session as cs
 from db import drama_engine as de
@@ -1140,11 +1141,24 @@ def close(conn, ev_id, outcome=None, now_min=None, close_register=False):
 
 _DOOM_PHRASE = {
     "acquitted": "cleared of it",
+    "acquitted_by_oath": "sworn clear",
+    "ordeal_clean": "cleared by the iron",
     "guilty": "bot to the wronged and a wite to the lord",
     "guilty_wergild": "the blood-price to the kin",
+    "bot": "bot to the wronged",
+    "wite": "a wite to the lord",
+    "gaol": "the cells",
+    "wergild": "the blood-price to the kin",
+    "bind_over": "bound over to the shire",
     "executed": "the rope",
     "condemned": "the cells, held for the rope",
     "outlawed": "the wolf's head",
+    "pardon": "pardoned before the hall",
+    "pardoned": "pardoned before the hall",
+    "penance": "penance",
+    "public_penance": "public penance",
+    "excommunicated": "excommunication",
+    "no_fault": "closed, no fault found",
     # C9, punishments that mark
     "stocks": "a day in the stocks",
     "flog": "the lash",
@@ -1154,16 +1168,52 @@ _DOOM_PHRASE = {
 }
 
 
-def doom_phrase(doom):
+_DOOM_PHRASE_ALTS = {
+    "acquitted": ("cleared of it", "held blameless", "set free of the charge"),
+    "acquitted_by_oath": ("sworn clear", "cleared upon oath", "oath-sworn blameless"),
+    "guilty": ("bot to the wronged and a wite to the lord",
+               "amends to the wronged and a fine to the hall",
+               "bot and wite adjudged"),
+    "bot": ("bot to the wronged", "amends paid to the wronged", "recompense to the wronged"),
+    "wite": ("a wite to the lord", "a fine to the lord's chest", "wite adjudged to the hall"),
+    "gaol": ("the cells", "kept in the cells", "bound to the gaol"),
+    "bind_over": ("bound over to the shire", "remitted to the shire court", "held over for the shire"),
+    "stocks": ("a day in the stocks", "set in the stocks on the green", "the stocks for the day"),
+    "flog": ("the lash", "scourged at the post", "the whip upon the green"),
+    "no_fault": ("closed, no fault found", "dismissed, no wrong shown", "set aside for want of fault"),
+}
+_MOOT_HELD_TMPLS = (
+    "The moot sat without the lord and has risen; {count} {was_were} doomed in his absence: {said}.",
+    "The hall moot closed its sitting in the lord's absence, passing doom on {count}: {said}.",
+    "Without the lord present, the moot heard its docket and settled {count}: {said}.",
+)
+_READ_OUT_TMPLS = (
+    "{chair} reads the lesser matters from the roll: {dooms}.",
+    "{chair} calls out the minor dooms before the bar: {dooms}.",
+    "From the docket roll, {chair} pronounces the lesser dooms: {dooms}.",
+)
+
+
+def doom_phrase(doom, key=None):
     """The doom, said plainly - for the read-out narration and the word to
-    the lord (fixed narration; no one speaks it)."""
+    the lord (fixed narration; no one speaks it). Deterministic keyed variants
+    when `key` is supplied; canonical phrase when `key` is None."""
     kind = (doom or {}).get("kind") or ""
-    text = _DOOM_PHRASE.get(kind, "the matter settled")
-    if kind == "guilty" and int((doom or {}).get("days") or 0):
-        text += ", and the cells besides"
-    if kind == "guilty_wergild" and int((doom or {}).get("days") or 0):
+    alts = _DOOM_PHRASE_ALTS.get(kind) if key else None
+    if alts:
+        text = alts[(zlib.crc32(f"doom|{kind}|{key}".encode("utf-8")) & 0xFFFFFFFF) % len(alts)]
+    else:
+        text = _DOOM_PHRASE.get(kind, "the matter settled")
+    if kind in ("guilty", "guilty_wergild") and int((doom or {}).get("days") or 0):
         text += ", and the cells besides"
     return text
+
+
+def format_read_out(chair_name, dooms_text, key=""):
+    """Deterministic keyed framing for a moot read-out line (pure narration, never LLM prompt)."""
+    chair = chair_name or "The chancellor"
+    idx = (zlib.crc32(f"read_out|{key}".encode("utf-8")) & 0xFFFFFFFF) % len(_READ_OUT_TMPLS)
+    return _READ_OUT_TMPLS[idx].format(chair=chair, dooms=dooms_text)
 
 
 def _acting_judge(conn, fort_id, det):
@@ -1400,7 +1450,7 @@ def read_out(conn, sitting, d_ord, events=None, lord_presides=False):
                     "accused_id": case["accused_id"],
                     "accused_name": _names(conn, [case["accused_id"]])
                     .get(case["accused_id"], ""),
-                    "kind": doom["kind"], "phrase": doom_phrase(doom)})
+                    "kind": doom["kind"], "phrase": doom_phrase(doom, key=case_id)})
     det["read_done"] = [o["case_id"] for o in out]
     if lord_presides:       # a read case moved to the heard is in one list only (the rise walks both)
         det["read"] = [c for c in det.get("read") or [] if c not in set(det.get("heard") or [])]
@@ -1417,11 +1467,13 @@ def _tell_moot_held(conn, fort_id, d_ord, doomed):
             f"{_word.tok(d['accused_id']) if d['accused_id'] else 'one'}"
             f" - the {jm.case_word(d['crime'])}: {d['phrase']}"
             for d in doomed[:6])
+        n = len(doomed)
+        count = f"{n} matter" if n == 1 else f"{n} matters"
+        was_were = "was" if n == 1 else "were"
+        tmpl = _MOOT_HELD_TMPLS[(zlib.crc32(f"moot_held|{fort_id}|{d_ord}".encode("utf-8")) & 0xFFFFFFFF) % len(_MOOT_HELD_TMPLS)]
         je._home_word(
             conn, fort_id, d_ord,
-            f"The moot sat without the lord and has risen; "
-            f"{len(doomed)} matter(s) were doomed in his absence: "
-            f"{said}.",
+            tmpl.format(count=count, was_were=was_were, said=said),
             [d["accused_id"] for d in doomed if d["accused_id"]],
             "moot_held", steward=True)
     except Exception as exc:
@@ -1495,7 +1547,7 @@ def sit_without_judge(conn, sitting, d_ord, now_min=None, events=None,
             doomed.append({"case_id": case["id"], "crime": case["crime"],
                            "accused_id": case["accused_id"],
                            "kind": doom["kind"],
-                           "phrase": doom_phrase(doom)})
+                           "phrase": doom_phrase(doom, key=case["id"])})
             if _stand_in:
                 _reg_si.record_decision(
                     conn, _stand_in,
@@ -1657,7 +1709,7 @@ def rise(conn, sitting, now_min, locations=None, events=None,
         if doom.get("kind"):
             _witness_doom(conn, sitting, case, doom, _actor_r, now_min, locations)
             doomed.append({"case_id": case_id, "kind": doom["kind"],
-                           "phrase": doom_phrase(doom), "crime": case["crime"],
+                           "phrase": doom_phrase(doom, key=case_id), "crime": case["crime"],
                            "accused_id": case["accused_id"]})
             if _stand_in:
                 _reg_ri.record_decision(

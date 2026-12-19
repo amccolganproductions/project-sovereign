@@ -485,6 +485,80 @@ def _full_moon_gatherings(conn, d_ord, now_i, inq_cache, gaoled=None):
     if gathered: wc.save_witch_state(conn, st)
     return gathered
 
+def discover_bedside_poppet(conn, room_id, finder_cid, now_min=0, *, fort_id=""):
+    """Zero-oracle bedside Wax Hex Poppet discovery (never reads maker, placed.by_cid, OWNS_ITEM, or hidden_traits)."""
+    rid, fcid, now_i = str(room_id or ""), str(finder_cid or ""), _now_min(conn, now_min)
+    if not rid or conn is None: return {"ok": False, "found": []}
+    d_ord, rrow = max(1, now_i // 1440), _one(conn, "MATCH (l:LocationNode {id: $r}) RETURN coalesce(l.name, '')", {"r": rid})
+    rname, eff_fort, cty = (str(rrow[0] or "a bedchamber") if rrow else "a bedchamber"), str(fort_id or location_chain.fort_of_location(conn, rid) or ""), _county_of(conn, fcid, room_id=rid)
+    slp = _one(conn, "MATCH (c:Character)-[:SLEEPS_AT]->(r:LocationNode {id: $r}) WHERE coalesce(c.is_dead, false) = false RETURN c.id, c.name ORDER BY c.id LIMIT 1", {"r": rid})
+    (slp_cid, slp_nm), f_nm = ((str(slp[0]), str(slp[1] or "")) if slp else ("", "")), ((_char(conn, fcid) or {}).get("name") if fcid else "A servant")
+    st = wc.load_witch_state(conn); disc, found = st.setdefault("discovered_poppets", {}), []
+    for iid, raw in _rows(conn, "MATCH (i:ItemNode) WHERE coalesce(i.blob, '') CONTAINS '\"hex_poppet\"' AND coalesce(i.blob, '') CONTAINS '\"placed\"' RETURN i.id, i.blob ORDER BY i.id"):
+        b = _jdict(raw); pl = b.get("placed") if isinstance(b.get("placed"), dict) else {}
+        if str(pl.get("room") or "") != rid or str(b.get("craft") or "") != "hex_poppet" or str(iid) in disc: continue
+        disc[str(iid)] = {"item_id": str(iid), "room_id": rid, "room_name": rname, "fort_id": eff_fort, "county_id": cty, "sleeper_cid": slp_cid, "sleeper_name": slp_nm, "finder_cid": fcid, "finder_name": f_nm or "A servant", "day": d_ord, "resolved": False}
+        found.append(dict(disc[str(iid)]))
+    if found:
+        wc.save_witch_state(conn, st)
+        try:
+            from db import word
+            if (pid_w := word.player_id(conn)) and (eff_fort == word.seat_of(conn, pid_w) or slp_cid == pid_w):
+                word.send_word(conn, facts=[f"{word.tok(fcid) if fcid else 'A servant'} uncovered a wax hex poppet by the bed in {rname}; no hand was seen placing it."], subjects=[x for x in (fcid, slp_cid) if x], origin_id=eff_fort or rid, scope=word.HOUSEHOLD, kind="poppet_found", bearer=fcid or None, at_minute=now_i, room_id=rid)
+        except Exception: pass
+    return {"ok": True, "found": found}
+def pending_poppet_matters(conn, pid, day_ord=0):
+    """Zero-oracle Matter list for discovered bedside Wax Hex Poppets (never names secret witch)."""
+    p_s, forts, cties, out = str(pid or "").strip(), set(), set(), []
+    if conn is None or not p_s: return []
+    try: from db import sites, word; forts.update([str(s)] if (s := word.seat_of(conn, p_s)) else ()); cties.update(sites.counties_held(conn, p_s) or ())
+    except Exception: pass
+    for iid, rec in sorted((wc.load_witch_state(conn).get("discovered_poppets") or {}).items()):
+        if not isinstance(rec, dict) or rec.get("resolved") or not (rec.get("sleeper_cid") == p_s or (rec.get("fort_id") in forts) or (rec.get("county_id") in cties)) or not _one(conn, "MATCH (i:ItemNode {id: $i}) RETURN i.id", {"i": str(iid)}): continue
+        rnm = str(rec.get("room_name") or "a bedchamber")
+        out.append({"id": f"hex_poppet:{iid}", "kind": "hex_poppet", "category": "household", "item_id": str(iid), "room_id": str(rec.get("room_id") or ""), "room_name": rnm, "fort_id": str(rec.get("fort_id") or ""), "county_id": str(rec.get("county_id") or ""), "sleeper_cid": str(rec.get("sleeper_cid") or ""), "finder_cid": str(rec.get("finder_cid") or ""), "raised_day": int(rec.get("day") or day_ord or 0), "about": [rec["finder_cid"]] if rec.get("finder_cid") else [], "title": f"Wax poppet found in {rnm}", "summary": f"{rec.get('finder_name') or 'A servant'} uncovered a wax hex poppet by the bed in {rnm}. No culprit is known.", "choices": [{"id": "burn", "label": "Burn the poppet quietly"}, {"id": "open_inquiry", "label": "Open an inquiry into who planted it"}, {"id": "keep_evidence", "label": "Keep it locked as evidence"}]})
+    return out
+def resolve_poppet_matter(conn, pid, item_id, choice, *, day_ord=0, now_min=0):
+    """Resolve a discovered poppet Matter ('burn' | 'keep_evidence' | 'open_inquiry'); strictly zero-oracle."""
+    p_s, iid, ch = str(pid or ""), str(item_id or ""), str(choice or "").strip().lower()
+    if ch not in ("burn", "keep_evidence", "open_inquiry") or not p_s or not iid: return {"ok": False, "reason": "invalid_args"}
+    st = wc.load_witch_state(conn); rec = (st.get("discovered_poppets") or {}).get(iid)
+    if not isinstance(rec, dict) or rec.get("resolved"): return {"ok": False, "reason": "not_found"}
+    now_i, d_ord, case_id = _now_min(conn, now_min), int(day_ord or 0) or max(1, _now_min(conn, now_min) // 1440), ""
+    if ch == "burn":
+        RI.destroy_item(conn, iid)
+        if rec.get("sleeper_cid"): (st.get("hex_penalties") or {}).pop(rec["sleeper_cid"], None)
+    else:
+        RI.unplace_item(conn, iid, kept=outfit_store.CARRIED, carrier=p_s); _give_item(conn, p_s, iid)
+        if ch == "open_inquiry":
+            from db import justice_engine as je, rumours
+            cty, fid, slp = str(rec.get("county_id") or ""), str(rec.get("fort_id") or ""), str(rec.get("sleeper_cid") or "")
+            occ = rumours.mint(conn, "witch_hex", [(slp, "victim")] if slp else [], origin="found", by=p_s, minute=now_i, fort_id=fid, facts=["witch", "hex_poppet", "unknown_doer"]) or ""
+            crime = "heresy" if wl.county_witch_law(conn, cty) == "strict" else "poison"
+            case_id = je.mint_case(conn, f"poppet_inq_{iid}", crime, "", accuser_id=p_s, victim_id=slp, fort_id=fid, county_id=cty, minted_minute=now_i, detail={"witchcraft": True, "evidence_items": [iid], "room_id": rec.get("room_id") or "", "lord_told": now_i or 1, "inquiry": {"of": crime, "by": p_s, "investigator": "", "minute": now_i, "investigators": []}}, court="", state="inquiry", deed_id=occ) or ""
+            if case_id: je.add_findings(conn, case_id, [{"k": "witchcraft", "c": [], "r": iid, "by": rec.get("finder_cid") or p_s, "d": d_ord, "t": "Wax Hex Poppet"}])
+    rec.update(resolved=True, choice=ch, case_id=case_id); wc.save_witch_state(conn, st)
+    return {"ok": True, "choice": ch, "item_id": iid, "case_id": case_id}
+def _monthly_npc_witch_step(conn, witches, d_i, now_i, inq_cache):
+    st = wc.load_witch_state(conn)
+    if d_i - int(st.get("last_monthly_day") or 0) < 30: return 0, 0
+    st["last_monthly_day"] = d_i; wc.save_witch_state(conn, st)
+    comm, joined, month, by_cty = 0, 0, max(1, d_i // 30), {}
+    for w in witches:
+        wcid, cc = w["id"], _county_of(conn, w["id"])
+        if cc: by_cty.setdefault(cc, []).append(wcid)
+        if comm >= 2 or (inq_cache.get(cc) and ((w["vis"] & _CAUTIOUS_TRAITS) or not (w["vis"] & _BOLD_TRAITS))) or _h01(f"witch_mcomm|{wcid}|{month}") >= 0.35: continue
+        for (cl_id,) in _rows(conn, "MATCH (cl:Character)-[e:OPINION_OF]->(:Character {id: $w}) WHERE coalesce(cl.is_dead, false) = false AND NOT 'Player' IN coalesce(cl.roles, []) AND e.score >= 20 RETURN cl.id ORDER BY e.score DESC, cl.id LIMIT 4", {"w": wcid}):
+            if any(npc_accepts_craft_offer(conn, cl_id, wcid, cr, now_min=now_i)[0] and commission_craft(conn, cl_id, wcid, cr, county_id=cc, now_min=now_i).get("ok") for cr in ("herbal_remedy", "ward_charm", "sleep_draught")): comm += 1; break
+    for cc, wids in sorted(by_cty.items()):
+        for i, wa in enumerate(wids):
+            if joined >= 1: break
+            for wb in wids[i + 1:]:
+                ca = coven_of(conn, wa)
+                if (ca and wb in ca["members"]) or _h01(f"witch_mcov|{wa}|{wb}|{month}") >= 0.30 or not _one(conn, "MATCH (:Character {id: $a})-[:HAS_MET|IS_FRIEND|OPINION_OF]-(:Character {id: $b}) RETURN 1 AS x ORDER BY x LIMIT 1", {"a": wa, "b": wb}): continue
+                if recognize_fellow_witch(conn, wa, wb, county_id=cc, now_min=now_i, conversing=True).get("ok") and (fj := form_or_join_coven(conn, wa, wb, county_id=cc, now_min=now_i)).get("ok") and not fj.get("already_member"): joined += 1; break
+    return comm, joined
+
 def daily_witch_pass(conn, d_ord, now_min, events_out=None):
     """Idempotent daily NPC witch autonomy pass (warnings, restock, heal, dark craft, full-moon covens)."""
     d_i, now_i = int(d_ord or 0), _now_min(conn, now_min) or (int(d_ord or 1) * 1440 + 360)
@@ -509,4 +583,26 @@ def daily_witch_pass(conn, d_ord, now_min, events_out=None):
             if _auto_dark_act(conn, wcid, cc, d_i, now_i, fm): hexed += 1; continue
         if (vis & _KIND_TRAITS) and healed < 4 and _auto_kind_act(conn, wcid, cc, d_i, now_i): healed += 1
     gatherings = _full_moon_gatherings(conn, d_i, now_i, inq_cache, gaoled=gaoled) if fm else 0
-    return {"day": d_i, "skipped": False, "full_moon": fm, "warnings": warnings, "healed": healed, "hexed": hexed, "gatherings": gatherings, "restocked": restocked}
+    npc_comm, npc_cov, poppets_found = *_monthly_npc_witch_step(conn, witches, d_i, now_i, inq_cache), 0
+    try:
+        from db import word
+        seat_f = word.seat_of(conn, word.player_id(conn) or "") or ""
+        maid = _one(conn, "MATCH (f:LocationNode {id: $f})-[:CONTAINS]->(:LocationNode)-[:CONTAINS]->(:LocationNode)<-[:LOCATED_IN|SLEEPS_AT]-(c:Character) WHERE coalesce(c.is_dead, false) = false AND ('Chambermaid' IN coalesce(c.roles, []) OR 'Handmaid' IN coalesce(c.roles, []) OR 'Servant' IN coalesce(c.roles, [])) RETURN c.id ORDER BY c.id LIMIT 1", {"f": seat_f}) if seat_f else None
+        for iid, raw in (_rows(conn, "MATCH (i:ItemNode) WHERE coalesce(i.blob, '') CONTAINS '\"hex_poppet\"' AND coalesce(i.blob, '') CONTAINS '\"placed\"' RETURN i.id, i.blob ORDER BY i.id") if maid else ()):
+            if (rid := str(((_jdict(raw).get("placed") or {}).get("room")) or "")) and location_chain.fort_of_location(conn, rid) == seat_f and _h01(f"poppet_find|{iid}|{d_i}") < 0.35:
+                poppets_found += len(discover_bedside_poppet(conn, rid, str(maid[0]), now_i, fort_id=seat_f).get("found") or ())
+    except Exception: pass
+    surfaced = 0
+    try:
+        from db import rumours
+        p_counties = sorted(rumours._player_counties(conn))
+    except Exception:
+        p_counties = []
+    if p_counties:
+        st_s = wc.load_witch_state(conn)
+        for cc in p_counties:
+            if wl.maybe_surface_local_rumor(conn, cc, d_i, now_i, state=st_s):
+                surfaced += 1
+        if surfaced:
+            wc.save_witch_state(conn, st_s)
+    return {"day": d_i, "skipped": False, "full_moon": fm, "warnings": warnings, "healed": healed, "hexed": hexed, "gatherings": gatherings, "restocked": restocked, "surfaced": surfaced, "npc_commissioned": npc_comm, "npc_coven_joined": npc_cov, "poppets_found": poppets_found}

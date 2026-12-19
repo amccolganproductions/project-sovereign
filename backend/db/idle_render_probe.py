@@ -564,16 +564,23 @@ for label, ties in (("kin", KIN), ("other", [])):
                  "neutral", None, "uninterested", "repulsed"):
         cases[(label, word)] = line_of(person(
             "Cynewulf Carter", ties=ties, feel=feel(at=word)))
-check("P1 desire is told for every soul she knows, kin or not, in every "
-      "band - an axis with nothing marked reads 'neutral'",
-      all(("desire: " + (w or "neutral")) in cases[(lbl, w)]
-          for (lbl, w) in cases), str({k: v[-90:] for k, v in cases.items()
-                                       if ("desire: " + (k[1] or "neutral"))
-                                       not in v}))
-check("P2 ...a kin line at 'interested' shows it (no kin threshold), at "
-      "'very attracted' too",
-      "desire: interested" in cases[("kin", "interested")]
-      and "desire: very attracted" in cases[("kin", "very attracted")])
+check("P1 desire is told for every non-kin soul she knows in every band - "
+      "an axis with nothing marked reads 'neutral'",
+      all(("desire: " + (w or "neutral")) in cases[("other", w)]
+          for w in ("interested", "very attracted", "deeply infatuated",
+                    "neutral", None, "uninterested", "repulsed")),
+      str({w: cases[("other", w)][-90:]
+           for w in ("interested", "very attracted", "deeply infatuated",
+                     "neutral", None, "uninterested", "repulsed")
+           if ("desire: " + (w or "neutral")) not in cases[("other", w)]}))
+check("P2 ...an adult immediate-kin line uses nuanced wording for positive "
+      "attraction (aesthetic for interested; conflicted pull + cue for high)",
+      "attraction: appreciates their looks" in cases[("kin", "interested")]
+      and "desire: interested" not in cases[("kin", "interested")]
+      and "attraction: conflicted pull" in cases[("kin", "very attracted")]
+      and "tempts you" in cases[("kin", "very attracted")]
+      and "desire: very attracted" not in cases[("kin", "very attracted")]
+      and "desire: neutral" in cases[("kin", "neutral")])
 stranger = person(name=None, shown="a tall woman in grey",
                   stranger=True, ties=[], station=None, rank_rel=None,
                   age_word="about thirty", feel=feel(None, at="very attracted"),

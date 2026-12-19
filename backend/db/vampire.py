@@ -300,9 +300,20 @@ def secret_knowers(conn, cid):
     return sorted(found.items())
 
 
+def _lineage_clause(p, conn=None, cid=None, *, skip_sire=False):
+    """<= 1 compact sentence naming known sire/childes (zero-oracle: never reads true_sire_cid)."""
+    info = (sire_info(conn, cid) or {}) if (conn is not None and cid) else {}
+    sire_nm = "" if skip_sire else (str(info.get("sire_name") or info.get("turned_by") or "") if (info.get("sire_cid") or info.get("turned_by")) else (str(p.get(TURNED_BY_KEY) or "") if (not info and (p.get(SIRE_CID_KEY) or p.get(TURNED_BY_KEY))) else ""))
+    childes = [str(ch["name"]) for ch in (info.get("childes") or ()) if ch.get("name")]
+    c_str = (", ".join(childes[:2]) + f" and {len(childes) - 2} other") if len(childes) > 2 else " and ".join(childes)
+    if sire_nm and c_str: return f"{sire_nm} sired you, and you have sired {c_str} of your blood."
+    if sire_nm: return f"{sire_nm} is your sire in the blood."
+    return f"You sired {c_str}, who {'share' if len(childes) > 1 else 'shares'} your blood." if c_str else ""
+
+
 def state_lines(physique, true_age, now_min, thirst=None, *, conn=None,
                 cid=None, known_to=None):
-    """Vampire self-state prompt lines (<= 2 short sentences), [] for mortals."""
+    """Vampire self-state prompt lines (<= 2 short sentences + optional 1-sentence lineage), [] for mortals."""
     p = _sheet(physique)
     if not p or p.get(TURNED_AGE_KEY) is None and p.get(BLOOD_MAD_KEY) is None:
         return []
@@ -325,8 +336,9 @@ def state_lines(physique, true_age, now_min, thirst=None, *, conn=None,
             days = "today" if gone == 0 else "yesterday" if gone == 1 else f"{gone} days ago"
             by = p.get(TURNED_BY_KEY)
             fresh_fed = fed if (fed and thirst is not None and thirst >= 70) else []
-            return [STATE_FRESH.format(
-                days=days, by=STATE_FRESH_BY.format(name=by) if by else "")] + fresh_fed
+            lin = _lineage_clause(p, conn, cid, skip_sire=bool(by))
+            return ([STATE_FRESH.format(
+                days=days, by=STATE_FRESH_BY.format(name=by) if by else "")] + fresh_fed + ([lin] if lin else []))[:2]
     t = p.get(TURNED_AGE_KEY)
     try:
         n = int(true_age) - int(t)
@@ -346,7 +358,8 @@ def state_lines(physique, true_age, now_min, thirst=None, *, conn=None,
             line = STATE_SETTLED_MANY.format(turned_age=t, years_ago=yrs)
     else:
         line = STATE_SETTLED.format(turned_age=t, years_ago=yrs)
-    return [line] + fed
+    lin = _lineage_clause(p, conn, cid)
+    return ([line] + fed + ([lin] if lin else []))[:2]
 
 
 def sire_info(conn, cid):
@@ -409,6 +422,23 @@ def make_dormant_vampire(conn, cid):
     return {"ok": True, "already": False, "dormant": True}
 
 
+def _notify_awakening(conn, cid, now_min):
+    """Urgent zero-oracle household word when a player's child or household youth awakens blood-mad at 14."""
+    try:
+        from db import location_chain, word
+        pid = word.player_id(conn)
+        if not pid or str(cid) == str(pid): return None
+        is_child = bool(_one(conn, "MATCH (p:Character {id: $p})-[:IS_PARENT_OF]->(c:Character {id: $c}) RETURN c.id ORDER BY c.id LIMIT 1", {"p": str(pid), "c": str(cid)}))
+        seat = str(word.seat_of(conn, pid) or "")
+        lr = _one(conn, "MATCH (c:Character {id: $c}) OPTIONAL MATCH (c)-[:LOCATED_IN]->(l:LocationNode) RETURN coalesce(c.home_id, ''), coalesce(l.id, '') ORDER BY l.id LIMIT 1", {"c": str(cid)})
+        fort = next((f for p in ((lr[1], lr[0]) if lr else ()) if p and (f := location_chain.fort_of_location(conn, str(p)))), "")
+        if not (is_child or (seat and fort == seat)): return None
+        return word.send_word(conn, facts=[f"{word.tok(cid)} has fallen into a sudden, terrifying madness and pale fever at fourteen and must be watched at once."],
+                              subjects=[str(cid)], origin_id=fort or seat or (str(lr[1] or lr[0]) if lr else ""),
+                              scope=word.HOUSEHOLD if (seat and fort == seat) else word.FAR, kind="illness", at_minute=int(now_min), urgent=True)
+    except Exception: return None
+
+
 def awaken_dormant_due(conn, now_min):
     """Awaken every living dormant-vampire child who has reached AWAKEN_AGE (14)."""
     awakened = []
@@ -435,6 +465,7 @@ def awaken_dormant_due(conn, now_min):
         if age is not None and age >= AWAKEN_AGE:
             if make_vampire(conn, cid, int(now_min), fresh=True, inherited=True).get("ok"):
                 awakened.append(cid)
+                _notify_awakening(conn, cid, now_min)
     return awakened
 
 

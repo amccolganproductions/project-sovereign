@@ -19,6 +19,9 @@ _SUSPECT_ROLES = frozenset({
 })
 _HERB_WORDS = ("herb", "charm", "simple", "poppet", "nightshade", "grave moss")
 _OPEN_STATES = ("inquiry", "accused", "bound_over", "tried")
+WITCH_SURFACE_COOLDOWN_DAYS = 42   # ~6 weeks minimum gap per county (never spam)
+WITCH_SURFACE_BASE_P = 0.025       # gentle daily chance when observable triggers align
+WITCH_SURFACE_MAX_P = 0.08
 _rows, _one = je._rows, je._one
 
 
@@ -329,6 +332,29 @@ def _carries_herbs(conn, cid: str) -> bool:
         {"c": cid}))
 
 
+def _score_observable_suspects(conn, county_id: str, residents, skip_ids=()):
+    """Zero-oracle scoring of local suspects by observable items, roles, herbs, faith & visible traits."""
+    county_faith, skip, scored = deeds.county_law(conn, county_id)[0], set(skip_ids or ()) | {church_court.head_of(conn, county_id) or ""}, []
+    for m in residents:
+        cid = m["id"]
+        if cid in skip: continue
+        ev = _search.find_witch_evidence(conn, person_cid=cid, include_chamber=True)
+        if "player" in m["roles"] and not ev: continue
+        sc = (60 if ev else 0) + (30 if any(r in _SUSPECT_ROLES for r in m["roles"]) else 0)
+        sc += (18 if (not ev and _carries_herbs(conn, cid)) else 0) + (
+            15 if ((m["faith"] and county_faith and m["faith"] != county_faith) or (m["vis"] & {"Reclusive", "Shy"})) else 0)
+        if sc > 0: scored.append((sc, cid, ev))
+    return scored
+
+
+def _pick_accuser(residents, skip_ids):
+    skip = set(skip_ids or ())
+    acc = [m for m in residents if m["id"] not in skip and ("chaplain" in m["roles"] or "priest" in m["roles"] or "Zealous" in m["vis"])] or [
+        m for m in residents if m["id"] not in skip]
+    acc.sort(key=lambda m: (0 if "chaplain" in m["roles"] else (1 if "Zealous" in m["vis"] else 2), m["id"]))
+    return acc[0] if acc else None
+
+
 def maybe_false_accusation(conn, county_id: str, fort_id: str, victim_cid: str,
                            death_cause: str, d_ord: int, now_min: int):
     """After an unexplained death in a strict-faith county, deterministic roll may open a
@@ -340,32 +366,14 @@ def maybe_false_accusation(conn, county_id: str, fort_id: str, victim_cid: str,
     if cause not in UNEXPLAINED_DEATHS:
         return None
     residents = _county_residents(conn, county_id, fort_id)
-    if not residents:
-        return None
-    county_faith, head, scored = deeds.county_law(conn, county_id)[0], church_court.head_of(conn, county_id) or "", []
-    for m in residents:
-        cid = m["id"]
-        if cid in (victim_cid, head):
-            continue
-        ev = _search.find_witch_evidence(conn, person_cid=cid, include_chamber=True)
-        if "player" in m["roles"] and not ev:
-            continue
-        sc = (60 if ev else 0) + (30 if any(r in _SUSPECT_ROLES for r in m["roles"]) else 0)
-        sc += 18 if (not ev and _carries_herbs(conn, cid)) else 0
-        sc += 15 if ((m["faith"] and county_faith and m["faith"] != county_faith) or (m["vis"] & {"Reclusive", "Shy"})) else 0
-        if sc > 0:
-            scored.append((sc, cid, ev))
+    scored = _score_observable_suspects(conn, county_id, residents, skip_ids=(victim_cid,)) if residents else []
     if not scored:
         return None
     scored.sort(key=lambda t: (-t[0], _h01(f"witch_pick|{county_id}|{victim_cid}|{int(d_ord)}|{t[1]}"), t[1]))
     _top, suspect, ev = scored[0]
-    acc = [m for m in residents if m["id"] not in (suspect, victim_cid) and (
-        "chaplain" in m["roles"] or "priest" in m["roles"] or "Zealous" in m["vis"])] or [
-        m for m in residents if m["id"] not in (suspect, victim_cid)]
-    if not acc:
+    accuser = _pick_accuser(residents, (suspect, victim_cid))
+    if not accuser:
         return None
-    acc.sort(key=lambda m: (0 if "chaplain" in m["roles"] else (1 if "Zealous" in m["vis"] else 2), m["id"]))
-    accuser = acc[0]
     p = min(0.78, 0.22 + (0.35 if ev else 0.0) + (0.12 if "Zealous" in accuser["vis"] else 0.0))
     if _h01(f"witch_false|{county_id}|{fort_id}|{victim_cid}|{int(d_ord)}") >= p:
         return None
@@ -393,3 +401,58 @@ def active_inquiry_in_county(conn, county_id: str) -> bool:
         except Exception:
             pass
     return False
+
+
+def maybe_surface_local_rumor(conn, county_id: str, d_ord: int, now_min: int, *, state=None):
+    """Gently surface a local witchcraft rumor/inquiry in a strict-faith county when observable
+    conditions align (physical witch goods, full moon, dearth, or sickness). Zero-oracle."""
+    if not county_id or county_witch_law(conn, county_id) != "strict" or active_inquiry_in_county(conn, county_id):
+        return None
+    d_i = int(d_ord or 0)
+    try:
+        from db import finance_audit
+        if finance_audit.in_quiet_week(d_i): return None
+    except Exception: pass
+    from db import witch_craft as wc
+    st = state if isinstance(state, dict) else wc.load_witch_state(conn)
+    surf = st.setdefault("surfaced", {})
+    if int(surf.get(county_id) or 0) > 0 and d_i - int(surf.get(county_id) or 0) < WITCH_SURFACE_COOLDOWN_DAYS:
+        return None
+    fort_id = _fort_in_county(conn, county_id)
+    residents = _county_residents(conn, county_id, fort_id)
+    if len(residents) < 2: return None
+    full_moon, hungry, sick = wc.is_full_moon(conn, d_i), False, False
+    try:
+        from db import econ
+        hungry = str((((econ.load(conn) or {}).get("counties") or {}).get(county_id) or {}).get("band") or "").lower() in ("lean", "dearth", "famine")
+    except Exception: pass
+    try:
+        sick = bool(_one(conn, "MATCH (c:Character) WHERE c.id IN $ids AND (coalesce(c.sick_until_day, 0) > $d "
+                               "OR coalesce(c.temp_traits, '') CONTAINS '\"Ill\"') RETURN c.id ORDER BY c.id LIMIT 1",
+                         {"ids": [m["id"] for m in residents], "d": d_i}))
+    except Exception: pass
+    scored = _score_observable_suspects(conn, county_id, residents)
+    has_ev = any(ev for _sc, _c, ev in scored)
+    if not scored or not (has_ev or full_moon or hungry or sick): return None
+    p = min(WITCH_SURFACE_MAX_P, WITCH_SURFACE_BASE_P + (0.04 if has_ev else 0.0)
+            + (0.015 if full_moon else 0.0) + (0.01 if (hungry or sick) else 0.0))
+    if _h01(f"witch_surface|{county_id}|{d_i}") >= p: return None
+    scored.sort(key=lambda t: (-t[0], _h01(f"witch_surf_pick|{county_id}|{d_i}|{t[1]}"), t[1]))
+    _top, suspect, ev = scored[0]
+    accuser = _pick_accuser(residents, (suspect,))
+    if not accuser: return None
+    cause = "witch_goods" if ev else ("sickness" if sick else ("blight" if hungry else "moon_omen"))
+    eff_fort = fort_id or _fort_of_char(conn, suspect)
+    res = open_witch_inquiry(conn, accuser["id"], suspect, "", county_id, eff_fort, cause, ev, d_i, now_min)
+    if not (res and res.get("ok")): return None
+    surf[county_id] = d_i
+    if state is None: wc.save_witch_state(conn, st)
+    try:
+        from db import word
+        word.send_word(conn, subjects=[accuser["id"], suspect], origin_id=eff_fort or county_id, scope="auto",
+                       kind="witch_rumor", sender=accuser["id"], at_minute=int(now_min or 0) or deeds._now(conn),
+                       case_ids=[res["case_id"]],
+                       facts=[f"{word.tok(accuser['id'])} brought word of dark whispers in the county, "
+                              f"naming {word.tok(suspect)} under suspicion of witchcraft."])
+    except Exception as exc: print(f"[witch_law] rumor word skipped ({county_id}): {exc}")
+    return res

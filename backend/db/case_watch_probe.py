@@ -258,6 +258,49 @@ def run_all(conn):
     check("the spymaster's death cancels the watch before its due day and a tiding says so",
           st["missions"][-1].get("state") == "cancelled" and bool(out["tidings"]), str(st["missions"][-1]))
 
+    print("\nG. _suspects() includes watched target & narrative watch sightings (zero-leak)")
+    conn.execute("MATCH (c:Character {id: 'cw_off'}) SET c.is_dead = false")
+    import cases_api as _ca
+    namer = deeds.viewer_namer(conn, "cw_lord")
+    cobj = je.case_of(conn, case)
+    susp_both = _ca._suspects(conn, "cw_lord", cobj, f, namer, False, [])
+    check("_suspects includes watched target (cw_reeve) alongside companions",
+          "cw_reeve" in [s["cid"] for s in susp_both] and "cw_miller" in [s["cid"] for s in susp_both]
+          and "cw_lord" not in [s["cid"] for s in susp_both], str(susp_both))
+    f_alone = [{"k": "watch", "c": [], "r": "the hall", "by": "cw_off", "d": today + 3, "t": "cw_reeve"}]
+    susp_alone = _ca._suspects(conn, "cw_lord", cobj, f_alone, namer, False, [])
+    check("_suspects includes watched target even when watch saw no companions",
+          [s["cid"] for s in susp_alone] == ["cw_reeve"], str(susp_alone))
+    # Zero-leak check: unknown-doer deed with watch on innocent bystander never leaks true doer
+    did_u = deeds.record(conn, "theft", "cw_reeve", victim_id="cw_lord", minute=399050,
+                         origin="probe", ref_id="cw_unk", deed_id="deed_cw_unk")
+    deeds.learn(conn, "cw_lord", did_u, "told_unknown", 399060, feel=False, queue=False)
+    case_u = je.open_inquiry(conn, did_u, opened_by="cw_lord")["case_id"]
+    f_byst = [{"k": "watch", "c": ["cw_smith"], "r": "the yard", "by": "cw_off", "d": today + 4, "t": "cw_miller"}]
+    susp_u = _ca._suspects(conn, "cw_lord", je.case_of(conn, case_u), f_byst, namer, False, [])
+    check("zero-leak: watch on innocent bystander never leaks hidden doer on *_unknown deed",
+          set(s["cid"] for s in susp_u) == {"cw_miller", "cw_smith"} and "cw_reeve" not in [s["cid"] for s in susp_u],
+          str(susp_u))
+    # Narrative watch sightings: after-dark movement + repeated private meeting
+    stN = {"missions": [], "tidings": []}
+    om.start_watch(conn, "cw_lord", "cw_reeve", case_id=case, day_ord=today + 50, state=stN)
+    mN = stN["missions"][-1]
+    mN["log"] = [{"d": today + 50, "h": 23, "r": "cw_mill", "n": "the mill-house", "w": ["cw_miller"]},
+                 {"d": today + 51, "h": 14, "r": "cw_hall", "n": "the hall", "w": ["cw_miller"]},
+                 {"d": today + 51, "h": 2, "r": "cw_yard", "n": "the yard", "w": []}]
+    del SENT[:]
+    word.send_word = fake_send
+    try:
+        for d in range(today + 50, today + 54):
+            om.daily_step(conn, stN, d)
+    finally:
+        word.send_word = real_send
+    nfacts = " | ".join((SENT[0] if SENT else {}).get("facts") or [])
+    nfound = [x for x in (je.case_of(conn, case).get("detail_obj") or {}).get("found") or [] if x.get("k") == "watch"]
+    check("narrative watch sightings emit after-dark tag + night & private-meeting sentences",
+          "After dark" in nfacts and "privately" in nfacts
+          and bool(nfound) and "(after dark)" in nfound[-1].get("r", ""), f"{nfacts} || {nfound}")
+
 
 def main():
     print("=== case watch probe (cases C6b) ===")

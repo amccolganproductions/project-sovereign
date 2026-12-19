@@ -275,6 +275,43 @@ def main():
         now = reset(N, hour=2)
         r, why = call()
         check("asleep: 409 page_asleep", why == "page_asleep")
+
+        # --- 8. regression: keep-local page errands auto-resolve on Span start / midnight
+        from db import span_engine as se
+        now = reset(N, hour=13)
+        roster = de._load_roster(conn, fort)
+        tgt = next((m for m in sorted(roster, key=lambda x: x["cid"])
+                    if m["cid"] not in (pid, pg)), None)
+        if tgt:
+            locations[tgt["cid"]] = F
+            rec_f = ee.start_fetch(conn, fort, pg, "Page", pid, "Lord",
+                                   tgt["cid"], tgt["name"], locations, roster, pid, [], now)
+            check("span-errand: live fetch engages page before span",
+                  ee.page_engaged(pg) and rec_f["id"] in ee._errands and ee.errand_live(rec_f["id"]))
+            se._resolve_keep_errands_for_span(conn, now, pid=pid, midnight=False)
+            r_post, why_post = call()
+            check("span-errand: Span start resolves fetch and frees page for call",
+                  not ee.page_engaged(pg) and not ee.active_actor_cids()
+                  and not ee.fetch_target_cids() and not ee.errand_live(rec_f["id"])
+                  and bool(r_post) and why_post is None)
+            # Midnight crossing prunes prior-day errands so none dangle across days
+            ee.start_word(conn, fort, pg, "Page", pid, "Lord",
+                          tgt["cid"], tgt["name"], "Attend at dawn.", locations, roster, pid, [], now)
+            se._resolve_keep_errands_for_span(conn, (now // 1440 + 1) * 1440 + 480, pid=pid, midnight=True)
+            check("span-errand: midnight crossing clears stale keep errands completely",
+                  not ee._errands and not ee.page_engaged(pg) and ee.last_errand_of(pid) is None)
+            # End-to-end Span begin() resolves active fetch errand
+            now = reset(N, hour=13)
+            locations[tgt["cid"]] = F
+            rec_b = ee.start_fetch(conn, fort, pg, "Page", pid, "Lord",
+                                   tgt["cid"], tgt["name"], locations, roster, pid, [], now)
+            b_res = se.begin(conn, pid, 1)
+            check("span-errand: span_engine.begin() auto-resolves active fetch errand",
+                  bool(b_res.get("ok")) and not ee.page_engaged(pg) and not ee.errand_live(rec_b["id"]))
+            if b_res.get("ok"):
+                st_sp = se.load(conn)
+                st_sp["open_span"] = None
+                se.save(conn, st_sp)
     finally:
         close_world(db, conn)
         shutil.rmtree(WORK_DIR, ignore_errors=True)

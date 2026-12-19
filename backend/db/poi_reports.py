@@ -7,12 +7,14 @@ truth for unvisited/unreported places, never hidden sites or hidden traits).
 import json
 from db import graft, location_chain, sites, work_sites, workplace
 
-VALID_SOURCES = frozenset({"self", "council", "steward", "chancellor", "foreman", "marshal", "spymaster", "ranger", "lighthouse", "scout", "courier"})
+VALID_SOURCES = frozenset({"self", "council", "steward", "chancellor", "foreman", "marshal", "spymaster", "chaplain", "patrol", "ranger", "lighthouse", "scout", "courier"})
 _SOURCE_PREFIX = {"self": "Seen yourself", "council": "Council word", "steward": "Steward's word",
                   "chancellor": "Chancellor's word", "foreman": "Master of Works",
                   "marshal": "Marshal's word", "spymaster": "Spymaster's word",
+                  "chaplain": "Chaplain's word", "patrol": "Patrol debrief",
                   "ranger": "Ranger's word", "lighthouse": "Lighthouse log",
                   "scout": "Scout's report", "courier": "Courier's word"}
+STALE_OUTLYING_DAYS = 60
 _WAR_STATUS = {"allied": (1, "Allied at war"), "own_war": (2, "At war"), "contested": (3, "Contested"), "occupied": (4, "Occupied"), "besieged": (5, "Under siege")}
 _WAR_KINDS = {"host": "War host", "siege": "Siege camp", "supply_cart": "Supply train"}
 _NON_MAP_TYPES = frozenset({"Structure", "Room", "Window", "AssetPoint", "Hamlet", "County"})
@@ -274,6 +276,31 @@ def _snapshot_for_place(conn, loc_id, county_id=None, *, viewer_cid=None, works=
             "stage": None, "stalled": "", "frost": is_frost, "condition": None}
 
 
+def _county_nodes(conn, cid: str) -> set:
+    return {str(r[0]) for q in ("MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(m:LocationNode) RETURN m.id ORDER BY m.id",
+            "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(m:LocationNode)-[:CONTAINS]->(s:LocationNode {type: 'Structure'}) RETURN s.id ORDER BY s.id") for r in _rows(conn, q, {"c": str(cid)}) if r and r[0]}
+def _char_county(conn, cid) -> str:
+    r = _one(conn, "MATCH (c:Character {id: $c})-[:LOCATED_IN]->(l:LocationNode) RETURN l.id ORDER BY l.id LIMIT 1", {"c": str(cid)}) if (conn and cid) else None
+    return next((str(n) for n, t in location_chain._chain(conn, str(r[0])) if t == "County"), "") if r and r[0] else ""
+def seat_county_of(conn, pid) -> str:
+    if conn is None or not pid: return ""
+    held = sites.counties_held(conn, str(pid))
+    r = _one(conn, "MATCH (c:Character {id: $c})-[:SLEEPS_AT]->(l:LocationNode) RETURN l.id ORDER BY l.id LIMIT 1", {"c": str(pid)})
+    if r and r[0] and (bc := next((str(n) for n, t in location_chain._chain(conn, str(r[0])) if t == "County"), "")) in held: return bc
+    try:
+        from db import render_ride
+        if (sc := render_ride.seat_county(conn, str(pid))) and str(sc) in held: return str(sc)
+    except Exception: pass
+    cur = _char_county(conn, pid)
+    return cur if cur in held else (held[0] if held else "")
+def _stamp_county_word(mine: dict, cid: str, day: int, src: str, soften: bool, *, by: str = "", summary: str = "", kind: str = "") -> bool:
+    if not cid: return False
+    cmap, prev = mine.setdefault("_counties", {}), mine.get("_counties", {}).get(cid)
+    if soften and isinstance(prev, dict) and not prev.get("softened") and int(prev.get("day") or -1) >= day: return False
+    ent = {"day": int(day), "source": src, "softened": bool(soften), "by": str(by or ""), "summary": str(summary or (prev.get("summary") if isinstance(prev, dict) and not soften else "") or ""), "kind": str(kind or (prev.get("kind") if isinstance(prev, dict) else "") or "")}
+    if prev == ent: return False
+    cmap[cid] = ent; return True
+
 def record_self_visit(conn, pid, loc_id, day_ord=None):
     """Door 1: record truthful self-observed snapshot for `loc_id` (+ parent map place)."""
     if conn is None or not pid or not loc_id: return None
@@ -309,6 +336,8 @@ def record_self_visit(conn, pid, loc_id, day_ord=None):
             mine[tid_loc] = entry
             dirty = True
         if primary is None: primary = entry
+    if county_id and _stamp_county_word(mine, county_id, day, "self", False, by=pid_s, summary=(primary or {}).get("summary") or ""):
+        dirty = True
     if dirty: save_reports(conn, data)
     return primary
 
@@ -340,8 +369,9 @@ def _steward_is_dishonest(state, tid, top_tid, county_blob) -> bool:
     snaps, alias = (state or {}).get("steward") or {}, (state or {}).get("steward_top") or {}
     return any(isinstance(r, dict) and r.get("honest") is False for k in (tid, top_tid) if k for r in (snaps.get(k) or alias.get(k),))
 
-def refresh_from_officer(conn, pid, officer_cid, role_source, day_ord=None, *, _allow_soften=None):
-    """Doors 2-3: update `poi_reports[pid]` from a Steward, Chancellor, Foreman, or Council."""
+def refresh_from_officer(conn, pid, officer_cid, role_source, day_ord=None, *, _allow_soften=None, _force_soften=False, counties=None, visited=False):
+    """Doors 2-3: update `poi_reports[pid]`. Seat county refreshes via in-keep officers;
+    outlying held counties refresh ONLY via inspection/patrol/courier (`counties`/`visited`)."""
     if conn is None or not pid: return []
     pid_s = str(pid)
     src = str(role_source or "").strip().lower() or is_report_officer(conn, pid_s, officer_cid)
@@ -349,6 +379,12 @@ def refresh_from_officer(conn, pid, officer_cid, role_source, day_ord=None, *, _
     from db import finance_engine as fe, finance_facts as ff, finance_works as fw
     if officer_cid and ff._char_service(conn, str(officer_cid))[0] not in ("", pid_s): return []
     if not (held_cids := sites.counties_held(conn, pid_s)): return []
+    if counties is not None: scan_cids = [c for c in held_cids if c in {str(x) for x in counties if x}]
+    elif visited or src in ("courier", "patrol", "scout"): scan_cids = list(held_cids)
+    else:
+        local = next((c for c in (_char_county(conn, officer_cid), _char_county(conn, pid_s), seat_county_of(conn, pid_s)) if c in held_cids), "")
+        scan_cids = [local] if local else []
+    if not scan_cids: return []
     state, titles = fe._load_state(conn), ff._player_titles(conn, pid_s)
     top_tid = ff._top_title(titles)[0] if titles else ""
     tid_by_cid = {c: t for t, c, _n, _b in ff._held_counties(conn, pid_s)}
@@ -356,8 +392,8 @@ def refresh_from_officer(conn, pid, officer_cid, role_source, day_ord=None, *, _
     day = _today_ord(conn, day_ord)
     can_soften = (src == "steward") if _allow_soften is None else bool(_allow_soften)
     data = load_reports(conn)
-    mine, updated = data.setdefault(pid_s, {}), []
-    for cid in held_cids:
+    mine, updated, meta_dirty = data.setdefault(pid_s, {}), [], False
+    for cid in scan_cids:
         cblob = fw._county_blob(conn, cid)
         works = _works_dict(cblob)
         recs = ([works["active"]] if works["active"] else []) + list(works["abandoned"]) + [
@@ -379,17 +415,16 @@ def refresh_from_officer(conn, pid, officer_cid, role_source, day_ord=None, *, _
         _mids = sorted(mflags[0] | set(mflags[1]))
         _mpar = [ch[1][0] for s in _mids if len(ch := location_chain._chain(conn, s)) >= 2 and ch[1][1] not in ("Settlement", "Village", "Fortification", "County")]
         targets += [x for x in _mids + _mpar + _e4_county_targets(conn, cid, wflags) if x not in hidden and x not in targets]
-        stale_keys = [k for k, v in sorted(mine.items()) if not k.startswith("_") and isinstance(v, dict) and (v.get("stage") is not None or v.get("stalled"))]
+        stale_keys = [k for k, v in sorted(mine.items()) if not k.startswith("_") and isinstance(v, dict) and (v.get("stage") is not None or v.get("stalled") or v.get("softened"))]
         if stale_keys:
-            cnodes = {str(r[0]) for q in (
-                "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(m:LocationNode) RETURN m.id ORDER BY m.id",
-                "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(m:LocationNode)-[:CONTAINS]->(s:LocationNode {type: 'Structure'}) RETURN s.id ORDER BY s.id",
-            ) for r in _rows(conn, q, {"c": cid}) if r and r[0]}
+            cnodes = _county_nodes(conn, cid)
             for sk in stale_keys:
                 if sk in cnodes and sk not in hidden and sk not in targets: targets.append(sk)
-        if not targets: continue
+        soften = can_soften and (_steward_is_dishonest(state, tid_by_cid.get(cid, ""), top_tid, cblob) or bool(_force_soften))
+        if not targets:
+            if visited and _stamp_county_word(mine, cid, day, src, soften, by=str(officer_cid or "")): meta_dirty = True
+            continue
         frost = wflags[0]
-        soften = can_soften and _steward_is_dishonest(state, tid_by_cid.get(cid, ""), top_tid, cblob)
         for tid_loc in targets:
             snap = _snapshot_for_place(conn, tid_loc, county_id=cid, viewer_cid=pid_s, works=works, frost=frost, hidden=hidden, mflags=mflags, wflags=wflags)
             if snap is None: continue
@@ -398,7 +433,9 @@ def refresh_from_officer(conn, pid, officer_cid, role_source, day_ord=None, *, _
             if prev == entry: continue
             mine[tid_loc] = entry
             updated.append({"loc_id": tid_loc, "county_id": cid, **entry})
-    if updated: save_reports(conn, data)
+        if (visited or any(u["county_id"] == cid for u in updated)) and _stamp_county_word(mine, cid, day, src, soften, by=str(officer_cid or "")):
+            meta_dirty = True
+    if updated or meta_dirty: save_reports(conn, data)
     return updated
 
 
@@ -435,10 +472,7 @@ def badges_for_county(conn, pid, county_id, today_ord=None) -> dict:
     mine = load_reports(conn).get(str(pid))
     if not isinstance(mine, dict) or not mine: return {}
     cid = str(county_id)
-    nodes = {str(r[0]) for q in (
-        "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(m:LocationNode) RETURN m.id ORDER BY m.id",
-        "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(m:LocationNode)-[:CONTAINS]->(s:LocationNode {type: 'Structure'}) RETURN s.id ORDER BY s.id",
-    ) for r in _rows(conn, q, {"c": cid}) if r and r[0]}
+    nodes = _county_nodes(conn, cid)
     hidden = sites.hidden_ids(conn, viewer_cid=str(pid)) | sites.hidden_secret_pois(conn, viewer_cid=str(pid))
     today, out = _today_ord(conn, today_ord), {}
     for loc_id, ent in sorted(mine.items()):
@@ -451,6 +485,42 @@ def badges_for_county(conn, pid, county_id, today_ord=None) -> dict:
                        "stalled": str(ent.get("stalled") or ""), "frost": bool(ent.get("frost", False)),
                        **({"relic": str(ent["relic"]), "relic_present": bool(ent.get("relic_present", True))} if ent.get("relic") else {})}
     return out
+
+
+def record_county_word(conn, pid, county_id, source, summary, *, day_ord=None, officer_cid="", kind="", soften=False, debrief=False, extra=None) -> dict | None:
+    src = str(source or "").strip().lower()
+    if conn is None or not pid or not county_id or src not in VALID_SOURCES: return None
+    day, data = _today_ord(conn, day_ord), load_reports(conn)
+    mine = data.setdefault(str(pid), {})
+    dirty = _stamp_county_word(mine, str(county_id), day, src, bool(soften), by=str(officer_cid or ""), summary=str(summary or ""), kind=str(kind or ""))
+    if debrief:
+        debs = mine.setdefault("_debriefs", [])
+        debs.append({"day": day, "county_id": str(county_id), "source": src, "by": str(officer_cid or ""), "kind": str(kind or ""), "summary": str(summary or ""), **(extra if isinstance(extra, dict) else {})})
+        del debs[:-24]; dirty = True
+    if dirty: save_reports(conn, data)
+    return (mine.get("_counties") or {}).get(str(county_id))
+def county_debriefs(conn, pid, county_id=None, max_age_days=14, today_ord=None) -> list[dict]:
+    if conn is None or not pid: return []
+    today = _today_ord(conn, today_ord)
+    return [dict(d) for d in reversed((load_reports(conn).get(str(pid)) or {}).get("_debriefs") or ()) if isinstance(d, dict) and (not county_id or d.get("county_id") == str(county_id)) and (max_age_days is None or today - int(d.get("day") or 0) <= int(max_age_days))]
+def county_word_status(conn, pid, county_id, today_ord=None, *, min_days=STALE_OUTLYING_DAYS) -> dict:
+    from db import finance_facts as ff
+    cid, today = str(county_id or ""), _today_ord(conn, today_ord)
+    cname = str((_one(conn, "MATCH (l:LocationNode {id: $i}) RETURN l.name", {"i": cid}) or [cid])[0] or cid) if (conn and cid) else cid
+    is_seat, mine = bool(cid and cid == seat_county_of(conn, pid)), (load_reports(conn).get(str(pid)) or {}) if (conn and pid) else {}
+    rec = (mine.get("_counties") or {}).get(cid) if isinstance(mine.get("_counties"), dict) else None
+    last_day, src, soft, summ = int((rec or {}).get("day") or 0), str((rec or {}).get("source") or ""), bool((rec or {}).get("softened")), str((rec or {}).get("summary") or "")
+    if last_day <= 0 and cid and conn:
+        for lid in _county_nodes(conn, cid):
+            if isinstance(pe := mine.get(lid), dict) and int(pe.get("day") or 0) > last_day: last_day, src, soft, summ = int(pe["day"]), str(pe.get("source") or ""), bool(pe.get("softened")), str(pe.get("summary") or "")
+    age, stale = (max(0, today - last_day) if (today > 0 and last_day > 0) else None), False
+    stale = (not is_seat) and (last_day <= 0 or (age is not None and age > int(min_days)))
+    status = ((f"no word from {cname} since {ff._fmt_day(last_day)}" if last_day > 0 else f"no word from {cname} since you took the seal") if stale else (summ or (f"{_SOURCE_PREFIX.get(src, 'Word')} on {cname} ({ff._fmt_day(last_day)})" if last_day > 0 else f"{cname} stands under your eye")))
+    return {"county_id": cid, "county_name": cname, "is_seat": is_seat, "last_day": last_day, "age_days": age, "stale": stale, "source": src, "softened": soft, "summary": summ, "status": status}
+def stale_outlying_counties(conn, pid, today_ord=None, min_days=STALE_OUTLYING_DAYS) -> list[dict]:
+    if conn is None or not pid: return []
+    today, seat = _today_ord(conn, today_ord), seat_county_of(conn, pid)
+    return sorted([st for cid in sites.counties_held(conn, str(pid)) if cid != seat and (st := county_word_status(conn, pid, cid, today_ord=today, min_days=min_days)).get("stale")], key=lambda s: (int(s.get("last_day") or 0), s["county_id"]))
 
 
 def record_war_sighting(conn, pid, loc_id, source, kind, summary, *, day_ord=None, war_id="", county_id="", label="", status="", extra=None):

@@ -64,8 +64,10 @@ TAG_WEIGHTS = {
     "deceitful": {"sworn": -10.0, "grudging": 8.0, "delay": 15.0, "refused": 2.0},
     "loyal": {"sworn": 60.0, "grudging": -8.0, "delay": -6.0, "refused": -1000.0},
     "admires": {"sworn": 35.0, "grudging": -10.0, "delay": -5.0, "refused": -10.0},
+    "envious": {"sworn": -22.0, "grudging": 18.0, "delay": 10.0, "refused": 8.0},
     "child_lord": {"sworn": -15.0, "grudging": 10.0, "delay": 12.0, "refused": 5.0},
     "captive_lord": {"sworn": -20.0, "grudging": 10.0, "delay": 18.0, "refused": 8.0},
+    "excommunicated_lord": {"sworn": -35.0, "grudging": 14.0, "delay": 18.0, "refused": 22.0},
 }
 
 TIER_RANK = {"Emperor": 5, "King": 4, "Duke": 3, "Count": 2, "Baron": 1}
@@ -928,10 +930,21 @@ def roster(conn, ev_id):
 # 2. verdict(conn, ev_id, cid)
 # ---------------------------------------------------------------------------
 
+def _is_excommunicated_to(conn, lord_cid, cid):
+    try:
+        from db import outfit_store, religion, religion_catalog as _rc
+        if not outfit_store.has_column(conn, "Character", "excommunicated"): return False
+        row = _one(conn, "MATCH (c:Character {id: $l}) RETURN coalesce(c.excommunicated, false)", {"l": lord_cid})
+        if not row or not bool(row[0]): return False
+        lf, cf = religion.religion_of(conn, lord_cid)[0], religion.religion_of(conn, cid)[0]
+        return not (lf and cf and _rc.resolve_id(lf) != _rc.resolve_id(cf))
+    except Exception: return False
+
+
 def _why_tags(conn, lord_cid, cid):
     """Compute the reason tags for `cid` swearing to `lord_cid`:
     "claim", "rival", "hates", "cold", "ambitious", "deceitful", "loyal",
-    "admires", "child_lord", "captive_lord"."""
+    "admires", "envious", "child_lord", "captive_lord", "excommunicated_lord"."""
     why = []
     if not cid or not lord_cid:
         return why
@@ -992,20 +1005,24 @@ def _why_tags(conn, lord_cid, cid):
     if "Loyal" in poles:
         why.append("loyal")
 
-    # 5. "admires": ESTEEM_OF admires flag
+    # 5. "admires" / "envious": ESTEEM_OF flags
     try:
         from db import virtues
         erow = virtues.esteem_row(conn, cid, lord_cid)
         if erow and erow.get("admires"):
             why.append("admires")
+        elif erow and erow.get("reproach"):
+            why.append("envious")
     except Exception:
         pass
 
-    # 6. "child_lord" / "captive_lord"
+    # 6. "child_lord" / "captive_lord" / "excommunicated_lord"
     if _is_minor(conn, lord_cid):
         why.append("child_lord")
     if _is_captive(conn, lord_cid):
         why.append("captive_lord")
+    if _is_excommunicated_to(conn, lord_cid, cid):
+        why.append("excommunicated_lord")
 
     return why
 

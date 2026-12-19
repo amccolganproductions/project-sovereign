@@ -94,7 +94,8 @@ class NpcParley:
         self.turn_count = 0               # resolved turns in this talk
         self.turns_since = {}             # cid -> silent turns (decay)
         self.witnessed = _when.WitnessBook()  # cid -> [(name, text)] they heard
-        self.whispering = False           # the speaker's voice is lowered
+        self.whispering = False           # current turn's voice (back-compat mirror)
+        self.speaker_voices = {}          # cid -> bool (per-speaker voice; stops cross-speaker leak)
         self.player_whispering = False    # never true: no player here
         self.was_told = {}                # unused off-player; kept for shape parity
         self.participants = set()         # who actually spoke (the Reckoning)
@@ -145,6 +146,14 @@ class NpcParley:
     @property
     def has_player(self):
         return False
+
+    def voice_of(self, cid):
+        return bool(self.speaker_voices[cid]) if cid in self.speaker_voices else (bool(self.whispering) if not self.speaker_voices else False)
+
+    def set_voice(self, cid, whispering):
+        flag = bool(whispering)
+        if cid: self.speaker_voices[cid] = flag
+        self.whispering = flag
 
     # Formal-meeting rules are read from the world register, not from the object,
     # so they survive the handoff when the player joins a sitting already in
@@ -491,6 +500,25 @@ class PlayerParley:
         return d
 
     # --- scalars: rebinding a bool needs a real setter -----------------------
+    @property
+    def speaker_voices(self):
+        d = getattr(self._m, "parley_speaker_voices", None)
+        if d is None:
+            d = {}; setattr(self._m, "parley_speaker_voices", d)
+        hl, prev = len(self.history), getattr(self._m, "_parley_voice_hlen", 0)
+        if hl < prev: d.clear()
+        setattr(self._m, "_parley_voice_hlen", hl)
+        return d
+
+    def voice_of(self, cid):
+        sv = self.speaker_voices
+        return bool(sv[cid]) if cid in sv else (bool(self.whispering) if not sv else False)
+
+    def set_voice(self, cid, whispering):
+        flag = bool(whispering)
+        if cid: self.speaker_voices[cid] = flag
+        self.whispering = flag
+
     @property
     def whispering(self):
         return self._m.is_whispering

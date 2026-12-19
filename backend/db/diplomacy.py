@@ -301,13 +301,40 @@ def _route_engine(conn):
         return None
 
 
+_LOCAL_COORD_TYPES = ("Room", "Structure", "AssetPoint")
+
+
 def _xy(conn, loc_id):
-    row = _one(conn, "MATCH (l:LocationNode {id: $l}) RETURN l.x, l.y", {"l": loc_id})
-    if not row or row[0] is None or row[1] is None:
+    """Overworld map (x, y) for loc_id. Indoor Rooms/Structures/AssetPoints store
+    local interior coordinates, so climb CONTAINS up to the enclosing overworld
+    node before reading (x, y)."""
+    row = _one(conn, "MATCH (l:LocationNode {id: $l}) RETURN l.type, l.x, l.y",
+               {"l": loc_id})
+    if not row:
         return None
-    if not row[0] and not row[1]:
+    cur_id, ltype, x, y = loc_id, row[0], row[1], row[2]
+    fallback = (float(x), float(y)) if (x is not None and y is not None and (x or y)) else None
+    seen = {cur_id}
+    for _ in range(4):
+        if ltype not in _LOCAL_COORD_TYPES:
+            if x is not None and y is not None and (x or y):
+                return float(x), float(y)
+            return None
+        parent = _one(
+            conn,
+            "MATCH (p:LocationNode)-[:CONTAINS]->(c:LocationNode {id: $l}) "
+            "RETURN p.id, p.type, p.x, p.y ORDER BY p.id LIMIT 1",
+            {"l": cur_id},
+        )
+        if not parent or not parent[0] or parent[0] in seen:
+            break
+        cur_id, ltype, x, y = parent[0], parent[1], parent[2], parent[3]
+        seen.add(cur_id)
+    if ltype not in _LOCAL_COORD_TYPES:
+        if x is not None and y is not None and (x or y):
+            return float(x), float(y)
         return None
-    return float(row[0]), float(row[1])
+    return fallback
 
 
 def courier_days(conn, from_loc_id, to_loc_id):
@@ -765,15 +792,11 @@ def mark_letter_read(conn, letter_id):
         if not letter or (letter.get("state") or "") not in (
                 "delivered_hand", "delivered_room", "collected"):
             return False
+        now_m = pe._now_abs(conn)
         if letter.get("state") == "delivered_room":
-            pid = pe._player_id(conn)
-            if pe.can_carry_letter(conn, pid)[0]:
-                pe._give_item(conn, letter_id, pid)
-                pe.set_state(conn, letter, "read", drop_room="", desk_id="")
-            else:
-                pe.set_state(conn, letter, "read")
+            pe.set_state(conn, letter, "read", read_minute=now_m)
             return True
-        pe.set_state(conn, letter, "read", drop_room="")
+        pe.set_state(conn, letter, "read", drop_room="", read_minute=now_m)
         return True
     except Exception as exc:
         print(f"[diplomacy] mark_letter_read {letter_id} skipped: {exc}")
@@ -822,16 +845,15 @@ def _summons_view(conn, known_only=False):
 NOTE_MAX = 240     # the lord's line beneath his seal, as instrument_cover's
 
 
-def answer(conn, inst_id, choice, day_ord=None, note=""):
+def answer(conn, inst_id, choice, day_ord=None, note="", reply_letter_id=""):
     """The player's answer. Validates the choice, runs on_answer, marks the
-    instrument answered and drops it from pending. The war summons answers
-    through war_engine.player_answer (its storage never moved).
-    `note`: the lord's own line, written beneath his seal on the letter
-    that carries his answer (no letter, no line - the summons is answered
-    to the liege's men, not written)."""
+    instrument answered and drops it from pending. When `reply_letter_id` is
+    passed (sealed by post_api.send_letter), player-sent 'out' descriptors are
+    skipped so no duplicate outgoing letter is minted."""
     if day_ord is None:
         day_ord = _today(conn)
     note = " ".join(str(note or "").split())[:NOTE_MAX]
+    reply_letter_id = str(reply_letter_id or "")
     if str(inst_id).startswith(SUMMONS_PREFIX):
         s = _summons_view(conn)
         if not s or SUMMONS_PREFIX + s["war_id"] != inst_id:
@@ -839,9 +861,10 @@ def answer(conn, inst_id, choice, day_ord=None, note=""):
         if choice not in SUMMONS_LABELS:
             return {"ok": False, "reason": "no such answer", "lines": []}
         from db import war_engine as we
-        r = we.player_answer(conn, choice)
+        r = we.player_answer(conn, choice, note=note, reply_letter_id=reply_letter_id)
         return {"ok": bool(r.get("ok")), "reason": r.get("reason", ""),
-                "lines": list(r.get("lines") or [])}
+                "lines": list(r.get("lines") or []),
+                "reply_letter_id": r.get("reply_letter_id", reply_letter_id)}
     st = load_state(conn)
     inst = st["instruments"].get(inst_id)
     if not inst:
@@ -866,7 +889,7 @@ def answer(conn, inst_id, choice, day_ord=None, note=""):
                         "lines": rl}
             for d in out:
                 if isinstance(d, dict):
-                    for k in ("succession", "game_over"):
+                    for k in ("succession", "game_over", "moved"):
                         if d.get(k) is not None:
                             extra[k] = d[k]
                 (lines.append(d["line"]) if "line" in d and "sender" not in d
@@ -874,12 +897,15 @@ def answer(conn, inst_id, choice, day_ord=None, note=""):
         inst["state"] = "answered"
         inst["answer"] = choice
         inst["answered_day"] = int(day_ord)
+        pid = player_id(conn)
+        if reply_letter_id:
+            inst["reply_letter_id"] = reply_letter_id
+            descs = [d for d in descs if not (isinstance(d, dict) and d.get("deliver") == "out" and d.get("sender") == pid)]
         if note:
             inst["answer_note"] = note
-            pid = player_id(conn)
             # The line rides on the letter that carries his answer, beneath
             # his seal, in the covering line's own form (instrument_cover).
-            for d in descs:
+            for d in ([] if reply_letter_id else descs):
                 if d.get("sender") == pid and d.get("recipient") != pid:
                     body = str(d.get("body") or "").rstrip()
                     d["body"] = (f"{body}\n\nBeneath the seal, in the lord's "
@@ -893,7 +919,8 @@ def answer(conn, inst_id, choice, day_ord=None, note=""):
         return {"ok": False, "reason": "the clerks dropped the seal", "lines": []}
     mark_letter_read(conn, inst.get("letter_id"))   # answered = read
     after_commit(conn, descs)
-    res = {"ok": True, "lines": lines, "answer": choice}
+    res = {"ok": True, "lines": lines, "answer": choice,
+           "reply_letter_id": reply_letter_id}
     res.update(extra)
     return res
 
@@ -936,21 +963,29 @@ def pending_for(conn, pid, known_only=False):
             continue        # tournament passed, done, cancelled, or answered
         if known_only and not inst_known(conn, inst):
             continue        # its letter has not reached him: he cannot know it
+        lid = inst.get("letter_id") or ""
         out.append({"inst_id": iid, "kind": inst["kind"],
                     "from_name": label_of(conn, pid, inst["from_cid"]),
                     "from_title_name": _title_name(conn, inst.get("from_title")),
                     # whose seal it bears (heraldry P3): the title's arms
                     "from_cid": inst.get("from_cid") or "",
                     "from_title_id": inst.get("from_title") or "",
+                    "letter_id": lid,
+                    "unread": bool(lid) and not inst_known(conn, inst),
                     "arrived_day": int(inst.get("arrived_day") or 0),
                     "payload": inst.get("payload") or {},
                     "line": narrate(conn, inst), "answers": answers_of(inst)})
     s = _summons_view(conn, known_only=known_only)
     if s:
         side_name = s["atk_name"] if s.get("side") == "attacker" else s["def_name"]
+        slid = s.get("letter") or ""
         out.append({"inst_id": SUMMONS_PREFIX + s["war_id"], "kind": "summons",
+                    "from_cid": s.get("from_cid") or "",
                     "from_name": s.get("from_name") or "your liege",
                     "from_title_name": s.get("from_title_name") or "",
+                    "from_title_id": s.get("from_title_id") or "",
+                    "letter_id": slid,
+                    "unread": bool(slid) and not letter_known(conn, slid),
                     "arrived_day": 0,
                     "line": (f"The banners of {side_name} are called to muster; "
                              f"{int(s['days_left'])} days remain to answer."),
@@ -3001,7 +3036,7 @@ except ImportError:
     pass
 except Exception as _exc:  # pragma: no cover
     print(f"[diplomacy] war_warning kinds not registered: {_exc}")
-for _mod_name, _fn_name in (("risings", "register_kinds"), ("war_engine", "register_kings_peace")):
+for _mod_name, _fn_name in (("risings", "register_kinds"), ("war_engine", "register_kings_peace"), ("protection", "register_kinds")):
     try:
         _mod = __import__(f"db.{_mod_name}", fromlist=[_fn_name])
         if callable(getattr(_mod, _fn_name, None)):

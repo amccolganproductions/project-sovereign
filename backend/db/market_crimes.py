@@ -25,6 +25,7 @@ from db import temperament
 
 MARKET_CRIMES = ("forestalling", "false_measure", "smuggling")
 MAX_WEEKLY_CRIMES = 2
+PLAYER_WEEKLY_CAP = 1
 GREED_THRESHOLD = 20
 HUNGRY_BANDS = frozenset({ec.BAND_LEAN, ec.BAND_DEARTH, ec.BAND_FAMINE})
 OPEN_CASE_STATES = ("grievance", "accused", "bound_over", "tried")
@@ -294,6 +295,14 @@ def _rotate_counties(ctys: list[str], week_idx: int) -> list[str]:
     return list(ctys[offset:]) + list(ctys[:offset])
 
 
+def _player_counties(conn) -> set[str]:
+    try:
+        from db import rumours
+        return set(rumours._player_counties(conn))
+    except Exception:
+        return set()
+
+
 def _filter_alive_non_player(conn, candidate_cids, today_ord: int) -> set[str]:
     """Return candidate cids who are alive, non-player, not gaoled, not outlawed,
     and have no open CaseNode already (F06)."""
@@ -383,95 +392,88 @@ def weekly(conn, econ: dict, fin_state: dict, d_ord: int) -> dict:
 
     minted: list[dict] = []
     charged_this_week: set[str] = set()
+    p_counties = _player_counties(conn)
+    p_week_key = f"market_crimes_player_week_count:{week_idx}"
+    p_already = int(marks.get(p_week_key) or 0)
 
-    # 1. Smuggling: a ship master in cog_log who paid no customs (customs_d == 0 and not exempt).
-    for e in smug_entries:
-        if already + len(minted) >= MAX_WEEKLY_CRIMES:
-            break
-        master = e["master"]
-        if (master not in living or master in charged_this_week
-                or _is_on_cooldown(marks, master, d_int)):
-            continue
-        tag = f"cog_{e['cog_id']}_d{e['day']}" if e["cog_id"] else f"d{e['day']}"
-        res = record_crime(
-            conn,
-            "smuggling",
-            master,
-            e["port_county"],
-            d_int,
-            tag=tag,
-            extra_detail={"cog_id": e["cog_id"], "arrival_day": e["day"], "customs_d": 0},
-        )
-        marks[e["mark_key"]] = d_int
-        if res:
-            marks[_cooldown_mark_key(master)] = d_int
-            minted.append(res)
-            charged_this_week.add(master)
+    def _run_pass(cap: int, *, only=None, skip=None) -> int:
+        added = 0
+        def _ok(cty: str) -> bool:
+            return (only is None or cty in only) and (skip is None or cty not in skip)
+        # 1. Smuggling
+        for e in smug_entries:
+            if already + len(minted) >= cap:
+                return added
+            if not _ok(e["port_county"]):
+                continue
+            master = e["master"]
+            if master not in living or master in charged_this_week or _is_on_cooldown(marks, master, d_int):
+                continue
+            tag = f"cog_{e['cog_id']}_d{e['day']}" if e["cog_id"] else f"d{e['day']}"
+            res = record_crime(conn, "smuggling", master, e["port_county"], d_int, tag=tag,
+                               extra_detail={"cog_id": e["cog_id"], "arrival_day": e["day"], "customs_d": 0})
+            marks[e["mark_key"]] = d_int
+            if res:
+                marks[_cooldown_mark_key(master)] = d_int
+                minted.append(res); charged_this_week.add(master); added += 1
+        # 2. Forestalling
+        for cty in hungry_counties:
+            if already + len(minted) >= cap:
+                return added
+            if not _ok(cty):
+                continue
+            for cid in merchants_by_county.get(cty, ()):
+                if already + len(minted) >= cap:
+                    return added
+                if cid not in living or cid in charged_this_week or _is_on_cooldown(marks, cid, d_int):
+                    continue
+                mark_key = f"market_crime:forestalling:{cty}:{cid}:w{week_idx}"
+                if marks.get(mark_key):
+                    continue
+                chance = forestall_chance(int((vals.get(cid) or {}).get("greed") or 0))
+                if chance > 0.0 and h01("forestalling", cty, cid, week_idx) < chance:
+                    res = record_crime(conn, "forestalling", cid, cty, d_int, tag=f"w{week_idx}",
+                                       extra_detail={"band": str((counties.get(cty) or {}).get("band") or "")})
+                    marks[mark_key] = d_int
+                    if res:
+                        marks[_cooldown_mark_key(cid)] = d_int
+                        minted.append(res); charged_this_week.add(cid); added += 1
+        # 3. False measure
+        for cty in master_counties:
+            if already + len(minted) >= cap:
+                return added
+            if not _ok(cty):
+                continue
+            for cid in masters_by_county.get(cty, ()):
+                if already + len(minted) >= cap:
+                    return added
+                if cid not in living or cid in charged_this_week or _is_on_cooldown(marks, cid, d_int):
+                    continue
+                mark_key = f"market_crime:false_measure:{cty}:{cid}:w{week_idx}"
+                if marks.get(mark_key):
+                    continue
+                chance = false_measure_chance(int((vals.get(cid) or {}).get("greed") or 0))
+                if chance > 0.0 and h01("false_measure", cty, cid, week_idx) < chance:
+                    res = record_crime(conn, "false_measure", cid, cty, d_int, tag=f"w{week_idx}")
+                    marks[mark_key] = d_int
+                    if res:
+                        marks[_cooldown_mark_key(cid)] = d_int
+                        minted.append(res); charged_this_week.add(cid); added += 1
+        return added
 
-    # 2. Forestalling: in a county Lean or worse, a merchant on its roster with high greed.
-    for cty in hungry_counties:
-        if already + len(minted) >= MAX_WEEKLY_CRIMES:
-            break
-        for cid in merchants_by_county.get(cty, ()):
-            if already + len(minted) >= MAX_WEEKLY_CRIMES:
-                break
-            if (cid not in living or cid in charged_this_week
-                    or _is_on_cooldown(marks, cid, d_int)):
-                continue
-            mark_key = f"market_crime:forestalling:{cty}:{cid}:w{week_idx}"
-            if marks.get(mark_key):
-                continue
-            greed = int((vals.get(cid) or {}).get("greed") or 0)
-            chance = forestall_chance(greed)
-            if chance <= 0.0:
-                continue
-            if h01("forestalling", cty, cid, week_idx) < chance:
-                res = record_crime(
-                    conn,
-                    "forestalling",
-                    cid,
-                    cty,
-                    d_int,
-                    tag=f"w{week_idx}",
-                    extra_detail={"band": str((counties.get(cty) or {}).get("band") or "")},
-                )
-                marks[mark_key] = d_int
-                if res:
-                    marks[_cooldown_mark_key(cid)] = d_int
-                    minted.append(res)
-                    charged_this_week.add(cid)
-
-    # 3. False measure: a bound industry master with high greed gives short weight (rarer).
-    for cty in master_counties:
-        if already + len(minted) >= MAX_WEEKLY_CRIMES:
-            break
-        for cid in masters_by_county.get(cty, ()):
-            if already + len(minted) >= MAX_WEEKLY_CRIMES:
-                break
-            if (cid not in living or cid in charged_this_week
-                    or _is_on_cooldown(marks, cid, d_int)):
-                continue
-            mark_key = f"market_crime:false_measure:{cty}:{cid}:w{week_idx}"
-            if marks.get(mark_key):
-                continue
-            greed = int((vals.get(cid) or {}).get("greed") or 0)
-            chance = false_measure_chance(greed)
-            if chance <= 0.0:
-                continue
-            if h01("false_measure", cty, cid, week_idx) < chance:
-                res = record_crime(
-                    conn,
-                    "false_measure",
-                    cid,
-                    cty,
-                    d_int,
-                    tag=f"w{week_idx}",
-                )
-                marks[mark_key] = d_int
-                if res:
-                    marks[_cooldown_mark_key(cid)] = d_int
-                    minted.append(res)
-                    charged_this_week.add(cid)
+    # Dedicated player-county cadence slot FIRST so player counties never vanish behind realm cap.
+    if p_counties and p_already < PLAYER_WEEKLY_CAP:
+        p_cap = min(MAX_WEEKLY_CRIMES, already + (PLAYER_WEEKLY_CAP - p_already))
+        p_added = _run_pass(p_cap, only=p_counties)
+        if p_added:
+            marks[p_week_key] = p_already + p_added
+    # Remaining realm-wide slots (rotated across non-player counties; fallback to player if realm is empty).
+    if already + len(minted) < MAX_WEEKLY_CRIMES:
+        _run_pass(MAX_WEEKLY_CRIMES, skip=p_counties if p_counties else None)
+    if p_counties and already + len(minted) < MAX_WEEKLY_CRIMES:
+        p_fb = _run_pass(MAX_WEEKLY_CRIMES, only=p_counties)
+        if p_fb:
+            marks[p_week_key] = int(marks.get(p_week_key) or 0) + p_fb
 
     if minted:
         marks[week_count_key] = already + len(minted)

@@ -17,7 +17,7 @@ import { fmtLSD } from '../core/money';
 import { openLetterGate } from '../net/officerProposals';
 import { FolioWindow, cap, cleanStyle, dateText, days, esc, faceSlot, ico, sentence } from './folioWindow';
 import { sortByLabel } from './listToolbar';
-import { pageLine, ridingWords } from './orderByLetter';
+import { openAnswerByLetter, pageLine, ridingWords } from './orderByLetter';
 import { mapPickSession, requestCountyMapPick, type MapPickTarget } from '../core/mapPickSession';
 
 type TargetSort = 'nearest' | 'az' | 'odds';
@@ -366,7 +366,7 @@ export class CouncilPanel extends FolioWindow {
       return;
     }
     const filled = b.seats.filter((s) => s.holder).length;
-    const away = b.seats.filter((s) => s.task).length;
+    const away = b.seats.filter((s) => s.task || (s as CouncilSeat & { away_status?: string }).away_status).length;
     const bits = [`${filled} of ${b.seats.length || 6} seats filled`];
     if (away) bits.push(`${away} about a matter`);
     const env = b.envoys?.abroad.length ?? 0;
@@ -394,11 +394,14 @@ export class CouncilPanel extends FolioWindow {
     for (const s of b.seats) {
       const on = this.pick.kind === 'seat' && this.pick.seat === s.seat;
       const h = s.holder;
-      const where = s.task
-        ? `${s.task.label}${s.task.target_name ? ` · ${cleanStyle(s.task.target_name)}` : ''}`
-        : h
-          ? cap(s.duty)
-          : graceText(s);
+      const awayStatus = ((s as CouncilSeat & { away_status?: string }).away_status ?? '').trim();
+      const where = awayStatus
+        ? awayStatus
+        : s.task
+          ? `${s.task.label}${s.task.target_name ? ` · ${cleanStyle(s.task.target_name)}` : ''}`
+          : h
+            ? cap(s.duty)
+            : graceText(s);
       // A word, never the number (user, 2026-10-18: a skill is a feeling).
       const skill = s.skill ? cap(s.skill.word) : '';
       html +=
@@ -406,8 +409,9 @@ export class CouncilPanel extends FolioWindow {
         (h ? faceSlot(h.cid, h.name) : `<span class="cw-noface">${ico(SEAT_ICON[s.seat] ?? 'council')}</span>`) +
         `<span class="lw-rn"><span class="lw-name">${esc(SEAT_LABEL[s.seat] ?? cap(s.seat))}</span>` +
         `<span class="cw-who">${esc(h ? h.name : 'The seat stands empty')}</span>` +
+        (awayStatus ? `<span class="rw-badge cw-awaybadge">${esc(awayStatus)}</span>` : '') +
         `<span class="lw-role">${esc([skill, where].filter(Boolean).join(' — '))}</span></span>` +
-        (s.task ? `<span class="cw-away" title="${esc(PHASE_WORDS[s.task.phase] ?? s.task.phase)}">${ico('travel')}</span>` : '') +
+        (s.task || awayStatus ? `<span class="cw-away" title="${esc(awayStatus || (s.task ? (PHASE_WORDS[s.task.phase] ?? s.task.phase) : ''))}">${ico('travel')}</span>` : '') +
         // C6: he holds word for the lord that he has not asked to hear
         (h && this.tidings[h.cid] ? `<span class="cw-away cw-tide" title="${esc(`${h.name} holds word for you. Speak with ${pronouns(h).him} and ask to hear it.`)}">${ico('letter')}</span>` : '') +
         '</button>';
@@ -547,9 +551,10 @@ export class CouncilPanel extends FolioWindow {
         `<div class="cw-skill"><span class="cw-skill-n">${esc(cap(s.skill.name))}</span>` +
         `<span class="cw-skill-w">${esc(cap(s.skill.word))}</span></div>`;
     }
+    const awayStatus = ((s as CouncilSeat & { away_status?: string }).away_status ?? '').trim();
     html +=
-      `<div class="cw-duty">${ico(s.on_duty ? 'house' : 'travel')}<span>${esc(
-        s.on_duty ? `At home, ${p.he} ${s.duty}.` : sentence(s.duty),
+      `<div class="cw-duty">${ico(s.on_duty && !awayStatus ? 'house' : 'travel')}<span>${esc(
+        awayStatus ? awayStatus : s.on_duty ? `At home, ${p.he} ${s.duty}.` : sentence(s.duty),
       )}</span></div></section>`;
     html += this.watchHtml(s);
 
@@ -1185,12 +1190,18 @@ export class CouncilPanel extends FolioWindow {
       body.ours_cid = f.ours;
       body.theirs_cid = f.theirs;
     }
-    void this.run(`envtask:${id}`, body, 'The order rides to the envoy.').then(() => {
-      if (this.notes.get(`envtask:${id}`)?.ok) {
-        this.envTask = null;
-        this.paintRight();
-      }
+    const direct = () => this.run(`envtask:${id}`, body, 'The order rides to the envoy.').then(() => {
+      if (this.notes.get(`envtask:${id}`)?.ok) { this.envTask = null; this.paintRight(); }
     });
+    if (f.answer) {
+      const { action: _a, envoy_id: _e, ...rest } = body;
+      void openAnswerByLetter({ source: 'envoy_continue', ref_id: id, choice: body.continue_task ? 'continue' : f.task, args: rest },
+        direct, () => { this.envTask = null; void this.load(); },
+        { base: this.api?.base, label: f.task.replace(/_/g, ' '),
+          onError: (why) => { this.notes.set(`envtask:${id}`, { text: sentence(why), ok: false }); this.paintRight(); } });
+      return;
+    }
+    void direct();
   }
 
   private envoysPage(b: CouncilBook): string {
@@ -1604,11 +1615,19 @@ export class CouncilPanel extends FolioWindow {
         return;
       case 'env-continue':
         if (!d.id) return;
-        void this.run(`envtask:${d.id}`, { action: 'continue_envoy_task', envoy_id: d.id, continue_task: true }, 'Your answer rides to the envoy.');
+        void openAnswerByLetter({ source: 'envoy_continue', ref_id: d.id, choice: 'continue', args: { continue_task: true } },
+          () => this.run(`envtask:${d.id}`, { action: 'continue_envoy_task', envoy_id: d.id, continue_task: true }, 'Your answer rides to the envoy.'),
+          () => { void this.load(); },
+          { base: this.api?.base, label: 'Press on',
+            onError: (why) => { this.notes.set(`envtask:${d.id}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         return;
       case 'env-polite':
         if (!d.id) return;
-        void this.run(`envtask:${d.id}`, { action: 'continue_envoy_task', envoy_id: d.id, continue_task: false, task: 'improve_relations' }, 'Your answer rides to the envoy.');
+        void openAnswerByLetter({ source: 'envoy_continue', ref_id: d.id, choice: 'improve_relations', args: { continue_task: false, task: 'improve_relations' } },
+          () => this.run(`envtask:${d.id}`, { action: 'continue_envoy_task', envoy_id: d.id, continue_task: false, task: 'improve_relations' }, 'Your answer rides to the envoy.'),
+          () => { void this.load(); },
+          { base: this.api?.base, label: 'Let the envoy keep court',
+            onError: (why) => { this.notes.set(`envtask:${d.id}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         return;
       // ---- C6: the spymaster's staff ----
       case 'spy-who':
@@ -1663,20 +1682,25 @@ export class CouncilPanel extends FolioWindow {
       case 'spy-order': {
         const o = this.spyOrder;
         if (!o || o.agent !== d.id || !o.task) return;
-        if (o.task === 'kill' && !this.armed(el, 'Again: order the killing')) return;
-        const extra = o.task === 'copy_book'
-          ? { task_target: o.target, task_sub: o.target }
+        const extra = o.task === 'copy_book' ? { task_target: o.target, task_sub: o.target }
           : o.task === 'sabotage_works' && o.work ? { task_sub: o.work } : {};
-        void this.run(`spy:${o.agent}`, { action: 'order_spy_agent', agent_id: o.agent, task: o.task, ...extra }, 'Your order rides to the agent.').then(() => {
-          if (this.notes.get(`spy:${o.agent}`)?.ok) this.spyOrder = null;
-          this.paintRight();
-        });
+        void openAnswerByLetter({ source: 'spy_order', ref_id: o.agent, choice: o.task, args: { task: o.task, ...extra } },
+          () => this.run(`spy:${o.agent}`, { action: 'order_spy_agent', agent_id: o.agent, task: o.task, ...extra }, 'Your order rides to the agent.').then(() => {
+            if (this.notes.get(`spy:${o.agent}`)?.ok) this.spyOrder = null;
+            this.paintRight();
+          }),
+          () => { this.spyOrder = null; void this.load(); },
+          { base: this.api?.base, label: o.task.replace(/_/g, ' '),
+            onError: (why) => { this.notes.set(`spy:${o.agent}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         return;
       }
       case 'spy-recall':
         if (!d.id) return;
-        if (!this.armed(el, 'Again to call the agent home')) return;
-        void this.run(`spy:${d.id}`, { action: 'stand_down_spy', agent_id: d.id }, 'Word to come home rides to the agent; until it arrives, the agent stays.');
+        void openAnswerByLetter({ source: 'spy_stand_down', ref_id: d.id, choice: 'stand_down' },
+          () => this.run(`spy:${d.id}`, { action: 'stand_down_spy', agent_id: d.id }, 'Word to come home rides to the agent; until it arrives, the agent stays.'),
+          () => { void this.load(); },
+          { base: this.api?.base, line: 'Standing down your agent', label: 'Call the agent home',
+            onError: (why) => { this.notes.set(`spy:${d.id}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         return;
       case 'inf-court':
         this.infCourt = d.id ?? '';

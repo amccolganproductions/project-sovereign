@@ -1179,6 +1179,14 @@ export class WispKit {
         if (dest) {
           wisp.anchor.copyFrom(dest);
           root.position.copyFrom(dest);
+        } else if (opts?.inPlace && !posePlanted(wisp.poseKind) && wisp.poseNext === null
+            && wisp.poseSurfaceY === null && this.nav?.isObstacleClear && this.nav.nearestFree
+            && !this.nav.inDoorway?.(wisp.anchor) && !this.nav.isObstacleClear(wisp.anchor, 0.14)) {
+          const free = this.nav.nearestFree(wisp.anchor, 1.5);
+          if (free && Math.hypot(free.x - wisp.anchor.x, free.z - wisp.anchor.z) <= 1.2) {
+            wisp.anchor.copyFrom(free);
+            root.position.copyFrom(free);
+          }
         }
         wisp.routeResolve?.();
         wisp.routeResolve = null;
@@ -2942,8 +2950,13 @@ export class WispKit {
       let nz = a.anchor.z + (sz / mag) * push;
       if (this.nav) {
         const slid = this.nav.slide(a.anchor, new Vector3(nx, a.anchor.y, nz));
-        nx = slid.x;
-        nz = slid.z;
+        const next = a.route[0];
+        if (next && Math.hypot(next.x - slid.x, next.z - slid.z) > 0.25) {
+          const b0 = this.nav.slide(a.anchor, next), b1 = this.nav.slide(slid, next);
+          if (Math.hypot(next.x - b1.x, next.z - b1.z) > Math.hypot(next.x - b0.x, next.z - b0.z) + 0.25) {
+            nx = a.anchor.x; nz = a.anchor.z;
+          } else { nx = slid.x; nz = slid.z; }
+        } else { nx = slid.x; nz = slid.z; }
       }
       a.anchor.x = nx;
       a.anchor.z = nz;
@@ -2990,11 +3003,19 @@ export class WispKit {
           dx /= d;
           dz /= d;
         }
-        const push = (MIN_D - d) / 2;
-        tgtX[i] -= dx * push;
-        tgtZ[i] -= dz * push;
-        tgtX[j] += dx * push;
-        tgtZ[j] += dz * push;
+        const aPlanted = posePlanted(a.poseKind) || (a.poseNext !== null && posePlanted(a.poseNext));
+        const bPlanted = posePlanted(b.poseKind) || (b.poseNext !== null && posePlanted(b.poseNext));
+        if (aPlanted && bPlanted) continue;
+        const gap = MIN_D - d;
+        if (aPlanted) { tgtX[j] += dx * gap; tgtZ[j] += dz * gap; }
+        else if (bPlanted) { tgtX[i] -= dx * gap; tgtZ[i] -= dz * gap; }
+        else {
+          const push = gap / 2;
+          tgtX[i] -= dx * push;
+          tgtZ[i] -= dz * push;
+          tgtX[j] += dx * push;
+          tgtZ[j] += dz * push;
+        }
       }
     }
     const sepK = 1 - Math.exp(-dt * 6);
@@ -3002,8 +3023,13 @@ export class WispKit {
       const w = this.wisps[i];
       // Movers and the hidden carry no offset; theirs eases away.
       const live = w.root.isEnabled() && !(w.route && w.route.length > 0);
-      const tx = live ? tgtX[i] : 0;
-      const tz = live ? tgtZ[i] : 0;
+      let tx = live ? tgtX[i] : 0;
+      let tz = live ? tgtZ[i] : 0;
+      if (live && this.nav && (tx !== 0 || tz !== 0) && !posePlanted(w.poseKind)) {
+        const slid = this.nav.slide(w.anchor, new Vector3(w.anchor.x + tx, w.anchor.y, w.anchor.z + tz));
+        tx = slid.x - w.anchor.x;
+        tz = slid.z - w.anchor.z;
+      }
       w.sepX += (tx - w.sepX) * sepK;
       w.sepZ += (tz - w.sepZ) * sepK;
       if (Math.abs(w.sepX) < 1e-4 && tx === 0) w.sepX = 0;

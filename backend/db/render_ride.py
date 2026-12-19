@@ -47,6 +47,7 @@ SKIM_CAP = 0.6
 # place know his embezzlement) can ever come to pass in play. A skim is a PRIVATE deed - nobody
 # else would hear of it.
 SKIM_KNOWN_MAX = 2
+RECEIPT_HISTORY_MONTHS = 6
 
 _GOLD_STMT = "MATCH (c:Character {id: $p}) SET c.gold = coalesce(c.gold, 0) + $d"
 
@@ -288,6 +289,15 @@ def resolve(pl, state, blob, carried_d, d_ord, mkey):
                         "prev_render_d": int(prev_d) if prev_d is not None else None}
     # places that have left the county keep no stale report
     state["town_reports"] = reports
+    # 6-month per-town receipt roll (kept beside town_reports so town_reports preserves its exact 7 keys)
+    rc_county = state.setdefault("town_receipts", {}).setdefault(pl["county"], {})
+    for sid, r in out.items():
+        hist = [h for h in (rc_county.get(sid) or []) if isinstance(h, dict) and h.get("mkey") != mkey]
+        hist.append({"mkey": mkey, "day": int(d_ord), "by": r["head"], "name": r["name"],
+                     "delivered_d": int(r["delivered_d"]), "robbed_d": int(r["robbed_d"]),
+                     "said_due_d": int(r["share_d"] - r["skim_d"])})
+        hist.sort(key=lambda h: (str(h.get("mkey") or ""), int(h.get("day") or 0)))
+        rc_county[sid] = hist[-RECEIPT_HISTORY_MONTHS:]
     state["render_rides"] = {"mkey": mkey, "county": pl["county"], "day": int(d_ord),
                              "towns": {sid: {k: r[k] for k in ("name", "style", "head", "share_d",
                                                                  "robbed_d", "skim_d", "delivered_d",
@@ -366,6 +376,54 @@ def _town_pieces_it_together(conn, deed_id, sid, head, minute):
     return []
 
 
+def reeve_receipts(state, county_id=""):
+    """6-month per-town Reeve receipt roll for Chancellor circuit_eyre & alibi cross-checks."""
+    out, tr = {}, (state or {}).get("town_receipts") or {}
+    for _cid, towns in sorted(({county_id: tr.get(county_id) or {}} if county_id else tr).items()):
+        for sid, hist in sorted((towns or {}).items()):
+            rows = [dict(h) for h in (hist or []) if isinstance(h, dict)]
+            if rows:
+                l = rows[-1]
+                out[sid] = {"by": str(l.get("by") or ""), "name": str(l.get("name") or ""), "mkey": str(l.get("mkey") or ""),
+                            "delivered_d": int(l.get("delivered_d") or 0), "robbed_d": int(l.get("robbed_d") or 0), "history": rows}
+    if not out and (not county_id or ((state or {}).get("render_rides") or {}).get("county") == county_id):
+        for sid, rep in sorted(((state or {}).get("town_reports") or {}).items()):
+            if isinstance(rep, dict):
+                rec = {"mkey": str(rep.get("mkey") or ""), "day": int(rep.get("day") or 0), "by": str(rep.get("by") or ""), "name": "",
+                       "delivered_d": int(rep.get("render_d") or 0), "robbed_d": int(rep.get("robbed_d") or 0), "said_due_d": int(rep.get("said_due_d") or 0)}
+                out[sid] = {**{k: rec[k] for k in ("by", "name", "mkey", "delivered_d", "robbed_d")}, "history": [rec]}
+    return out
+
+
+def _write_bandit_memory(conn, char_id, mid, summary, d_ord, minute, *, outlaw_cid="", deed_id=""):
+    """Idempotent first-person MemoryNode on a robbed Reeve/Carter (Kuzu Law #10: all STRINGs non-null)."""
+    if not (conn and char_id and mid and summary): return None
+    try:
+        if _fe()._one(conn, "MATCH (m:MemoryNode {id: $id}) RETURN m.id", {"id": str(mid)}): return str(mid)
+        import datetime as _dt
+        from db.edge_memory_engine import ensure_memory_node_narrative_column
+        ensure_memory_node_narrative_column(conn)
+        conn.execute("CREATE (m:MemoryNode {id: $id, subjective_summary: $s, narrative: '', moments: '', memory_type: 'long_term', "
+                     "current_date: $d, current_time: $tm, importance: 8, emotional_resonance: 8, deed_id: $did})",
+                     {"id": str(mid), "s": str(summary).replace('"', "'")[:220], "d": _dt.date.fromordinal(max(1, int(d_ord or 1))),
+                      "tm": int(minute) % 1440, "did": str(deed_id or "")})
+        conn.execute("MATCH (c:Character {id: $c}), (m:MemoryNode {id: $m}) CREATE (c)-[:HAS_MEMORY]->(m)", {"c": str(char_id), "m": str(mid)})
+        if outlaw_cid:
+            conn.execute("MATCH (m:MemoryNode {id: $m}), (o:Character {id: $o}) CREATE (m)-[:ABOUT_CHARACTER]->(o)", {"m": str(mid), "o": str(outlaw_cid)})
+        return str(mid)
+    except Exception as exc:
+        print(f"[render-ride] bandit memory skipped ({mid}): {exc}"); return None
+
+
+def has_bandit_memory(conn, char_id, mkey=""):
+    if not (conn and char_id): return False
+    try:
+        for mid, dt in _fe()._rows(conn, "MATCH (c:Character {id: $c})-[:HAS_MEMORY]->(m:MemoryNode) WHERE m.id STARTS WITH 'mem_rob_' RETURN m.id, m.current_date ORDER BY m.id", {"c": str(char_id)}):
+            if not mkey or str(mkey) in str(mid or "") or (dt is not None and str(dt)[:7] == str(mkey)): return True
+    except Exception: pass
+    return False
+
+
 def _lay_skim_trail(conn, deed_id, sid, t, title, d_ord, minute, known):
     """cases C3: the reeve's skim leaves a short render: the town paid `share - robbed`, the head
     delivered less. Fail-soft (case_trail is; the ledger lookup is guarded here)."""
@@ -414,6 +472,12 @@ def after_commit(conn, state, title, r, blob, d_ord, fm):
                     deeds.learn(conn, t["head"], rob_deeds[sid], "saw", minute, queue=False)
             except Exception as exc:
                 print(f"[render-ride] robbery deed skipped ({sid}): {exc}")
+        if t.get("robbed_d") and t.get("head"):
+            _write_bandit_memory(
+                conn, t["head"], f"mem_rob_render_{sid}_{mkey}",
+                f"Outlaws waylaid me on the road from {t['name']} to the keep and took "
+                f"{fm.fmt_lsd(int(t['robbed_d']))} of the month's render.",
+                d_ord, minute, outlaw_cid=t.get("outlaw") or "", deed_id=rob_deeds.get(sid) or "")
         if t.get("skim_d") and t.get("head"):
             try:
                 skim_deeds[sid] = deeds.record(

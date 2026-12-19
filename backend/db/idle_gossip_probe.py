@@ -354,7 +354,12 @@ def main():
     check("stale deed (>30d) is not offered", ie._gossip_offers(conn, teller, base_ctx, now_min + 120 * 1440) == [])
     # Doer of the deed:
     doer_ctx = dict(base_ctx, cid=subject, name=subject_name)
-    check("doer of the deed does not offer their own deed as gossip", ie._gossip_offers(conn, subject, doer_ctx, now_min) == [])
+    doer_offers = ie._gossip_offers(conn, subject, doer_ctx, now_min)
+    check(
+        "doer of the deed does not offer their own deed as gossip",
+        _holds_deed(conn, subject, pub_did) and all(o.get("deed_id") != pub_did for o in doer_offers),
+        repr(doer_offers),
+    )
 
     # ------------------------------------------------------------------
     # (b) Invalid target demotes to brood

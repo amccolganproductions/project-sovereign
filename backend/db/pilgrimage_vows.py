@@ -143,6 +143,26 @@ def has_pilgrim_badge(conn, cid):
                          {"c": str(cid)}))
     return False
 
+def pilgrim_badge_regard_bonus(conn, viewer_cid, target_cid) -> int:
+    """Subtle pious regard bonus when `target_cid` wears a pilgrim badge before compatible clergy/Zealous `viewer_cid`."""
+    v, t = str(viewer_cid or ""), str(target_cid or "")
+    if not conn or not v or not t or v == t or not has_pilgrim_badge(conn, t): return 0
+    row = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.is_dead, false), coalesce(c.visible_traits, []), coalesce(c.values, []), coalesce(c.roles, [])", {"c": v})
+    if not row or bool(row[0]): return 0
+    vf, tf = catalog.resolve_id(religion.religion_of(conn, v)[0] or ""), catalog.resolve_id(religion.religion_of(conn, t)[0] or "")
+    if vf and tf and not _site_allowed(vf, tf): return 0
+    from db import religion_mechanics as _rm_b
+    clergy = bool(vf and _rm_b.is_faith_clergy(conn, v, vf)) or bool(set(row[3] or ()) & set(catalog.all_clergy_titles()))
+    zeal = "Zealous" in (set(row[1] or ()) | set(row[2] or ()))
+    return (6 if (clergy and zeal) else 4) if (clergy or zeal) else 0
+
+def pilgrim_badge_cue(conn, viewer_cid, target_cid, *, target_name=None) -> str:
+    """<= 1 compact sentence of quiet pious regard for a visible pilgrim badge, else ''."""
+    if pilgrim_badge_regard_bonus(conn, viewer_cid, target_cid) <= 0: return ""
+    nm = str(target_name or "").strip() or (str(nr[0] or "the pilgrim") if (nr := _one(conn, "MATCH (c:Character {id: $c}) RETURN c.name", {"c": str(target_cid)})) else "the pilgrim")
+    import dialogue_dynamic_ext as _ddx_pv
+    return _ddx_pv.fill(_ddx_pv.DYN_PILGRIM_BADGE, name=nm)
+
 def swear_vow(conn, pid, site_loc_id, kind="devotional", style="humble", day_ord=0):
     """Swear a devotional or penitential pilgrimage vow to a valid holy site (365-day term)."""
     configure(conn)
@@ -339,8 +359,29 @@ def steal_shrine_relic(conn, pid, site_loc_id, room_id, day_ord=0, *, locations=
                          facts=facts, ref_id=iid, witnesses=wits, deed_id=f"deed_relic_thf_{_crc(f'{pid}|{site_loc_id}|{d_ord}')}")
     religion.grant_piety(conn, pid, RELIC_THEFT_PIETY, "relic_theft")
     if isinstance(_load(conn)["vows"].get(pid), dict): break_vow(conn, pid, "sacrilege", d_ord, locations=locs)
+    inq_case_id, letter_id, head = "", "", ""
+    try:
+        from db import case_trail, justice_engine as je, post_engine
+        seen_wit = bool(seen_ev and wits)
+        if d_sac: case_trail.lay(conn, d_sac, "chamber_theft", place=site_loc_id, room=room_id, minute=now_min, items=[iid], witnesses=[(w, "saw") for w in wits[:2]] if seen_wit else ())
+        head = str(church_court.head_of(conn, county_id) or "") if county_id else ""
+        if head and head != pid:
+            if seen_wit: deeds.learn(conn, head, d_sac, "told", minute=now_min, feel="esteem", queue=False, source=wits[0])
+            if d_sac and (inq := je.open_inquiry(conn, d_sac, investigator_cid=head, opened_by=head, minute=now_min)).get("ok"):
+                inq_case_id = str(inq.get("case_id") or "")
+            lrow = _one(conn, "MATCH (h:Character)-[:HOLDS_TITLE]->(t:TitleNode)-[:CAPITAL_LOCATION]->(c:LocationNode {id: $c}) WHERE coalesce(h.is_dead, false) = false RETURN h.id ORDER BY h.id LIMIT 1", {"c": county_id})
+            recip = str(lrow[0]) if lrow and lrow[0] else (pid if seen_wit else "")
+            if recip and recip != head:
+                post_engine.configure(conn)
+                sname, rname = str(site.get("name") or "the holy shrine"), str(ens.get("name") or "the shrine relic")
+                who = (str((_one(conn, "MATCH (c:Character {id: $c}) RETURN c.name", {"c": pid}) or [""])[0] or "a thief") if seen_wit else "an unknown hand")
+                gist = f"Furious demand over sacrilege at {sname}: {rname} was seized by {who}."
+                letter_id = str(post_engine.create_letter(conn, head, recip, "", intent="demand", origin="instrument", sent_minute=now_min, gist=gist,
+                                                          draft={"purpose": "petition", "facts": [f"{rname} was stolen from {sname} by {who}; a sacrilege inquiry is opened and reckoning is demanded."], "deliver": "hand"}) or "")
+    except Exception as exc: print(f"[pilgrimage_vows] relic sacrilege inquiry/letter skipped: {exc}")
     return {"ok": True, "item_id": iid, "seen": bool(seen_ev), "event_id": seen_ev,
-            "sacrilege_deed_id": d_sac, "theft_deed_id": d_thf, "deed_ids": [x for x in (d_sac, d_thf) if x]}
+            "sacrilege_deed_id": d_sac, "theft_deed_id": d_thf, "deed_ids": [x for x in (d_sac, d_thf) if x],
+            "inquiry_case_id": inq_case_id, "bishop_letter_id": letter_id, "church_head_cid": head}
 
 def sponsor_pilgrim(conn, pid, npc_cid, pence, day_ord=0, locations=None):
     """Coin-conserving `CHAR -> CHAR` sponsorship for an NPC pilgrim + `virtues.judge` Generous/Zealous."""

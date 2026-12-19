@@ -139,7 +139,7 @@ def warning_terms(conn, pid, target_top, day_ord):
             "warning_out": _warning_out_for(conn, pid, t_cid, day_ord) if (pid and t_cid) else None}
 
 
-def send_warning(conn, pid, target_top, via, day_ord, *, note=""):
+def send_warning(conn, pid, target_top, via, day_ord, *, note="", reply_letter_id=""):
     """Contract D: seal and send a player diplomatic war_warning."""
     from db import realm_knowledge as rk, war_engine as we
     day_ord = int(day_ord)
@@ -161,7 +161,9 @@ def send_warning(conn, pid, target_top, via, day_ord, *, note=""):
           "cause": (ent or {}).get("cause") or "", "via": via, "note": " ".join(str(note or "").split())[:240], "cover": ""}
     imm = via in ("envoy", "present")
     inst = dp.send(conn, KIND, pid, t_cid, pl, day_ord, from_title=my_top, to_title=att_top, immediate=imm)
-    dp.after_commit(conn, inst.get("letters") or [])
+    descs = [d for d in (inst.get("letters") or [])
+             if not (reply_letter_id and isinstance(d, dict) and d.get("deliver") == "out" and d.get("sender") == pid)]
+    dp.after_commit(conn, descs)
     wo, ans, tname = _warning_out_for(conn, pid, t_cid, day_ord), inst.get("answer") or "", _title_names(conn, [att_top]).get(att_top, att_top)
     msg = (f"{tname} backs down and sets the war aside." if (imm and ans == "back_down")
            else f"{tname} denies any design for war." if (imm and ans == "deny")

@@ -307,10 +307,15 @@ class _Ctx:
                 self.rest_day = None
         # --- church court sits only where the county keeps a head
         self.church_court = False
+        self.church_place = ""
+        self.church_place_id = None
         try:
-            from db import church_court as cc
-            self.church_court = bool(
-                self.seat["county_id"] and cc.head_of(conn, self.seat["county_id"]))
+            from db import church_court as cc, church_session as chs
+            _cseat = cc.seat_of(conn, self.seat["county_id"]) if self.seat["county_id"] else None
+            if _cseat:
+                self.church_court = True
+                self.church_place = chs.seat_place_label(conn, _cseat)
+                self.church_place_id = _cseat.get("structure_id") or _cseat.get("settlement_id") or None
         except Exception:
             pass
         # --- the lord's own birth, and the souls he keeps count of
@@ -894,6 +899,8 @@ def _mk(kind, title, minute=None, until=None, place=None, place_id=None,
 
 
 def _sitting_entry(ctx, node):
+    if node.get("state") == "cancelled":
+        return None
     kind = _SITTING_TYPES[node["type"]]
     resolved = node["state"] == "resolved"
     label = {"council": "The council", "moot": "The lord's moot",
@@ -933,14 +940,14 @@ def _entries_for(ctx, d, with_birthdays=True):
     wd = d.weekday()
     d_ord = d.toordinal()
     minted = {}
-    if d == today:
-        for n in nodes:
-            if n["type"] in _SITTING_TYPES:
-                minted.setdefault(_SITTING_TYPES[n["type"]], n)
+    for n in nodes:
+        if n["type"] in _SITTING_TYPES:
+            minted.setdefault(_SITTING_TYPES[n["type"]], n)
 
     # council (Mon/Wed 09:00 for 120 min)
     if "council" in minted:
-        out.append(_sitting_entry(ctx, minted["council"]))
+        if se := _sitting_entry(ctx, minted["council"]):
+            out.append(se)
     elif wd in cs.COUNCIL_DAYS:
         room = ctx.council_room
         out.append(_mk("council", "The council sits",
@@ -950,7 +957,8 @@ def _entries_for(ctx, d, with_birthdays=True):
                        place_id=room[0] if room else None, mine=True))
     # moot (Fri)
     if "moot" in minted:
-        out.append(_sitting_entry(ctx, minted["moot"]))
+        if se := _sitting_entry(ctx, minted["moot"]):
+            out.append(se)
     elif jm.is_moot_day(d_ord):
         room = ctx.court_room
         out.append(_mk("moot", "The lord's moot sits",
@@ -966,14 +974,19 @@ def _entries_for(ctx, d, with_birthdays=True):
     if (d.month, d.day) == (9, 29) and ctx.seat["county_id"]:
         out.append(_mk("custom", "Michaelmas: the towns choose their reeves", mine=False))
     if "shire" in minted:
-        out.append(_sitting_entry(ctx, minted["shire"]))
+        if se := _sitting_entry(ctx, minted["shire"]):
+            out.append(se)
     elif jm.is_shire_day(d_ord):
         out.append(_mk("shire", "The shire court sits",
                        minute=jm.SHIRE_HOUR * 60, mine=True))
     # church court (Sunday, where the county keeps a head)
     if ctx.church_court and cc.is_church_day(d_ord):
-        out.append(_mk("church_court", "The court of the faith sits",
-                       minute=cc.CHURCH_COURT_HOUR * 60, mine=False))
+        _ctitle = (f"The court of the faith sits at {ctx.church_place}"
+                   if ctx.church_place else "The court of the faith sits")
+        out.append(_mk("church_court", _ctitle,
+                       minute=cc.CHURCH_COURT_HOUR * 60,
+                       place=ctx.church_place or None,
+                       place_id=ctx.church_place_id, mine=False))
     # account day (the 1st)
     if fm.is_account_day(d):
         out.append(_mk("account_day", _cap(fm.account_title(d)), mine=True))

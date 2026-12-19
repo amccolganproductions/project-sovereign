@@ -134,6 +134,32 @@ export function findingLine(byName: string, kind: string, refs: Refs | undefined
       const w = ref('watched');
       return `${off} read ${ref('n') || 'some'} of ${w ? `${w}'s` : 'their'} letters before they went on.`;
     }
+    case 'witchcraft': {
+      const who = ref('who');
+      const item = ref('item') || 'witching goods';
+      return who ? `${off} found ${item} in the keeping of ${end(who)}` : `${off} found ${end(item)}`;
+    }
+    case 'hidden_tally': {
+      const who = ref('who');
+      const item = ref('item') || 'a private tally';
+      return who ? `${off} found ${item} in the keeping of ${end(who)}` : `${off} found ${end(item)}`;
+    }
+    case 'laundry': {
+      const who = ref('who');
+      return who ? `${off} found blood-stained linen traced to ${end(who)}` : `${off} found blood-stained linen.`;
+    }
+    case 'quarrel': {
+      const who = ref('who');
+      return who ? `${off} found a recent quarrel or grudge touching ${end(who)}` : `${off} found word of a recent quarrel.`;
+    }
+    case 'poison_lead': {
+      const who = ref('who');
+      const role = ref('record');
+      if (role === 'cupbearer') {
+        return who ? `${off} found who served the victim's cup and table: ${end(who)}` : `${off} looked into the table service.`;
+      }
+      return who ? `${off} found who kept herbs or apothecary wares nearby: ${end(who)}` : `${off} looked into local herbs and apothecaries.`;
+    }
     default: return '';
   }
 }

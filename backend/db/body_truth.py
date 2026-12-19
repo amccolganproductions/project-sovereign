@@ -114,7 +114,8 @@ def _pair_of(cid):
 
 
 def _truth(conn, cid, rec, *, stance, acted, is_player, activity,
-           schedule_activity, objects):
+           schedule_activity, objects, allow_meal=True, compact_meal=False,
+           dish=None):
     """One soul, by `_body_of`'s precedence:
 
       1. the book (bound or assigned) — unless a mid-scene stance is newer
@@ -128,22 +129,13 @@ def _truth(conn, cid, rec, *, stance, acted, is_player, activity,
             # The phrase other souls read says it (posture.with_kneel_manner);
             # whom a homage faces is the facing line's to tell.
             "manner": None}
-    # 1. THE BOOK FIRST: it is the one answer the screen also reads.
-    #
-    # EXCEPT when they have just moved. A move_to chosen mid-scene is NEWER
-    # than the binding — the soul rose from the board and crossed to the
-    # window — and a stale seat must not out-argue it. (parley_turn clears
-    # the stance whenever the soul takes a furnishing, so a stance here is
-    # always the newer word.)
-    #
-    # A floor hold (a chosen stand or kneel — or a sit, kneel or lie on the
-    # bare ground or floor, `ground` naming which) carries no furnishing and
-    # still counts: it is the book saying "where she chose to be".
     if rec and not stance and (
             rec.get("furniture_name")
             or (rec.get("source") == "bound"
                 and rec.get("verb") in pose_book.FLOOR_VERBS)):
-        state = posture.state_for_pose(rec, activity)
+        state = posture.state_for_pose(
+            rec, activity, allow_meal=allow_meal, compact_meal=compact_meal,
+            dish=dish, objects=objects)
         return {**base,
                 "verb": rec.get("verb"),
                 "station_id": rec.get("station_id"),
@@ -155,7 +147,6 @@ def _truth(conn, cid, rec, *, stance, acted, is_player, activity,
                 "manner": rec.get("manner"),
                 "source": rec.get("source") or "bound",
                 "state": posture.with_kneel_manner(state, rec.get("manner"))}
-    # 2. The scene's acted pose (The Stage): verb and furnishing by name.
     if acted:
         state = posture.state_for_act(acted.get("verb"),
                                       acted.get("asset_name"))
@@ -173,20 +164,18 @@ def _truth(conn, cid, rec, *, stance, acted, is_player, activity,
                 "manner": acted.get("manner"),
                 "source": "act",
                 "state": posture.with_kneel_manner(state, acted.get("manner"))}
-    # 3. The player: the book answered above like anyone's; none = free.
     if is_player:
         return {**base, "source": "free",
-                "state": posture.physical_state(None, objects)}
-    # 4. An NPC: the schedule, gated on truly being at the post (the
-    #    caller's `schedule_activity` carries that gate), with the stance as
-    #    the move override.
+                "state": posture.physical_state(None, objects, allow_meal=False)}
     act = None
     try:
         act = (schedule_activity(cid) if schedule_activity is not None
                else activity)
     except Exception:
         act = None
-    state = posture.physical_state(act, objects, move_override=stance)
+    state = posture.physical_state(
+        act, objects, move_override=stance, allow_meal=allow_meal,
+        compact_meal=compact_meal, dish=dish)
     return {**base, "source": ("stance" if stance
                                else (rec or {}).get("source") or "schedule"),
             "state": state}
@@ -325,7 +314,8 @@ def _link_partners(truths, conn=None, now_min=None):
 def resolve_room(conn, room_id, cids, now_min=None, *, sess=None, M=None,
                  activity_of=None, schedule_activity=None, objects=None,
                  assets=None, write=False, player_ids=(), stances=None,
-                 poses=None, attending=None, locations=None):
+                 poses=None, attending=None, locations=None, speaker_id=None,
+                 compact_others=False):
     """Everyone in one room, at once — the batch form, and the authoritative
     one: the book's server-side assignment (pass 2 of pose_book.resolve_room)
     depends on who else is present, so a room is resolved as a room.
@@ -359,15 +349,18 @@ def resolve_room(conn, room_id, cids, now_min=None, *, sess=None, M=None,
     # by the hour, here or in the book (pose_book._on_the_move; bug inbox
     # 20261115-121655 - "it says she sat on a chair, but she has not").
     moving = pose_book._on_the_move(cids) | (set(attending or ()) & set(cids))
-    bound = {}
+    bound, room_assets, allow_meal = {}, assets, True
     if room_id:
-        try:
-            bound = pose_book.resolve_room(
-                conn, room_id, cids, now_min, assets=assets,
-                activity_of=activity_of, write=write, moving=moving)
-        except Exception as exc:
-            print(f"[body_truth] binding skipped: {exc}")
-            bound = {}
+        if room_assets is None:
+            try: import act_engine; room_assets = act_engine.affordances_for(conn, room_id)["assets"]
+            except Exception: room_assets = None
+        if conn is not None:
+            try: from db import keep_table as _kt_bt; allow_meal = _kt_bt.room_allows_meal(conn, room_id)
+            except Exception: pass
+        try: bound = pose_book.resolve_room(conn, room_id, cids, now_min, assets=room_assets, activity_of=activity_of, write=write, moving=moving)
+        except Exception as exc: print(f"[body_truth] binding skipped: {exc}")
+    assets_by_id = {a["id"]: a for a in (room_assets or ()) if a.get("id")}
+    objs_eff = objects if objects is not None else [a.get("name") for a in (room_assets or ()) if a.get("name")]
     # Who shares each furnishing: the resolved room, plus anyone the book
     # holds there who was not in this roster (a soul out of the prompt's
     # scene still occupies her half of the bed).
@@ -394,22 +387,63 @@ def resolve_room(conn, room_id, cids, now_min=None, *, sess=None, M=None,
         _locs = getattr(M, "character_locations", None) or None
     truths = {}
     for cid in cids:
-        # On a walking lane her hour's activity is not what her body does:
-        # the schedule fallback would read "seated, midway through a meal"
-        # off the room's chairs for a woman on her feet at the lord's side.
         _mv = cid in moving
+        _cmp = bool(compact_others and speaker_id and cid != speaker_id)
         t = _truth(conn, cid, bound.get(cid),
                    stance=stances.get(cid), acted=poses.get(cid),
                    is_player=cid in players,
                    activity=None if _mv else (activity_of or {}).get(cid),
                    schedule_activity=((lambda _c: None) if _mv
                                       else schedule_activity),
-                   objects=objects or [])
-        truths[cid] = _finish(t, sharing_of, book, room_id=room_id,
-                              present=set(cids), locations=_locs,
-                              now_min=now_min)
+                   objects=objs_eff or [],
+                   allow_meal=allow_meal, compact_meal=_cmp)
+        fin = _finish(t, sharing_of, book, room_id=room_id,
+                      present=set(cids), locations=_locs,
+                      now_min=now_min)
+        fin["pos"] = posture.seat_xy(fin, assets_by_id, book.get(cid))
+        fin["compact_phrase"] = posture.compact_meal_phrase((fin.get("state") or {}).get("phrase") or "")
+        truths[cid] = fin
     _link_partners(truths, conn, now_min)
     return truths, bound
+
+
+def proximity_cues(truths, viewer_cid):
+    me = (truths or {}).get(viewer_cid)
+    if not me: return {}
+    my_pos, my_aid, my_tbl = me.get("pos"), me.get("asset_id"), (me.get("state") or {}).get("at_table")
+    my_close = set((me.get("pair") or {}).get("partners") or ()) | set(me.get("sharing") or ())
+    return {
+        cid: posture.proximity_cue(
+            my_pos, t.get("pos"), same_asset=bool(my_aid and t.get("asset_id") == my_aid),
+            same_table=bool(my_tbl and (t.get("state") or {}).get("at_table")),
+            placed_close=(t.get("place_to") == viewer_cid or me.get("place_to") == cid or cid in my_close))
+        for cid, t in truths.items() if cid != viewer_cid
+    }
+
+
+def ensure_whisper_proximity(conn, room_id, speaker_cid, target_cids, now_min=None, *, sess=None, locations=None, assets=None):
+    """Auto-step speaker beside target if far apart in room; return False if whisper cannot reach."""
+    tgts = [c for c in (target_cids or ()) if c and c != speaker_cid and (not locations or locations.get(c) in (None, room_id))]
+    if not conn or not room_id or not speaker_cid or not tgts: return True
+    try:
+        if now_min is None:
+            from db import drama_engine as _de_wp
+            now_min = _de_wp.now_abs(conn)
+        truths, _ = resolve_room(conn, room_id, [speaker_cid] + tgts, now_min, sess=sess, locations=locations, assets=assets, write=False)
+        if any(proximity_cues(truths, speaker_cid).get(tc) in ("beside you", "") for tc in tgts): return True
+        if (truths.get(speaker_cid) or {}).get("asset_id"):
+            pose_book.hold_floor(conn, speaker_cid, room_id, "stand", now_min, src="act")
+        if not pose_book.set_place(conn, speaker_cid, "beside", room_id, now_min, tgts[0]): return False
+        if sess is not None: sess.stances.pop(speaker_cid, None); sess.poses.pop(speaker_cid, None)
+        return True
+    except Exception: return True
+
+
+def room_meal_header(conn, room_id, truths=None, *, now_min=None, fort_id=None):
+    try:
+        from db import keep_table as _kt_mh
+        return _kt_mh.room_meal_header(conn, room_id, truths, now_min=now_min, fort_id=fort_id)
+    except Exception: return ""
 
 
 _ASLEEP_RE = re.compile(r"asleep|abed", re.I)
@@ -651,12 +685,15 @@ def body_truth(conn, cid, sess=None, *, room_id=None, now_min=None, M=None,
     return truths.get(cid)
 
 
+_WIRE_SKIP = frozenset({"state", "pos", "compact_phrase"})
+
+
 def wire_pose(truth):
     """The payload shape (/api/room `pose`, the parley turn's `pose`): the
-    truth without the prompt's phrase dict."""
+    truth without the prompt's phrase dict or internal spatial fields."""
     if not truth:
         return None
-    return {k: v for k, v in truth.items() if k != "state"}
+    return {k: v for k, v in truth.items() if k not in _WIRE_SKIP}
 
 
 _KEEP = object()

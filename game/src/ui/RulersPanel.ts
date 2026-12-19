@@ -23,6 +23,7 @@ import { renderFamilyTree } from './FamilyTree';
 import { SKILL_MID, renderRegardBars } from './regardBars';
 import { FolioWindow, cap, days, esc, faceSlot, ico, sentence, titleArmsSlot } from './folioWindow';
 import { zoomOf } from './uiZoom';
+import { openAnswerByLetter } from './orderByLetter';
 import { fmtLSD } from '../core/money';
 
 /** THE WORD W7d: a holder the lord has never been told of comes back
@@ -1934,13 +1935,19 @@ export class RulersPanel extends FolioWindow {
         void this.run(`break:${tid}`, { action: 'break_alliance', ally_tid: tid }, 'The pact is broken.');
         return;
       }
-      case 'answer':
-        if (!d.inst || !d.choice) return;
-        if ((d.choice === 'yield_crown' || (d.kind === 'price_demand' && d.choice === 'accept')) && !this.armed(el, 'Again — this cannot be undone')) return;
-        void this.run(`answer:${d.inst}`, { action: 'answer', inst_id: d.inst, choice: d.choice }, 'Your answer is given.').then((r) => {
-          if (r.ok && (d.kind === 'price_demand' || d.kind === 'rising_demand')) window.dispatchEvent(new CustomEvent('sovereign:moved'));
+      case 'answer': {
+        const inst = d.inst ?? '', choice = d.choice ?? '', kind = d.kind ?? '';
+        if (!inst || !choice) return;
+        const direct = () => this.run(`answer:${inst}`, { action: 'answer', inst_id: inst, choice }, 'Your answer is given.').then((r) => {
+          if (r.ok && (kind === 'price_demand' || kind === 'rising_demand')) window.dispatchEvent(new CustomEvent('sovereign:moved'));
         });
+        void openAnswerByLetter({ source: 'statecraft', ref_id: inst, choice }, direct, () => {
+          if (kind === 'price_demand' || kind === 'rising_demand') window.dispatchEvent(new CustomEvent('sovereign:moved'));
+          if (this.selected) void this.loadSheet(this.selected); else this.paintRight();
+        }, { base: this.api?.base, label: el.textContent?.trim() || choice,
+          onError: (why) => { this.notes.set(`answer:${inst}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         return;
+      }
       case 'faith-pol': {
         const tid = d.tid ?? '';
         const pol = d.pol as FaithPolicyKind | undefined;

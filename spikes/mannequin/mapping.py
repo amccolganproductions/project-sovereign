@@ -111,6 +111,15 @@ CHEST_L = {
     "measure-frontchest-dist-incr": {"flat": -0.30, "average": 0.0, "deep": 0.30, "barrel": 0.55},
     "torso-muscle-pectoral-incr":   {"flat": -0.25, "average": 0.0, "deep": 0.35, "barrel": 0.50},
 }
+# For real men, deep/barrel chest is a broad, moderately deep ribcage — not bulging
+# pec mounds or extreme forward depth (in Anny, torso-scale-depth-incr > ~0.45 cones
+# the front chest out at nipple height, reading like breasts under tight garments).
+CHEST_MALE = {
+    "torso-scale-depth-incr":       {"flat": -0.45, "average": 0.0, "deep": 0.20, "barrel": 0.35},
+    "torso-scale-horiz-incr":       {"flat": -0.15, "average": 0.0, "deep": 0.20, "barrel": 0.40},
+    "measure-frontchest-dist-incr": {"flat": -0.30, "average": 0.0, "deep": 0.25, "barrel": 0.45},
+    "torso-muscle-pectoral-incr":   {"flat": -0.25, "average": 0.0, "deep": 0.0,  "barrel": 0.0},
+}
 ARMS_L = {
     "upperarm-muscle-incr":       {"thin": -0.50, "average": 0.0, "sinewy": 0.45, "thick": 0.20, "brawny": 0.85},
     "lowerarm-muscle-incr":       {"thin": -0.45, "average": 0.0, "sinewy": 0.45, "thick": 0.18, "brawny": 0.80},
@@ -507,7 +516,11 @@ def to_local_changes(rec):
     if "upperarm-shoulder-muscle-incr" in frame:
         v = frame.pop("upperarm-shoulder-muscle-incr")
         add_lr("upperarm-shoulder-muscle-incr", v)
-    table(CHEST_L, p.get("chest"))
+    female = str(rec.get("gender") or "")[:1].lower() == "f"
+    if not female and not _is_neutral(rec):
+        table(CHEST_MALE, p.get("chest"))
+    else:
+        table(CHEST_L, p.get("chest"))
     table(ARMS_L, p.get("arms"), sym=True)
     table(ARMS_G, p.get("arms"))
     table(WAIST_L, p.get("waist"))

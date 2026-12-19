@@ -285,7 +285,7 @@ check("1. door and place enums are the menu's, as aliases",
       and all(re.fullmatch(r"d\d+", x) for x in enum_of("door") or [])
       and all(re.fullmatch(r"p\d+", x) for x in enum_of("go") or []))
 check("1. the command enum never names the player",
-      "c0" not in (enum_of("command") or ["c0"]))
+      "c0" not in (enum_of("command") or []))
 _toward = ((((schema.get("properties") or {}).get("feelings") or {})
             .get("items") or {}).get("properties") or {}).get("toward") or {}
 check("1. feelings.toward is 'self' plus the people's aliases",

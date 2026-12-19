@@ -322,14 +322,20 @@ if ROOM and len(_grown_rows) == 2:
     main.character_moods.pop(B, None)
 
 # ---------------------------------------------------------------------------
-# 4. T3 / R-T3 — Earned drama heat gating, calm seek_drink order, understudy
+# 4. T3 / R-T3 — State-driven dark unlocks (no daily RNG gate), mood/drink/jealousy
 # ---------------------------------------------------------------------------
-check("T3a _dark_heat_prob clamps [0.15, 1.0] with 0.15 + heat/40",
+check("T3a _dark_heat_prob curve & _scheme_offer_open deterministic state catalysts",
       abs(ie._dark_heat_prob(-20) - 0.15) < 1e-9
       and abs(ie._dark_heat_prob(0) - 0.15) < 1e-9
       and abs(ie._dark_heat_prob(10) - 0.40) < 1e-9
       and abs(ie._dark_heat_prob(34) - 1.0) < 1e-9
-      and abs(ie._dark_heat_prob(60) - 1.0) < 1e-9)
+      and abs(ie._dark_heat_prob(60) - 1.0) < 1e-9
+      and not ie._scheme_offer_open(set(), 0, mood="calm", energy=80)
+      and ie._scheme_offer_open({"Schemer"}, -10, mood="calm", energy=80)
+      and ie._scheme_offer_open(set(), 0, mood="angry", energy=80)
+      and ie._scheme_offer_open(set(), 0, grudge={"over": "jealousy"}, energy=80)
+      and ie._scheme_offer_open(set(), 15, mood="calm", energy=80)
+      and not ie._scheme_offer_open({"Schemer"}, 40, mood="angry", energy=10))
 
 _tail_calm = "\n".join(ir._tail({"age": 30, "stress": 5, "outlook": 50,
                                  "grudge": {"cid": "g1", "name": "Foe"}}, "", "", ""))
@@ -350,7 +356,7 @@ check("T3c _tail puts seek_drink FIRST when heat <= 0 and after begin_scheme whe
       _tail_calm.index("- seek_drink:") < _tail_calm.index("- begin_scheme:")
       and _tail_hot.index("- begin_scheme:") < _tail_hot.index("- seek_drink:"))
 
-# _plot_offers: gates begin_plot / begin_depose_plot on heat when "stress" in ctx; never gates continuing
+# _plot_offers: trusts plot_keep earned motives directly (no daily RNG coin flip)
 _orig_pof = plot_keep.plot_offers_for
 _orig_c8 = ie._c8_plot_offers
 _orig_fyp = sf.format_your_plot
@@ -368,10 +374,10 @@ try:
 
     plot_keep.plot_offers_for = _stub_init
     ie._c8_plot_offers = _stub_c8
-    _bp_calm = sum(1 for d in range(80)
+    _bp_calm = sum(1 for d in range(20)
                    if "begin_plot" in ie._plot_offers(conn, fort_id, {"cid": "pl_c"},
                                                       {"stress": 0, "outlook": 50}, {}, pid, (400000 + d) * 1440)[1])
-    _bp_hot = sum(1 for d in range(80)
+    _bp_hot = sum(1 for d in range(20)
                   if "begin_plot" in ie._plot_offers(conn, fort_id, {"cid": "pl_c"},
                                                      {"stress": 60, "outlook": 50}, {}, pid, (400000 + d) * 1440)[1])
 
@@ -383,10 +389,10 @@ try:
     ie._c8_plot_offers = lambda *a, **k: None
     _cont_calm = ie._plot_offers(conn, fort_id, {"cid": "pl_c"},
                                  {"stress": 0, "outlook": 50}, {}, pid, 400000 * 1440)[1]
-    check("T3d _plot_offers gates begin_plot/begin_depose_plot by heat and NEVER gates continuing plot verbs",
-          _bp_calm < 30 and _bp_hot == 80
+    check("T3d _plot_offers never RNG-blocks earned begin_plot/begin_depose_plot or continuing plot verbs",
+          _bp_calm == 20 and _bp_hot == 20
           and set(_cont_calm) == {"recruit", "seek_support", "strike_plot", "abandon_plot"},
-          f"calm={_bp_calm}/80 hot={_bp_hot}/80 cont={_cont_calm}")
+          f"calm={_bp_calm}/20 hot={_bp_hot}/20 cont={_cont_calm}")
 finally:
     plot_keep.plot_offers_for = _orig_pof
     ie._c8_plot_offers = _orig_c8
@@ -415,31 +421,53 @@ check("T3e _decide_understudy scales begin_scheme with heat, honours offer_begin
 
 if ROOM and len(_grown_rows) == 2:
     conn.execute("MATCH (c:Character {id: $id}) SET c.gold = 500", {"id": B})
+    tte.remove_temp_trait(conn, A, "Drunk")
     _thief_m = {"cid": A, "name": _grown_rows[0][1], "traits": {"Thief", "Wrathful"},
                 "dob": _grown_rows[0][2], "age": 30}
+    _plain_m = {"cid": A, "name": _grown_rows[0][1], "traits": set(),
+                "dob": _grown_rows[0][2], "age": 30}
+    _greedy_m = {"cid": A, "name": _grown_rows[0][1], "traits": {"Greedy"},
+                 "dob": _grown_rows[0][2], "age": 30}
     _mark_m = {"cid": B, "name": _grown_rows[1][1], "traits": set(),
                "dob": _grown_rows[1][2], "age": 30}
     _c_locs = {A: ROOM, B: ROOM}
-    _ungated = ie._crime_offers(conn, _thief_m, [_thief_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=B)
-    _cr_calm = sum(
-        1 for d in range(60)
-        if "steal" in ie._crime_offers(
-            conn, _thief_m, [_thief_m, _mark_m], _c_locs, pid,
-            _now_db + d * 1440, grudge_cid=B, heat=-10)["choices"]
-    )
-    _cr_hot = sum(
-        1 for d in range(60)
-        if "steal" in ie._crime_offers(
-            conn, _thief_m, [_thief_m, _mark_m], _c_locs, pid,
-            _now_db + d * 1440, grudge_cid=B, heat=40)["choices"]
-        and "strike" in ie._crime_offers(
-            conn, _thief_m, [_thief_m, _mark_m], _c_locs, pid,
-            _now_db + d * 1440, grudge_cid=B, heat=40)["choices"]
-    )
-    check("T3f _crime_offers stays ungated when heat is None, gates steal/strike at low heat, and opens 100% at heat>=34",
-          "steal" in _ungated["choices"] and "strike" in _ungated["choices"]
-          and _cr_calm < 25 and _cr_hot == 60,
-          f"ungated={_ungated['choices']} calm={_cr_calm}/60 hot={_cr_hot}/60")
+    _cr_calm = ie._crime_offers(conn, _thief_m, [_thief_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=B, heat=-10)
+    _cr_exhaust = ie._crime_offers(conn, _thief_m, [_thief_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=B, heat=0, energy=10)
+    _cr_plain = ie._crime_offers(conn, _plain_m, [_plain_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=B, heat=0, mood="calm")
+    _cr_angry = ie._crime_offers(conn, _plain_m, [_plain_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=B, heat=0, mood="angry")
+    tte.add_temp_trait(conn, A, "Drunk", 360, _now_db, source="probe")
+    try:
+        _cr_drunk = ie._crime_offers(conn, _plain_m, [_plain_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=B, heat=0, mood="calm")
+    finally:
+        tte.remove_temp_trait(conn, A, "Drunk")
+    from db import jealousy_heat as _jh_t
+    _orig_ct = _jh_t.confront_target
+    try:
+        _jh_t.confront_target = lambda c, cid_: (B, _jh_t.RIVAL_HEAT) if cid_ == A else None
+        _cr_jeal = ie._crime_offers(conn, _plain_m, [_plain_m, _mark_m], _c_locs, pid, _now_db, grudge_cid=None, heat=0, mood="calm")
+    finally:
+        _jh_t.confront_target = _orig_ct
+    # Crowded room deterrence: 4 bystanders deter casual Greedy, but skilled Thief still dares
+    _crowd_extra = [{"cid": f"cr_{i}", "name": f"Crowd {i}", "traits": set(), "age": 30} for i in range(3)]
+    _crowd_locs = {A: ROOM, B: ROOM, **{m["cid"]: ROOM for m in _crowd_extra}}
+    _cr_greedy_crowd = ie._crime_offers(conn, _greedy_m, [_greedy_m, _mark_m] + _crowd_extra, _crowd_locs, pid, _now_db, heat=0)
+    _cr_thief_crowd = ie._crime_offers(conn, _thief_m, [_thief_m, _mark_m] + _crowd_extra, _crowd_locs, pid, _now_db, heat=0)
+    check("T3f _crime_offers uses deterministic state unlocks (no RNG, angry/drunk/jealousy strike, exhaustion damp, crowd deterrence)",
+          "steal" in _cr_calm["choices"] and "strike" in _cr_calm["choices"]
+          and "strike" not in _cr_exhaust["choices"]
+          and "strike" not in _cr_plain["choices"]
+          and "strike" in _cr_angry["choices"]
+          and "strike" in _cr_drunk["choices"]
+          and "strike" in _cr_jeal["choices"]
+          and "steal" not in _cr_greedy_crowd["choices"]
+          and "steal" in _cr_thief_crowd["choices"],
+          f"calm={_cr_calm['choices']} ex={_cr_exhaust['choices']} plain={_cr_plain['choices']} angry={_cr_angry['choices']} drunk={_cr_drunk['choices']} jeal={_cr_jeal['choices']} gc={_cr_greedy_crowd['choices']} tc={_cr_thief_crowd['choices']}")
+
+import dialogue_prompts as _dp_t
+check("T3g parley prompt distinguishes shove (no deed) / slap (slight, non-crime) / punch & kick (assault crime)",
+      "no deed or court crime" in _dp_t.DLG_STATIC_SCHEMA
+      and "remembered as a slight, not a court crime" in _dp_t.DLG_STATIC_SCHEMA
+      and "open assault" in _dp_t.DLG_STATIC_SCHEMA)
 
 # (review rev2 nit) the mood's node-type cache keeps only a type it read: an unread
 # node is asked again, never pinned as None.

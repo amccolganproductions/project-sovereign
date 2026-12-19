@@ -98,7 +98,7 @@ def _fit(trail, keep=()):
     holders, the clerks who know, the ledger ids, and the things taken last (the best evidence).
     An emptied list is dropped."""
     keep = set(keep or ())
-    order = (("present", None), ("means", "holders"), ("means", "office_holders"),
+    order = (("quarrels", None), ("present", None), ("means", "holders"), ("means", "office_holders"),
              ("record", "known_by"),
              ("record", "ledger_ids"), ("items", None))
     s = json.dumps(trail, separators=(",", ":"), sort_keys=True)
@@ -171,7 +171,7 @@ def deeds_of_item(conn, item_id):
 
 
 def lay(conn, deed_id, spec, *, place="", room="", minute=None, present=(), keep=(),
-        means=None, record=None, items=(), witnesses=()):
+        means=None, record=None, items=(), witnesses=(), quarrels=(), blood_scene=False):
     """Write the trail of `deed_id` ONCE and teach `witnesses` ([(cid, via)], via 'saw' or
     'saw_unknown', already rolled by the site with `pick`). `present`: the souls at the place at
     that minute (LIVE sites only; a daily-pass site at a past minute passes none). `keep`: souls
@@ -233,6 +233,11 @@ def lay(conn, deed_id, spec, *, place="", room="", minute=None, present=(), keep
             pass
     if real_items:
         trail["items"] = real_items[:ITEMS_CAP]
+    q_ids = _ids(quarrels, 4)
+    if q_ids:
+        trail["quarrels"] = q_ids
+    if blood_scene:
+        trail["blood_scene"] = True
     s = _fit(trail, list(keep or ()) + [c for c, _v in wit])
     if s is None:
         print(f"[case_trail] {deed_id}: trail would not fit {TRAIL_MAX_BYTES} bytes; skipped")
@@ -252,63 +257,179 @@ def lay(conn, deed_id, spec, *, place="", room="", minute=None, present=(), keep
     return json.loads(s)
 
 
-FOUND_SLAIN_BITE = (
-    "{victim} was found slain, drained of blood with twin marks at the throat, "
-    "and no one knows by whose hand."
-)
+FOUND_SLAIN_BITE = "{victim} was found slain, drained of blood with twin marks at the throat, and no one knows by whose hand."
+FOUND_SLAIN_POISON = "{victim} was found dead with signs of poison, and no one knows by whose hand."
+FOUND_SLAIN_LANCE = "{victim} was struck down at the lists by a lance whose blunted coronel had been filed away, and no one knows who tampered with it."
+FOUND_SLAIN_FLETCHING = "{victim} was struck down in the woods by a bolt bearing no keeper's fletching, and no one knows whose hand loosed it."
+FOUND_ASSAULT_LANCE = "{victim} was grievously wounded at the lists by a lance whose blunted coronel had been filed away, and no one knows who tampered with it."
+FOUND_ASSAULT_FLETCHING = "{victim} was grievously wounded in the woods by a bolt bearing no keeper's fletching, and no one knows whose hand loosed it."
+_QUARREL_DEED_KINDS = ("unlawful_search", "unjust_arrest", "assault", "brawl", "slander", "slight")
+_QUARREL_WINDOW_MIN = 30 * 1440
 
 
-def found_slain(conn, victim_cid, killer_cid, *, place="", room="", county="", minute=None, present=(), means=""):
-    """CASES C8: a killing NO ONE SAW, found. In the player's counties (and never a death the lord
-    himself caused) it opens an inquiry on the murder deed, lays a trail (the place, the minute, the
-    roster present then) and sends the lord a household word (DYN_FOUND_SLAIN; he holds the deed
-    told_unknown, lord_told on delivery). Once per murder deed (the trail is the guard). Fail-soft.
-    -> the case id, or ''."""
+def _rows(conn, q, params=None):
+    res = conn.execute(q, params or {})
+    return [res.get_next() for _ in iter(lambda: res.has_next(), False)]
+
+
+def recent_quarrels(conn, victim_cid, minute, *, cap=4):
+    """Living souls with a recent quarrel, unlawful search, rivalry, or grudge vs `victim_cid`."""
+    if not victim_cid: return []
+    cands, since = set(), max(0, int(minute or 0) - _QUARREL_WINDOW_MIN)
+    for q, p in (
+        ("MATCH (c:Character)-[:IS_RIVAL]-(v:Character {id: $v}) WHERE coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"v": victim_cid}),
+        ("MATCH (c:Character)-[o:OPINION_OF]->(v:Character {id: $v}) WHERE o.score <= -40 AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"v": victim_cid}),
+        ("MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) WHERE r.role = 'actor' AND d.victim_id = $v AND d.kind IN $ks AND d.minute >= $s AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id",
+         {"v": victim_cid, "ks": list(_QUARREL_DEED_KINDS), "s": since}),
+    ):
+        try: cands |= {str(r[0]) for r in _rows(conn, q, p) if r[0] and str(r[0]) != victim_cid}
+        except Exception: pass
+    return sorted(cands)[:cap]
+
+
+def live_blood_clues(conn, fort_id="", *, deed_minute=0, candidates=()):
+    """Zero-oracle live scan for fresh bloodstains (wardrobe garments, laundry basket, laundress memory)."""
+    from db import captain, dressing, outfit_store, wardrobe, word
+    out, seen, deed_day = [], set(), (max(1, int(deed_minute) // 1440) if deed_minute else 0)
+    same_fort = lambda rid: (not fort_id) or (not rid) or ((dressing._fort_of_room(conn, rid) or fort_id) == fort_id)  # noqa: E731
+    in_win = lambda d: (not deed_day) or abs(d - deed_day) <= 3  # noqa: E731
+    pool = {str(c) for c in (candidates or ()) if c}
+    if fort_id:
+        try: pool |= {str(r[0]) for r in captain._seat_residents(conn, fort_id) if r and r[0]}
+        except Exception: pass
+        if (pid := word._player(conn)): pool.add(pid)
+    add = lambda c, i, s: (seen.add((str(c), str(i))), out.append({"cid": str(c), "item_id": str(i), "source": s})) if (c and (str(c), str(i)) not in seen) else None  # noqa: E731
+    for (cid,) in (_rows(conn, "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"ids": sorted(pool)}) if pool else ()):
+        for st in wardrobe.all_stains(conn, cid):
+            if st.get("kind") == "blood" and in_win(max(1, int(st.get("at_min") or 0) // 1440) if st.get("at_min") else deed_day):
+                add(cid, st.get("item_id") or "", "garment")
+    if outfit_store.has_column(conn, "ItemNode", "blob"):
+        for iid, raw, ow in _rows(conn, "MATCH (i:ItemNode) WHERE coalesce(i.blob, '') STARTS WITH $p AND coalesce(i.blob, '') CONTAINS '\"blood\"' OPTIONAL MATCH (o:Character)-[:OWNS_ITEM]->(i) RETURN i.id, i.blob, o.id ORDER BY i.id", {"p": outfit_store.GARMENT_PREFIX}):
+            b = wardrobe._parse_blob(raw) or {}
+            st, in_st, pl = b.get("stain"), b.get("in_station") if isinstance(b.get("in_station"), dict) else None, b.get("placed") if isinstance(b.get("placed"), dict) else None
+            rid = (in_st or {}).get("room") or (pl or {}).get("room") or (b.get("kept") if b.get("kept") not in ("", None, "worn", "carried") else "")
+            if isinstance(st, dict) and st.get("kind") == "blood" and ow and ((rid and same_fort(rid)) or (not rid and (not fort_id or str(ow) in pool))) and in_win(max(1, int(st.get("at_min") or 0) // 1440) if st.get("at_min") else deed_day):
+                add(ow, iid, "laundry" if in_st else "garment")
+    for _w, mid, dt, summ, ow, rid in _rows(conn, "MATCH (w:Character)-[:HAS_MEMORY]->(m:MemoryNode)-[:ABOUT_CHARACTER]->(o:Character) WHERE m.id STARTS WITH 'mem_laundry_' AND coalesce(w.is_dead, false) = false OPTIONAL MATCH (m)-[:OCCURRED_AT]->(l:LocationNode) RETURN w.id, m.id, m.current_date, m.subjective_summary, o.id, l.id ORDER BY m.id, o.id"):
+        if "blood" in str(summ or "").lower() and dt and ow and same_fort(rid) and in_win(dt.toordinal()):
+            add(ow, mid, "laundry_memory")
+    return sorted(out, key=lambda e: (e["cid"], e["source"], e["item_id"]))
+
+
+def slain_clues(conn, case_id, *, fort_id="", now_min=None):
+    """Authentic zero-oracle trail clues for a found-slain inquiry (blood, proximity, quarrels)."""
+    from db import deeds, justice_engine as je
+    case = je.case_of(conn, case_id) if case_id else None
+    if not case: return {"blood": [], "blood_cids": [], "present": [], "quarrels": [], "blood_scene": False, "means": ""}
+    did = case.get("deed_id") or ""
+    tr, d = trail_of(conn, did), (deeds.get(conn, did) if did else None) or {}
+    vic, minute = case.get("victim_id") or d.get("victim_id") or "", int(d.get("minute") or tr.get("minute") or case.get("minted_minute") or now_min or 0)
+    fort, present = fort_id or case.get("fort_id") or d.get("fort_id") or tr.get("place") or "", [c for c in (tr.get("present") or ()) if c and c != vic]
+    quarrels = sorted(set(tr.get("quarrels") or ()) | set(recent_quarrels(conn, vic, minute)))[:6]
+    blood = [b for b in live_blood_clues(conn, fort, deed_minute=minute, candidates=set(present) | set(quarrels)) if b["cid"] != vic]
+    return {"blood": blood, "blood_cids": sorted({b["cid"] for b in blood}), "present": present, "quarrels": quarrels,
+            "blood_scene": bool(tr.get("blood_scene")), "means": str((tr.get("means") or {}).get("kind") or "")}
+
+
+def found_slain(conn, victim_cid, killer_cid, *, place="", room="", county="", minute=None,
+                present=(), means="", deed_id="", extra_clues=None):
+    """CASES C8 / Crime Depth §2D: an unseen killing (NPC or player) opens a real inquiry with
+    zero-oracle trail clues (proximity, quarrels, blood_scene) and household word. -> case_id or ''."""
     try:
         import dialogue_dynamic_ext as ddx
-        from db import ai_courts, deeds, rumours, word
-        from db import justice_engine as je
-        lord = word._player(conn)
-        pc = rumours._player_counties(conn)
-        ac = ai_courts.active_court_counties(conn)
-        co = county or (je.county_of(conn, place or room) if (place or room) else "")
+        from db import ai_courts, deeds, rumours, word, justice_engine as je
+        lord, pc, ac = word._player(conn), rumours._player_counties(conn), ai_courts.active_court_counties(conn)
+        co = county or (je.county_of(conn, place or room) if (place or room) else "") or (deeds.county_of_place(conn, place or room) if (place or room) else "")
         in_player = bool(lord) and (county in pc or place in pc or co in pc)
         co_id = county if county in ac else (place if place in ac else (co if co in ac else ""))
         npc_lord = "" if in_player else (je._county_lord(conn, co_id)[0] if co_id else "")
-        if (lord in (killer_cid, victim_cid)) if in_player else (not npc_lord or npc_lord in (killer_cid, victim_cid)):
+        did = str(deed_id or "") or deeds.death_id(victim_cid)
+        deed = deeds.get(conn, did)
+        if not deed or trail_of(conn, did):
             return ""
-        did = deeds.death_id(victim_cid)
-        if not deeds.get(conn, did) or trail_of(conn, did):
+        is_assault = (deed.get("kind") == "assault")
+        if (lord == victim_cid and not is_assault) if in_player else (not npc_lord or npc_lord == killer_cid or (npc_lord == victim_cid and not is_assault)):
             return ""
         minute = int(minute if minute is not None else deeds._now(conn))
         res = je.open_inquiry(conn, did, investigator_cid="", opened_by="", minute=minute)
         if not res.get("ok"):
             return ""
-        # THE ROSTER IS NO ORACLE: never the corpse, and only when at least two living souls
-        # besides the killer were there (else a [killer] roster names him); with none the
-        # investigator works from other leads.
+        pset = {str(c) for c in (present or ()) if c}
         others = [c for c in dict.fromkeys(present or ()) if c and c not in (victim_cid, killer_cid)]
-        roster = (others + [killer_cid]) if len(others) >= 2 else []
-        lay(conn, did, "found_slain", place=place, room=room, minute=minute,
-            present=roster, keep=[killer_cid],
-            means={"kind": str(means)} if means else None)
+        in_scene = bool(killer_cid and killer_cid in pset)
+        roster = (others + ([killer_cid] if in_scene else [])) if len(others) >= 2 else []
+        extra = extra_clues if isinstance(extra_clues, dict) else {}
+        q_cids = sorted(set(recent_quarrels(conn, victim_cid, minute)) | {str(c) for c in (extra.get("quarrels") or ()) if c and c != victim_cid})
+        mk = str(means or extra.get("means") or "")
+        lay(conn, did, "found_slain", place=place, room=room, minute=minute, present=roster, keep=[killer_cid] if (roster and in_scene) else [],
+            means={"kind": mk} if mk else None, items=extra.get("items") or (), quarrels=q_cids, blood_scene=(mk not in ("bite", "poison")))
         if not in_player:
             deeds.learn(conn, npc_lord, did, "told_unknown", minute, feel=False, queue=False)
-            for p in roster[:4]:
-                je.note_asked(conn, res["case_id"], p)
+            for p in roster[:4]: je.note_asked(conn, res["case_id"], p)
             return res["case_id"]
-        _fact = (FOUND_SLAIN_BITE.format(victim=word.tok(victim_cid))
-                 if str(means or "") == "bite"
-                 else ddx.fill(ddx.DYN_FOUND_SLAIN, victim=word.tok(victim_cid)))
-        word.send_word(
-            conn, facts=[_fact],
-            subjects=[victim_cid], origin_id=place or room, scope="auto",
-            kind="found_slain", urgent=True, at_minute=minute, deed_id=did,
-            case_ids=[res["case_id"]])
+        if lord == victim_cid and is_assault:
+            je.mark_lord_told(conn, res["case_id"], minute)
+            deeds.learn(conn, lord, did, "saw_unknown", minute, feel=False, queue=False)
+            return res["case_id"]
+        _fmap = ({"filed_lance": FOUND_ASSAULT_LANCE, "unmarked_fletching": FOUND_ASSAULT_FLETCHING} if is_assault
+                 else {"bite": FOUND_SLAIN_BITE, "poison": FOUND_SLAIN_POISON, "filed_lance": FOUND_SLAIN_LANCE, "unmarked_fletching": FOUND_SLAIN_FLETCHING})
+        _fact = _fmap.get(mk, "{victim} was struck from ambush, and no one knows by whose hand." if is_assault else ddx.DYN_FOUND_SLAIN).format(victim=word.tok(victim_cid))
+        word.send_word(conn, facts=[_fact], subjects=[victim_cid], origin_id=place or room, scope="auto",
+                       kind="found_slain", urgent=True, at_minute=minute, deed_id=("" if is_assault else did), case_ids=[res["case_id"]])
         return res["case_id"]
     except Exception as exc:
         print(f"[case_trail] found-slain skipped: {exc}")
         return ""
+
+
+def record_gathering_ambush(conn, victim_cid, killer_cid, *, killed, means, gathering_id,
+                            plot_id="", place="", room="", county="", minute=None,
+                            present=(), origin="play"):
+    """Covert gathering assassination (filed lance / unmarked hunting bolt): mints/enriches
+    murder (fatal) or assault (survived), scrubs stray 'saw'/'told' naming the secret assassin,
+    teaches co-present souls 'saw_unknown', lays zero-oracle trail clues, and opens an inquiry."""
+    out = {"deed_id": "", "case_id": ""}
+    if not conn or not victim_cid:
+        return out
+    try:
+        from db import deeds
+        minute = int(minute if minute is not None else deeds._now(conn))
+        co = county or (deeds.county_of_place(conn, place or room) if (place or room) else "")
+        kind = "murder" if killed else "assault"
+        did = deeds.death_id(victim_cid) if killed else f"deed_assault_{gathering_id}_{plot_id or victim_cid}"
+        deeds.record(conn, kind, killer_cid or "", victim_id=victim_cid, place_id=room or place or "",
+                     fort_id=place or "", county_id=co, minute=minute,
+                     facts=(means, f"gathering:{gathering_id}"), origin=origin, deed_id=did)
+        if not deeds.get(conn, did):
+            return out
+        out["deed_id"] = did
+        for bad, safe in (("saw", "saw_unknown"), ("told", "told_unknown")):
+            try:
+                conn.execute("MATCH (w:Character)-[k:KNOWS_DEED]->(d:Deed {id: $d}) "
+                             "WHERE k.via = $b AND w.id <> $k SET k.via = $s",
+                             {"d": did, "b": bad, "s": safe, "k": str(killer_cid or "")})
+            except Exception:
+                pass
+        wits = [c for c in sorted({str(x) for x in (present or ()) if x})
+                if c != killer_cid and not (killed and c == victim_cid)]
+        if not killed and victim_cid != killer_cid and victim_cid not in wits:
+            wits.insert(0, victim_cid)
+        for w in wits[:12]:
+            deeds.learn(conn, w, did, "saw_unknown", minute, feel=False, queue=False)
+        cid = found_slain(conn, victim_cid, killer_cid or "", place=place, room=room, county=co,
+                          minute=minute, present=present, means=means, deed_id=did)
+        if not cid and not trail_of(conn, did):
+            pset = {str(c) for c in (present or ()) if c}
+            others = [c for c in dict.fromkeys(present or ()) if c and c not in (victim_cid, killer_cid)]
+            in_sc = bool(killer_cid and killer_cid in pset)
+            roster = (others + ([killer_cid] if in_sc else [])) if len(others) >= 2 else []
+            lay(conn, did, "found_slain", place=place, room=room, minute=minute, present=roster,
+                keep=[killer_cid] if (roster and in_sc) else [], means={"kind": means} if means else None,
+                quarrels=recent_quarrels(conn, victim_cid, minute), blood_scene=True)
+        out["case_id"] = cid or ""
+    except Exception as exc:
+        print(f"[case_trail] gathering ambush skipped: {exc}")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -514,6 +635,12 @@ def _case_lines(conn, cid, case, tr, now, namer, me, via="", hush=None, omit_tru
             out.append(ddx.fill(ddx.DYN_CASE_DOOR_KEY, owner=nm(owner)))
     if means.get("kind") == "bite":
         out.append("The body was found bloodless, with twin marks at the throat.")
+    elif means.get("kind") == "poison":
+        out.append("The body showed signs of poison.")
+    elif means.get("kind") == "filed_lance":
+        out.append("A jousting lance had its blunted coronel filed down to a sharp point.")
+    elif means.get("kind") == "unmarked_fletching":
+        out.append("The bolt recovered from the covert bore no keeper's fletching.")
     return out
 
 

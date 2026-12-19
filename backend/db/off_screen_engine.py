@@ -63,8 +63,9 @@ OFFSCREEN_MAX_DEEDS_PER_DAY = 12
 # A settlement's expected deeds a night is SATURATING in its size, so a
 # town of 491 does not outrun the day's work and a keep of nine still feels
 # the rate:  lambda = LAMBDA_MAX * (1 - exp(-souls * BASE_RATE / LAMBDA_MAX)).
-BASE_RATE = 0.0105                    # per resident per day, while small
-LAMBDA_MAX = 0.35                     # the most a settlement does in a night
+BASE_RATE = 0.003                     # per resident per day, while small
+LAMBDA_MAX = 0.08                     # the most a settlement does in a night
+SCANDAL_SCALE = {"sleepy": 0.5, "ordinary": 1.0, "lurid": 1.5}
 # The world is small (a median county holds ~11 souls, ~1 of them enriched; 44
 # of 98 counties hold none): enriched-only doers would leave nearly half the
 # realm lawless and make one soul the thief of the whole county. Placeholders
@@ -75,11 +76,22 @@ PLACEHOLDER_DOER_WEIGHT = 0.35
 ONLY_ENRICHED_DOERS = False
 ADULT_AGE = 16                        # nobody under this does a deed
 KILL_BASE = 0.03                      # a killing is RARE: per-deed weight
+POISON_BASE = 0.02                    # covert poisoning mystery weight
+DISPUTE_BASE = 0.16                   # poaching / boundary disputes in rural places
 MAX_WITNESSES = 2
-P_VICTIM_NOTICES = 0.6                # a theft's victim finds the loss
-P_EYE = {"theft": 0.14, "intimacy": 0.10, "kill": 0.12}   # per co-resident
+P_VICTIM_NOTICES = 0.50               # a theft's victim finds the loss
+P_DETECT = {"theft": 0.15, "intimacy": 0.18, "kill": 0.25, "poison": 0.12, "trespass": 0.35}
+P_EYE = P_DETECT                      # legacy alias
+P_SECOND_EYE = 0.18                   # conditional chance of a 2nd bystander when detected
 NIGHT_START = 19 * 60                 # deeds fall in the night before the day
 NIGHT_SPAN = 10 * 60                  # 19:00 -> 05:00, before the 9:00 moot
+_CUPBEARER_ROLES = frozenset({
+    "cupbearer", "butler", "pantler", "cook", "cellarer", "taster",
+    "chamberlain", "steward", "servant", "maid", "brewer", "tavern keeper",
+})
+_APOTHECARY_ROLES = frozenset({
+    "apothecary", "herbalist", "physician", "healer", "wise woman", "midwife",
+})
 
 _PLACE_TYPES = ("Fortification", "Settlement", "Village")
 
@@ -129,6 +141,28 @@ def _save_state(conn, state):
                  {"s": json.dumps(state)})
 
 
+def scandal_level_of(conn=None):
+    """World's scandal_level ('sleepy'|'ordinary'|'lurid'): GameState override, else params.json."""
+    lvl = ""
+    if conn is not None:
+        try: lvl = str((_load_state(conn) or {}).get("scandal_level") or "").strip().lower()
+        except Exception: lvl = ""
+    if not lvl:
+        try:
+            from db import world_paths
+            pp = world_paths.params_path()
+            if pp:
+                with open(pp, "r", encoding="utf-8") as fh:
+                    lvl = str(((json.load(fh) or {}).get("player") or {}).get("scandal_level") or "").strip().lower()
+        except Exception: lvl = ""
+    return lvl if lvl in SCANDAL_SCALE else "ordinary"
+
+
+def scandal_scale(conn=None, level=None):
+    """Cadence multiplier: sleepy 0.5x, ordinary 1.0x, lurid 1.5x."""
+    return float(SCANDAL_SCALE.get(str(level).strip().lower() if level is not None else scandal_level_of(conn), 1.0))
+
+
 # ---------------------------------------------------------------------------
 # The world as the roll sees it (read once a day; all of it sorted)
 # ---------------------------------------------------------------------------
@@ -140,6 +174,23 @@ def _places(conn):
         conn, "MATCH (c:LocationNode {type: 'County'})-[:CONTAINS]->"
               "(p:LocationNode) WHERE p.type IN $t RETURN p.id, c.id "
               "ORDER BY p.id", {"t": list(_PLACE_TYPES)})}
+
+
+@pass_memo.memo("offs.place_types", r"LocationNode|CONTAINS|\btype\b")
+def _place_types(conn):
+    return {pid: str(pt or "") for pid, pt in _rows(
+        conn, "MATCH (c:LocationNode {type: 'County'})-[:CONTAINS]->(p:LocationNode) "
+              "WHERE p.type IN $t RETURN p.id, p.type ORDER BY p.id", {"t": list(_PLACE_TYPES)})}
+
+
+def _county_lords(conn):
+    out = {}
+    for cid, lid in _rows(
+            conn, "MATCH (t:TitleNode {tier: 'Count'})-[:CAPITAL_LOCATION]->(c:LocationNode {type: 'County'}) "
+                  "MATCH (h:Character)-[:HOLDS_TITLE]->(t) WHERE NOT coalesce(h.is_dead, false) "
+                  "RETURN c.id, h.id ORDER BY c.id, h.id"):
+        out.setdefault(cid, lid)
+    return out
 
 
 @pass_memo.memo("offs.anchor_sub", r"LocationNode|CONTAINS|\btype\b")
@@ -188,20 +239,21 @@ def _residents(conn, places, d_ord):
             where[cid] = anchor[lid]
     day = datetime.date.fromordinal(int(d_ord))
     by_place, souls, player = {}, {}, None
-    for (cid, name, ph, noble, vis, hid, dob, gender, home, is_player) in \
+    for (cid, name, ph, noble, vis, hid, dob, gender, home, roles) in \
             _rows(conn,
                   "MATCH (c:Character) WHERE NOT coalesce(c.is_dead, false) "
                   "RETURN c.id, c.name, coalesce(c.is_placeholder, false), "
                   "coalesce(c.is_noble, false), c.visible_traits, "
                   "c.hidden_traits, c.dob, coalesce(c.gender, ''), "
-                  "coalesce(c.home_id, ''), 'Player' IN c.roles "
+                  "coalesce(c.home_id, ''), c.roles "
                   "ORDER BY c.id"):
-        if is_player:
+        if "Player" in (roles or ()):
             player = cid
             continue
         place = where.get(cid) or anchor.get(home)
         s = {"id": cid, "name": name or cid, "ph": bool(ph),
              "noble": bool(noble), "traits": set(vis or []) | set(hid or []),
+             "roles": [str(r).strip().lower() for r in (roles or ()) if r],
              "age": _age(dob, day), "gender": gender, "place": place}
         souls[cid] = s
         if place:
@@ -227,6 +279,11 @@ def _rivals(conn):
     from db import kin
     sg = kin.social(conn)
     return sg.rival if sg is not None else _pairs(conn, "IS_RIVAL")
+
+
+def _lovers(conn):
+    try: return _pairs(conn, "IS_LOVER")
+    except Exception: return {}
 
 
 def _titled(conn):
@@ -256,9 +313,11 @@ def _pick(items, weights, key):
     return items[-1]
 
 
-def lambda_of(souls):
-    """Expected deeds in one settlement-night: saturating in its size."""
-    return LAMBDA_MAX * (1.0 - math.exp(-souls * BASE_RATE / LAMBDA_MAX))
+def lambda_of(souls, scale=1.0):
+    """Expected deeds in one settlement-night: saturating in its size, scaled by scandal_level."""
+    sc = max(0.0, float(scale))
+    if sc <= 0.0 or LAMBDA_MAX <= 0.0 or BASE_RATE <= 0.0: return 0.0
+    return (LAMBDA_MAX * sc) * (1.0 - math.exp(-souls * BASE_RATE / LAMBDA_MAX))
 
 
 def count_of(lam, u):
@@ -292,12 +351,15 @@ def _theft_weight(s):
     return w
 
 
-def _affair_weight(s, married):
+def _affair_weight(s, married, has_lover=False):
     t = s["traits"]
-    w = (0.30 + 0.9 * bool(married)) \
-        * (1.0 + 3.0 * ("Adulterer" in t) + 1.5 * ("Lustful" in t))
-    if "Chaste" in t:
-        w *= 0.2
+    proclivity = ("Adulterer" in t) or ("Lustful" in t) or bool(has_lover)
+    base = (0.80 if married else 0.30) if proclivity else (0.18 if married else 0.05)
+    w = base * (1.0 + 3.5 * ("Adulterer" in t) + 2.0 * ("Lustful" in t)
+                + 2.5 * bool(has_lover) + 0.4 * ("Fickle" in t) + 0.3 * ("Deceitful" in t))
+    if "Chaste" in t: w *= 0.08
+    if "Honest" in t: w *= 0.25
+    if "Loyal" in t: w *= 0.30
     return w
 
 
@@ -305,6 +367,21 @@ def _kill_weight(s):
     t = s["traits"]
     return KILL_BASE * (1.0 + 6.0 * ("Murderer" in t) + 3.0 * ("Sadistic" in t)
                         + 2.0 * ("Vengeful" in t) + 1.5 * ("Wrathful" in t))
+
+
+def _poison_weight(s, has_rival=False):
+    t = s["traits"]
+    if not (has_rival or t & {"Deceitful", "Schemer", "Vengeful", "Witch", "Murderer", "Envious"}): return 0.0
+    return POISON_BASE * (1.0 + 3.0 * ("Schemer" in t) + 2.5 * ("Deceitful" in t) + 2.5 * ("Witch" in t)
+                          + 2.0 * ("Vengeful" in t) + 1.5 * ("Envious" in t) + 1.5 * bool(has_rival))
+
+
+def _dispute_weight(s, place_type=""):
+    if place_type not in ("Village", "Settlement"): return 0.0
+    t = s["traits"]
+    w = (DISPUTE_BASE if place_type == "Village" else DISPUTE_BASE * 0.45) * (
+        1.0 + 1.5 * ("Greedy" in t) + 1.2 * ("Arbitrary" in t) + 1.0 * ("Stubborn" in t) + 0.8 * ("Wrathful" in t))
+    return w * (0.4 if "Honest" in t else 1.0) * (0.5 if "Just" in t else 1.0)
 
 
 def _night_minute(d_ord, key):
@@ -317,22 +394,23 @@ def _night_minute(d_ord, key):
 # ---------------------------------------------------------------------------
 
 def _witnesses(souls, doers, victim, kind, key):
-    """Who saw it: a theft's victim finds the loss (keyed), and each
-    co-resident who is neither a doer nor the victim may have an eye on it
-    (keyed per soul); at most MAX_WITNESSES, in id order."""
+    """Settlement-wide detection roll (never scaling with town size): picks 1 witness
+    (rarely 2 at P_SECOND_EYE) on hit; theft/boundary victims notice independently."""
     seen = []
-    if kind == "theft" and victim and h01(f"{key}|victim") < P_VICTIM_NOTICES:
-        seen.append(victim)
-    p_eye = P_EYE.get(kind, 0.1)
-    for s in souls:
-        if len(seen) >= MAX_WITNESSES:
-            break
-        if s["id"] in doers or s["id"] == victim or s["id"] in seen:
-            continue
-        if s["age"] is not None and s["age"] < 8:
-            continue
-        if h01(f"{key}|eye|{s['id']}") < p_eye:
-            seen.append(s["id"])
+    if victim and (kind == "theft" or (kind == "trespass" and any(s["id"] == victim for s in souls))):
+        if h01(f"{key}|victim") < P_VICTIM_NOTICES:
+            seen.append(victim)
+    cands = sorted((s for s in souls if s["id"] not in doers and s["id"] != victim
+                    and s["id"] not in seen and (s["age"] is None or s["age"] >= 8)),
+                   key=lambda s: s["id"])
+    if cands and len(seen) < MAX_WITNESSES and h01(f"{key}|detect") < P_DETECT.get(kind, 0.15):
+        w1 = _pick(cands, [1.0] * len(cands), f"{key}|eye1")
+        if w1:
+            seen.append(w1["id"])
+            rest = [s for s in cands if s["id"] != w1["id"]]
+            if rest and len(seen) < MAX_WITNESSES and h01(f"{key}|detect2") < P_SECOND_EYE:
+                w2 = _pick(rest, [1.0] * len(rest), f"{key}|eye2")
+                if w2: seen.append(w2["id"])
     return seen[:MAX_WITNESSES]
 
 
@@ -382,8 +460,9 @@ def _do_theft(conn, place, county, souls, doer, d_ord, k, key, stats,
 
 
 def _do_affair(conn, place, county, souls, doer, d_ord, k, key, stats,
-               marriages, player=None, today_ord=None):
+               marriages, lovers=None, player=None, today_ord=None):
     mine = marriages.get(doer["id"], set())
+    my_lovers = (lovers or {}).get(doer["id"], set())
     cands, weights = [], []
     for s in souls:
         if s["id"] == doer["id"] or not _is_adult(s):
@@ -393,7 +472,10 @@ def _do_affair(conn, place, county, souls, doer, d_ord, k, key, stats,
         theirs = marriages.get(s["id"], set())
         if not ((mine - {s["id"]}) or (theirs - {doer["id"]})):
             continue                      # neither is wed: not an affair
-        w = _affair_weight(s, theirs)
+        their_lovers = (lovers or {}).get(s["id"], set())
+        w = _affair_weight(s, theirs, has_lover=bool(their_lovers))
+        if s["id"] in my_lovers:
+            w *= 4.0                      # existing secret lovers keep meeting
         if s["gender"] and doer["gender"] and s["gender"] == doer["gender"]:
             w *= 0.25
         cands.append(s)
@@ -481,8 +563,104 @@ def _do_kill(conn, place, county, souls, doer, d_ord, k, key, stats,
     return True
 
 
+def _poison_clues(conn, victim_id, souls, pre_grudges):
+    """Zero-oracle observable leads: cupbearers/service, apothecaries/herb-holders & visible grudges."""
+    from db import witch_law as wl
+    cup = sorted(s["id"] for s in souls if s["id"] != victim_id and (set(s.get("roles") or ()) & _CUPBEARER_ROLES))[:4]
+    apo = sorted(s["id"] for s in souls if s["id"] != victim_id and (
+        (set(s.get("roles") or ()) & _APOTHECARY_ROLES) or wl._carries_herbs(conn, s["id"])))[:4]
+    return {"means": "poison", "cupbearers": cup, "apothecaries": apo,
+            "grudges": sorted(c for c in set(pre_grudges or ()) if c and c != victim_id)[:4]}
+
+
+def stage_poison_mystery(conn, place, county, souls, doer, victim, d_ord, key,
+                         stats, rivals=None, player=None):
+    """Covert poisoning mystery: death_engine.kill('poison') + existing 'poison' deed +
+    case_trail.found_slain(means='poison') with zero-oracle cupbearer/apothecary/grudge clues."""
+    pre_grudges = set((rivals or {}).get(victim["id"], set()))
+    try:
+        pre_grudges |= {oid for (oid,) in _rows(
+            conn, "MATCH (a:Character)-[o:OPINION_OF]->(v:Character {id: $v}) WHERE o.score <= -35 "
+                  "AND NOT coalesce(a.is_dead, false) AND NOT 'Player' IN a.roles RETURN a.id ORDER BY a.id",
+            {"v": victim["id"]}) if oid and oid != victim["id"]}
+    except Exception: pass
+    minute = _night_minute(d_ord, key)
+    try:
+        from db import death_engine
+        # Kill via 'slain' so life_deeds.on_death does not stamp 'death_natural' or leak to crowd,
+        # then re-stamp the death deed + death_cause cleanly to 'poison'.
+        r = death_engine.kill(conn, victim["id"], "slain", at_minute=minute, killer_cid=doer["id"])
+    except Exception as exc:
+        print(f"[offscreen] poison skipped: {exc}"); return False
+    if not r or r.get("deferred") or r.get("player_death"):
+        return False
+    stats["poison"] = stats.get("poison", 0) + 1
+    did = deeds.death_id(victim["id"])
+    sev = int(deeds.severity_of("poison", "poison"))
+    deeds.record(conn, "poison", doer["id"], victim_id=victim["id"], place_id=place, fort_id=place,
+                 county_id=county, minute=minute, deed_id=did,
+                 facts=["unnatural_death", "cause:poison"], origin="overnight")
+    conn.execute(
+        "MATCH (d:Deed {id: $d}) SET d.kind = 'poison', d.crime_key = 'poison', d.forum = 'secular', "
+        "d.severity = $sev, d.facts = 'unnatural_death,cause:poison', d.place_id = $p, d.fort_id = $p, "
+        "d.county_id = $c, d.origin = 'overnight'",
+        {"d": did, "sev": sev, "p": place or "", "c": county or ""})
+    try:
+        conn.execute("MATCH (c:Character {id: $v}) SET c.death_cause = 'poison'", {"v": victim["id"]})
+    except Exception: pass
+    seen = _witnesses(souls, {doer["id"]}, victim["id"], "poison", key)
+    _act_on(conn, did, seen, minute, stats, doers=[doer["id"]], player=player)
+    if not seen:
+        from db import case_trail, justice_engine as je
+        others = sorted((s for s in souls if s["id"] not in (victim["id"], doer["id"]) and _is_adult(s)),
+                        key=lambda s: (0 if (set(s.get("roles") or ()) & _CUPBEARER_ROLES) else 1,
+                                       h01(f"{key}|roster|{s['id']}"), s["id"]))
+        roster = [s["id"] for s in others[:4]] + [doer["id"]] if len(others) >= 2 else []
+        pclues = _poison_clues(conn, victim["id"], souls, pre_grudges)
+        cid = case_trail.found_slain(conn, victim["id"], doer["id"], place=place, county=county,
+                                     minute=minute, present=roster, means="poison", deed_id=did,
+                                     extra_clues={"quarrels": pclues.get("grudges") or ()})
+        if cid and (kase := je.case_of(conn, cid)):
+            det = dict(kase.get("detail_obj") or {})
+            det["poison_clues"] = pclues
+            je.save_case_detail(conn, cid, je._fit_detail(det))
+    return True
+
+
+def _do_poison(conn, place, county, souls, doer, d_ord, k, key, stats, rivals, titled, player=None):
+    pool = [s for s in souls if s["id"] != doer["id"] and s["id"] not in titled and _is_adult(s)]
+    rv = [s for s in pool if s["id"] in rivals.get(doer["id"], set())]
+    if rv: pool = rv
+    elif not (doer["traits"] & {"Deceitful", "Schemer", "Witch", "Murderer", "Vengeful"}): return False
+    victim = _pick(pool, [1.0] * len(pool), key + "|pvictim")
+    return bool(victim) and stage_poison_mystery(conn, place, county, souls, doer, victim, d_ord, key,
+                                                 stats, rivals=rivals, player=player)
+
+
+def _do_rural_dispute(conn, place, county, souls, doer, d_ord, k, key, stats, county_lord="", player=None):
+    """Organic poaching (lord's woods) or rural boundary dispute surfacing to the hall docket."""
+    if h01(key + "|disp_kind") < 0.50 and county_lord and county_lord != doer["id"]:
+        victim_id, facts = county_lord, ["poaching", "lord_woods"]
+    else:
+        others = [s for s in souls if s["id"] != doer["id"] and _is_adult(s)]
+        nb = _pick(others, [1.0] * len(others), key + "|neighbour")
+        if not nb: return False
+        victim_id, facts = nb["id"], ["boundary_dispute", "matter:boundary"]
+    minute = _night_minute(d_ord, key)
+    sctx = {"pid": player} if player is not None else {}
+    did = deeds.record(conn, "trespass", doer["id"], victim_id=victim_id, place_id=place, fort_id=place,
+                       county_id=county, minute=minute, facts=facts, origin="overnight",
+                       deed_id=f"deed_trespass_{doer['id']}_{int(d_ord)}", sctx=sctx)
+    if not did: return False
+    stats["dispute"] = stats.get("dispute", 0) + 1
+    _act_on(conn, did, _witnesses(souls, {doer["id"]}, victim_id, "trespass", key),
+            minute, stats, doers=[doer["id"]], player=player, sctx=sctx)
+    return True
+
+
 def _one_deed(conn, place, county, souls, d_ord, k, used, marriages, rivals,
-              titled, stats, player=None, today_ord=None):
+              titled, stats, player=None, today_ord=None, lovers=None,
+              place_type="", county_lord=""):
     key = f"offs|{place}|{d_ord}|{k}"
     pool, weights = _doer_pool(souls)
     pool_w = [(s, w) for s, w in zip(pool, weights) if s["id"] not in used]
@@ -493,23 +671,24 @@ def _one_deed(conn, place, county, souls, d_ord, k, used, marriages, rivals,
     if not doer:
         return False
     married = marriages.get(doer["id"], set())
+    has_lover = bool((lovers or {}).get(doer["id"]))
     rv = [s for s in souls if s["id"] in rivals.get(doer["id"], set())]
     kill_w = _kill_weight(doer) if (
         rv or "Murderer" in doer["traits"] or "Sadistic" in doer["traits"]) \
         else 0.0
-    kinds = ["theft", "affair", "kill"]
-    kw = [_theft_weight(doer), _affair_weight(doer, married), kill_w]
+    kinds = ["theft", "affair", "kill", "poison", "dispute"]
+    kw = [_theft_weight(doer), _affair_weight(doer, married, has_lover=has_lover),
+          kill_w, _poison_weight(doer, has_rival=bool(rv)), _dispute_weight(doer, place_type)]
     kind = _pick(kinds, kw, key + "|kind")
-    ok = False
-    if kind == "theft":
-        ok = _do_theft(conn, place, county, souls, doer, d_ord, k, key, stats,
-                       player=player)
-    elif kind == "affair":
-        ok = _do_affair(conn, place, county, souls, doer, d_ord, k, key,
-                        stats, marriages, player=player, today_ord=today_ord)
-    elif kind == "kill":
-        ok = _do_kill(conn, place, county, souls, doer, d_ord, k, key, stats,
-                      rivals, titled, player=player)
+    ok = (
+        _do_theft(conn, place, county, souls, doer, d_ord, k, key, stats, player=player) if kind == "theft"
+        else _do_affair(conn, place, county, souls, doer, d_ord, k, key, stats, marriages,
+                        lovers=lovers, player=player, today_ord=today_ord) if kind == "affair"
+        else _do_kill(conn, place, county, souls, doer, d_ord, k, key, stats, rivals, titled, player=player) if kind == "kill"
+        else _do_poison(conn, place, county, souls, doer, d_ord, k, key, stats, rivals, titled, player=player) if kind == "poison"
+        else _do_rural_dispute(conn, place, county, souls, doer, d_ord, k, key, stats,
+                               county_lord=county_lord, player=player) if kind == "dispute" else False
+    )
     used.add(doer["id"])                 # one deed a night, per soul
     return ok
 
@@ -520,14 +699,17 @@ def _one_deed(conn, place, county, souls, d_ord, k, used, marriages, rivals,
 
 def new_stats():
     return {"days": 0, "places": 0, "rolled": 0, "deeds": 0, "theft": 0,
-            "affair": 0, "kill": 0, "seen": 0, "pressed": 0, "press": 0,
-            "tell": 0, "confront": 0, "leverage": 0, "silent": 0}
+            "affair": 0, "kill": 0, "poison": 0, "dispute": 0, "seen": 0,
+            "pressed": 0, "press": 0, "tell": 0, "confront": 0, "leverage": 0,
+            "silent": 0}
 
 
 def _day(conn, d_ord, stats, today_ord=None):
     """One night's roll for every settlement but the player's. Returns the
     number of deeds committed (capped at OFFSCREEN_MAX_DEEDS_PER_DAY)."""
     places = _places(conn)
+    ptypes = _place_types(conn)
+    clords = _county_lords(conn)
     by_place, souls_by_id, player = _residents(conn, places, d_ord)
     skip = None
     if player:
@@ -539,7 +721,9 @@ def _day(conn, d_ord, stats, today_ord=None):
     pcounty = deed_witness.player_county(conn)
     marriages = _marriages(conn)
     rivals = _rivals(conn)
+    lovers = _lovers(conn)
     titled = _titled(conn)
+    scale = scandal_scale(conn)
     pid = player or ""
     # The player's county first (the court he sits is the one this feeds),
     # then every other county in a keyed order - so a capped day is fair and
@@ -555,7 +739,7 @@ def _day(conn, d_ord, stats, today_ord=None):
         if len(souls) < 2:
             continue
         stats["places"] += 1
-        lam = lambda_of(len(souls))
+        lam = lambda_of(len(souls), scale=scale)
         n = count_of(lam, h01(f"offs|{place}|{d_ord}"))
         stats["rolled"] += n
         used = set()
@@ -565,7 +749,9 @@ def _day(conn, d_ord, stats, today_ord=None):
             try:
                 if _one_deed(conn, place, places[place], souls, d_ord, k,
                              used, marriages, rivals, titled, stats,
-                             player=pid, today_ord=today_ord):
+                             player=pid, today_ord=today_ord, lovers=lovers,
+                             place_type=ptypes.get(place, ""),
+                             county_lord=clords.get(places[place], "")):
                     committed += 1
                     stats["deeds"] += 1
             except Exception as exc:
@@ -584,21 +770,27 @@ def night_at(conn, place, d_ord, max_deeds=1, stats=None):
     places = _places(conn)
     if place not in places:
         return 0
+    ptypes = _place_types(conn)
+    clords = _county_lords(conn)
     by_place, _souls_by_id, player = _residents(conn, places, d_ord)
     souls = by_place.get(place) or []
     if len(souls) < 2:
         return 0
     marriages = _marriages(conn)
     rivals = _rivals(conn)
+    lovers = _lovers(conn)
     titled = _titled(conn)
-    n = min(int(max_deeds), count_of(lambda_of(len(souls)),
+    scale = scandal_scale(conn)
+    n = min(int(max_deeds), count_of(lambda_of(len(souls), scale=scale),
                                      h01(f"offs|{place}|{d_ord}")))
     used, committed = set(), 0
     pid = player or ""
     for k in range(n):
         try:
             if _one_deed(conn, place, places[place], souls, d_ord, k, used,
-                         marriages, rivals, titled, stats, player=pid):
+                         marriages, rivals, titled, stats, player=pid,
+                         lovers=lovers, place_type=ptypes.get(place, ""),
+                         county_lord=clords.get(places[place], "")):
                 committed += 1
         except Exception as exc:
             print(f"[offscreen] a home deed at {place} skipped: {exc}")

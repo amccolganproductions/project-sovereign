@@ -1326,15 +1326,16 @@ check("Y6c ...so the understudy's trait-weighted choice still runs on the "
       "described ctx", isinstance(_un, dict) and _un.get("intent"))
 _sid = SUBJ["cid"]
 _had = main.character_moods.pop(_sid, None)
-_m_none = snap(SUBJ)["current_mood"]
+_m_amb = snap(SUBJ)["current_mood"]
 main.character_moods[_sid] = "wistful"
 _m_set = snap(SUBJ)["current_mood"]
 main.character_moods.pop(_sid, None)
 if _had is not None:
     main.character_moods[_sid] = _had
-check("Y7 the mood is the one main.character_moods holds for her, and None "
-      "- not 'steady' - when she wears none",
-      _m_none is None and _m_set == "wistful", f"{_m_none!r} {_m_set!r}")
+check("Y7 the mood falls back to live main.mood_for when character_moods has none, "
+      "and explicit main.character_moods overrides it",
+      isinstance(_m_amb, str) and bool(_m_amb) and _m_set == "wistful",
+      f"{_m_amb!r} {_m_set!r}")
 
 # ===========================================================================
 # D - _decide_llm runs on the new ctx; the message is headed prose

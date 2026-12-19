@@ -29,7 +29,7 @@ import { ModalFrame } from './ModalFrame';
 import type { MatterLetterAnswer } from './MattersWindow';
 import { mountEditorWarning } from './editorWarning';
 import { deedRowHtml } from './deedRow';
-import { orderWords, ordersSealed } from './orderByLetter';
+import { emitLettersChanged, openAnswerByLetter, orderWords, ordersSealed } from './orderByLetter';
 import { queryMatches, sortByLabel } from './listToolbar';
 import { iconSvg } from './icons';
 import { fetchOffers, offerIcon, offerNarration, openOfferForm, type OfferItem } from './offerForms';
@@ -652,8 +652,6 @@ export class LetterPanel {
   /** The letter's own greeting and closing lines (db/letter_form.py). */
   private greetDraft = '';
   private closeDraft = '';
-  /** The line beneath his seal typed against each awaited answer. */
-  private readonly answerNotes = new Map<string, string>();
   /** Make known…: the deeds he may set down, and the ones chosen. */
   private knowable: TellableDeed[] | null = null;
   private knowableFailed = false;
@@ -897,17 +895,19 @@ export class LetterPanel {
     })();
   }
 
-  /** Point the view at a pending answer; false when it is not (or no longer)
-   *  awaited. */
+  /** Point the view at a pending answer; false when it is not (or no longer) awaited. */
   private showPending(instId: string): boolean {
-    const t = this.book?.threads.find((x) => x.letters.some((l) => l.instrument_id === instId));
-    const letter = t?.letters.find((l) => l.instrument_id === instId);
+    const item = this.pendingFor(instId) as (PendingAnswer & { letter_id?: string; unread?: boolean }) | null;
+    const match = (l: LetterBookEntry): boolean => l.instrument_id === instId || (!!item?.letter_id && l.id === item.letter_id);
+    const t = this.book?.threads.find((x) => x.letters.some(match));
+    const letter = t?.letters.find(match);
     if (t && letter) {
       this.view = { mode: 'thread', cid: t.cid, focus: letter.id };
       return true;
     }
-    const item = this.pendingFor(instId);
     if (!item) return false;
+    if (item.unread && item.letter_id) { this.openSealed(item.letter_id); return false; }
+    if (item.unread) return false;
     this.view = { mode: 'pending', item };
     return true;
   }
@@ -1092,6 +1092,7 @@ export class LetterPanel {
     if (!this.api) return;
     this.bookScope = 'all';
     this.deskCtx = null;
+    this.bookAt = 0;
     const mine = this.begin({ mode: 'reader', letterId }, true);   // bf1107 F-LETTER-2: one book read, below
     void (async () => {
       await this.load(mine);
@@ -1262,8 +1263,10 @@ export class LetterPanel {
         return;
       }
       this.opened.set(letterId, r);
+      this.bookAt = 0;
       this.notes.delete(letterId);
-      this.emitMailSync(false);
+      this.emitMailSync(true);
+      emitLettersChanged(letterId);
     } catch (err) {
       // 409 on_desk (2026-10-19): it lies on his writing desk, unopened.
       const onDesk = String(err).includes('HTTP 409');
@@ -1452,15 +1455,17 @@ export class LetterPanel {
       html += '<div class="lw-quiet">Nothing awaits your answer.</div>';
     } else {
       for (const p of b.pending) {
+        const px = p as PendingAnswer & { letter_id?: string; unread?: boolean };
+        const sealed = !!px.unread && (!px.letter_id || !this.opened.has(px.letter_id));
         const on =
           (v.mode === 'pending' && v.item.inst_id === p.inst_id) ||
-          (v.mode === 'thread' && !!v.focus && this.entryInst(v.focus) === p.inst_id);
+          (v.mode === 'thread' && !!v.focus && (this.entryInst(v.focus) === p.inst_id || (!!px.letter_id && v.focus === px.letter_id)));
         const from = [p.from_name, p.from_title_name].filter(Boolean).join(' · ');
         html +=
           `<button type="button" class="lw-row lw-pend${on ? ' on' : ''}" data-act="pending" data-inst="${esc(p.inst_id)}">` +
           this.sealHtml({ face: sealFace(p.from_title_name, p.from_name), size: 'sm',
                           tid: p.from_title_id, cid: p.from_cid }) +
-          `<span class="lw-rn"><span class="lw-name">${esc(kindLabel(p.kind))}</span>` +
+          `<span class="lw-rn"><span class="lw-name">${esc(sealed ? 'A sealed dispatch' : kindLabel(p.kind))}</span>` +
           `<span class="lw-role">${esc(from)}</span></span></button>`;
       }
     }
@@ -1501,13 +1506,14 @@ export class LetterPanel {
       html += `<section class="lw-sec lw-sec-desk">${this.head('quill', 'On your desk', String(onDesk.length))}`;
       for (const { l, t } of onDesk) {
         const on = v.mode === 'thread' && v.focus === l.id;
+        const sealed = !!l.unread && !this.opened.has(l.id);
         html +=
           `<button type="button" class="lw-row lw-deskrow${on ? ' on' : ''}" data-act="desk" data-cid="${esc(t.cid)}" data-id="${esc(l.id)}">` +
           this.sealHtml({ face: sealFace(t.title_name, t.name), size: 'sm',
                           tid: l.instrument_id ? l.from_title_id || t.title_id : undefined, cid: t.cid,
                           blind: !l.instrument_id && l.signed === false }) +
           `<span class="lw-rn"><span class="lw-name">${esc(t.name)}</span>` +
-          `<span class="lw-role">${esc([l.instrument_id ? kindLabel(l.kind ?? '') : '', dateText(l.day), l.unread && !this.opened.has(l.id) ? 'sealed' : 'opened'].filter(Boolean).join(' · '))}</span></span>` +
+          `<span class="lw-role">${esc([l.instrument_id ? (sealed ? 'A sealed dispatch' : kindLabel(l.kind ?? '')) : '', dateText(l.day), sealed ? 'sealed' : 'opened'].filter(Boolean).join(' · '))}</span></span>` +
           (openMatters(l) ? MATTER_MARK : '') + '</button>';
       }
       html +=
@@ -1550,9 +1556,14 @@ export class LetterPanel {
     let html = this.head('letter', 'Correspondence');
     if (!b.threads.length) return html + '<div class="lw-quiet">No letters have passed between you and anyone.</div>';
     const q = this.threadFilter.trim();
+    const unreadOf = (t: LetterThread): number => t.letters.every((l) => l.unread !== undefined)
+      ? t.letters.filter((l) => l.dir === 'in' && l.unread && !this.opened.has(l.id)).length
+      : Math.max(0, t.unread - t.letters.filter((l) => l.dir === 'in' && this.opened.has(l.id)).length);
     const filtered = b.threads.filter((t) => {
       if (q) {
-        const hay = `${t.name} ${t.title_name ?? ''} ${t.letters.map((l) => `${l.body ?? ''} ${l.intent ?? ''} ${l.narration ?? ''}`).join(' ')}`.toLowerCase();
+        const hay = `${t.name} ${t.title_name ?? ''} ${t.letters
+          .filter((l) => !l.unread || this.opened.has(l.id))
+          .map((l) => `${l.body ?? ''} ${l.intent ?? ''} ${l.narration ?? ''}`).join(' ')}`.toLowerCase();
         if (!queryMatches(hay, q)) return false;
       }
       return (this.locFilter === 'all' && this.folderFilter === 'all') || t.letters.some((l) => this.entryMatchesFilters(l));
@@ -1564,7 +1575,8 @@ export class LetterPanel {
       : [...filtered].sort((a, c) => {
           if (this.threadSort === 'oldest') return lastDay(a) - lastDay(c);
           if (this.threadSort === 'unread') {
-            return (c.unread > 0 ? 1 : 0) - (a.unread > 0 ? 1 : 0) || c.unread - a.unread || lastDay(c) - lastDay(a);
+            const ua = unreadOf(a), uc = unreadOf(c);
+            return (uc > 0 ? 1 : 0) - (ua > 0 ? 1 : 0) || uc - ua || lastDay(c) - lastDay(a);
           }
           return lastDay(c) - lastDay(a);
         });
@@ -1573,13 +1585,14 @@ export class LetterPanel {
       const on = v.mode === 'thread' && v.cid === t.cid;
       const last = t.letters[t.letters.length - 1];
       const sub = [t.title_name, last ? dateText(last.day) : ''].filter(Boolean).join(' · ');
+      const u = unreadOf(t);
       html +=
         `<button type="button" class="lw-row lw-thread${on ? ' on' : ''}" data-act="thread" data-cid="${esc(t.cid)}">` +
         this.face(t.cid, t.name, t.portrait) +
         `<span class="lw-rn"><span class="lw-name">${esc(t.name)}</span>` +
         `<span class="lw-role">${esc(sub)}</span></span>` +
         (t.letters.some((l) => l.dir === 'in' && openMatters(l)) ? MATTER_MARK : '') +
-        (t.unread > 0 ? `<span class="lw-unread" title="${t.unread} unopened">${t.unread}</span>` : '') +
+        (u > 0 ? `<span class="lw-unread" title="${u} unopened">${u}</span>` : '') +
         '</button>';
     }
     html += '</div>';
@@ -1927,9 +1940,7 @@ export class LetterPanel {
   /** An incoming letter not yet opened: folded under its seal, and the door
    *  to break it — or where it lies, when it waits on his desk. */
   private sealedLeaf(l: LetterBookEntry, t: LetterThread, on: boolean): string {
-    // A sealed letter keeps its matter to itself; only a paper's seal says
-    // what kind of instrument it is.
-    const kind = l.instrument_id ? kindLabel(l.kind ?? '') : '';
+    const kind = l.instrument_id ? 'A sealed dispatch' : '';
     const meta = [dateText(l.day), kind].filter(Boolean).join(' · ');
     const where = l.on_desk ? 'unopened on your desk' : 'unopened';
     return (
@@ -1985,15 +1996,7 @@ export class LetterPanel {
     terms: string;
     pending: PendingAnswer | null;
   }): string {
-    // His own line beneath his seal rides with the answer (user, 10-19), as
-    // words ride with a chip in a talk. Not for the summons: it is answered
-    // to the liege's men, not written back.
-    const noteIn =
-      d.pending && !d.instId.startsWith('summons:')
-        ? `<input class="lw-answer-note" type="text" maxlength="240" data-inst="${esc(d.instId)}" ` +
-          `value="${esc(this.answerNotes.get(d.instId) ?? '')}" placeholder="A line beneath your seal (optional)…" aria-label="Your line beneath the seal">`
-        : '';
-    const answers = d.pending ? noteIn + answerChipsHtml(d.pending) : '';
+    const answers = d.pending ? answerChipsHtml(d.pending) : '';
     return (
       `<article class="lw-doc lw-${d.dir}${d.pending ? ' lw-await' : ''}${d.on ? ' lw-focus' : ''}"` +
       ` data-letter="${esc(d.dataLetter)}" data-inst="${esc(d.instId)}">` +
@@ -2626,9 +2629,9 @@ export class LetterPanel {
     html += '</div>';
     if (prices.some((p) => p.key === this.bmPrice)) {
       html += `<button type="button" class="fo-btn lw-known-btn lw-bm-seal" data-act="bm-send" data-id="${esc(deed.deed_id)}">` +
-        `${iconSvg('send')}<span>Seal and send the demand</span></button>`;
+        `${ico('pry')}<span>Attach demand to this letter</span></button>`;
     }
-    html += '<div class="lw-known-note">It goes as its own letter, signed: they will know it is you who asks. ' +
+    html += '<div class="lw-known-note">It rides in this letter under your seal: they will know it is you who asks. ' +
       'A letter can be taken on the road, and whoever reads it learns the secret and that you put a price on it, which is extortion. ' +
       'Paid, the secret stays yours; refused, it goes to those it would hurt most.</div>';
     return html;
@@ -2785,36 +2788,6 @@ export class LetterPanel {
       this.bmNote = { text: why.charAt(0).toUpperCase() + why.slice(1) + (/[.!?]$/.test(why) ? '' : '.'), ok: false };
     }
     if (this.isOpen() && this.view.mode === 'compose') this.paintKnown();
-  }
-
-  /** A demand answered from its letter (POST /api/letter/{id}/blackmail_answer):
-   *  the answer is written on the letter; the book is read afresh, so the
-   *  card turns to "Your answer rides to them". */
-  private async answerDemand(letterId: string, choice: 'comply' | 'refuse'): Promise<void> {
-    if (!this.api || this.busy) return;
-    this.busy = true;
-    let r: { ok: boolean; reason?: string; narration?: string; status?: string };
-    try {
-      r = await this.api.letterBlackmailAnswer(letterId, choice);
-    } catch {
-      r = { ok: false, reason: 'the answer could not be sealed just now' };
-    } finally {
-      this.busy = false;
-    }
-    if (r.ok) {
-      this.notes.set(letterId, {
-        text: r.status === 'reply_in_flight'
-          ? (choice === 'comply' ? 'You yield. Your answer is sealed and rides to them.' : 'You refuse. Your answer is sealed and rides to them.')
-          : (r.narration || (choice === 'comply' ? 'You yield to it.' : 'You refuse it.')),
-        ok: true,
-      });
-      const read = this.opened.get(letterId);
-      if (read?.blackmail) this.opened.set(letterId, { ...read, blackmail: { ...read.blackmail, status: r.status || 'reply_in_flight' } });
-    } else {
-      const why = r.reason || 'it could not be answered';
-      this.notes.set(letterId, { text: why.charAt(0).toUpperCase() + why.slice(1) + (/[.!?]$/.test(why) ? '' : '.'), ok: false });
-    }
-    await this.load();
   }
 
   /** The matches this letter may tell its recipient of: those on the docket
@@ -3144,12 +3117,13 @@ export class LetterPanel {
     const to = this.q('.lw-cto');
     if (to) {
       const who = this.recipients?.find((r) => r.cid === this.targetCid);
+      const whoName = who?.name || this.answering.find((a) => a.cid === this.targetCid)?.name || (this.targetCid ? this.thread(this.targetCid)?.name : '');
       const note = this.notes.get('send');
       to.innerHTML = note
         ? `<span class="lw-note ${note.ok ? 'ok' : 'err'}">${esc(note.text)}</span>`
-        : who
-          ? `<span class="lw-cto-l">To</span> <span class="lw-cto-n">${esc(who.name)}</span>` +
-            (sendEtaWords(who.travel_days) ? ` <span class="lw-cto-eta">· ${sendEtaWords(who.travel_days)}</span>` : '')
+        : whoName
+          ? `<span class="lw-cto-l">To</span> <span class="lw-cto-n">${esc(whoName)}</span>` +
+            (sendEtaWords(who?.travel_days) ? ` <span class="lw-cto-eta">· ${sendEtaWords(who?.travel_days)}</span>` : '')
           : '<span class="lw-cto-l">Choose whom it is for</span>';
     }
   }
@@ -3178,16 +3152,21 @@ export class LetterPanel {
         // ORDERS TRAVEL (orderByLetter.ts): the orders it carries act when it reaches him
         answers.flatMap((a) => (a.order ? [a.order] : [])),
       );
-      // the pages that gave them show them on the road (read afresh)
-      ordersSealed(answers.flatMap((a) => (a.order ? [a.order.key] : [])));
+      // notify every caller whose order or matter answer rode this letter
+      ordersSealed(answers.map((a) => (a.order ? a.order.key : a.matter_id)));
+      this.bookAt = 0;
+      const movedState = answers.some((a) => /^(?:gate:)?(statecraft|rising|betray):|^inst:/.test(a.matter_id));
+      const resExt = res as { game_over?: unknown; succession?: unknown; moved?: boolean };
       this.answering = [];
       this.mattersFor = null;
       this.mattersForCid = '';
       this.mattersForOpen = false;
-      // the docket reads afresh: those matters are in the post now; a letter's matters as read
-      // when it was opened are stale - the book's (read below) stand instead (Argon 11-04)
       window.dispatchEvent(new CustomEvent('sovereign:matters-changed'));
+      if (movedState || resExt.moved) window.dispatchEvent(new CustomEvent('sovereign:moved'));
+      if (resExt.game_over) window.dispatchEvent(new CustomEvent('sovereign:gameover', { detail: resExt.game_over }));
+      else if (resExt.succession) window.dispatchEvent(new CustomEvent('sovereign:succession', { detail: resExt.succession }));
       this.emitMailSync(true);
+      emitLettersChanged(res.letter_id || undefined);
       for (const [k, v] of this.opened) if (v.matters) this.opened.set(k, { ...v, matters: undefined });
       this.pushEvent(`(${res.narration})`);
       this.notes.set(`sent:${cid}`, { text: res.narration, ok: true });
@@ -3274,19 +3253,12 @@ export class LetterPanel {
     await this.load();
   }
 
-  /** A two-step button: the first press arms it for six seconds. */
-  private armed(el: HTMLElement): boolean {
-    return armAnswerChip(el);
-  }
-
   private async answer(instId: string, choice: string): Promise<void> {
     if (!this.api || this.busy) return;
     this.busy = true;
     let r: StatecraftResult;
     try {
-      const note = (this.answerNotes.get(instId) ?? '').trim();
-      r = await this.api.statecraftAct({ action: 'answer', inst_id: instId, choice, ...(note ? { note } : {}) });
-      if (r.ok) this.answerNotes.delete(instId);
+      r = await this.api.statecraftAct({ action: 'answer', inst_id: instId, choice });
     } catch {
       r = { ok: false, reason: 'the clerks dropped the ledger', lines: [] };
     } finally {
@@ -3492,45 +3464,41 @@ export class LetterPanel {
         this.paint();
         return;
       }
-      case 'answer':
+      case 'answer': {
         if (!d.inst || !d.choice) return;
-        if (!this.armed(el)) return;
-        void this.answer(d.inst, d.choice);
+        const p = this.pendingFor(d.inst);
+        void openAnswerByLetter({ source: 'statecraft', ref_id: d.inst, choice: d.choice },
+          () => this.answer(d.inst!, d.choice!), () => { void this.load(); },
+          { base: this.api?.base, line: p?.line || kindLabel(p?.kind ?? ''), label: el.textContent?.trim() || d.choice,
+            onError: (why) => { this.notes.set(d.inst!, { text: cap(why) + (/[.!?]$/.test(why) ? '' : '.'), ok: false }); this.paint(); } });
         return;
+      }
       case 'plot-answer':
-        // C5: a plot invitation's answer - sealed and sent; two steps.
         if (!d.plot || !d.choice || !d.letter) return;
-        // bf1104 (user 11-04): the answer is WRITTEN - the composer opens with it attached
-        // and his words ride in the reply; nothing is sent until he seals.
         void this.answerMatter({ id: `plot_invite:${d.plot}`, verb: 'answer', choice: d.choice,
           letter: d.letter, line: 'The scheme they sound you out on', label: el.textContent?.trim() || d.choice }, 'letter');
         return;
       // ---- C7: blackmail ----
-      case 'bm-answer':
-        // a demand's answer, from its letter - sealed and sent; two steps
+      case 'bm-answer': {
         if (!d.letter || (d.choice !== 'comply' && d.choice !== 'refuse')) return;
-        {
-          // bf1104 (user 11-04: 'it didn't give me an option to write'): the answer is
-          // written - the composer opens with it attached; it is settled when he seals.
-          const bm = (this.opened.get(d.letter)?.blackmail
-            ?? this.book?.threads.flatMap((t) => t.letters).find((x) => x.id === d.letter)?.blackmail) as
-            { matter_id?: string } | null | undefined;
-          if (bm?.matter_id) {
-            void this.answerMatter({ id: bm.matter_id, verb: d.choice, letter: d.letter,
-              line: 'Their demand for your silence', label: d.choice === 'comply' ? 'Meet the demand' : 'Refuse' }, 'letter');
-            return;
-          }
-        }
-        if (!this.armed(el)) return;
-        void this.answerDemand(d.letter, d.choice);
+        const bm = (this.opened.get(d.letter)?.blackmail ?? this.entryById(d.letter)?.blackmail) as
+          { matter_id?: string; bm_id?: string } | null | undefined;
+        const mid = bm?.matter_id || (bm?.bm_id ? `blackmail:${bm.bm_id}` : '');
+        if (!mid) { this.notes.set(d.letter, { text: 'The demand could not be answered just now.', ok: false }); this.paint(); return; }
+        void this.answerMatter({ id: mid, verb: d.choice, letter: d.letter,
+          line: 'Their demand for your silence', label: d.choice === 'comply' ? 'Meet the demand' : 'Refuse' }, 'letter');
         return;
+      }
       // ---- C8: a traitor's offer, and selling what he knows ----
-      case 'bo-answer':
+      case 'bo-answer': {
         if (!d.letter || (d.choice !== 'pay' && d.choice !== 'spurn' && d.choice !== 'expose')) return;
-        if (!this.armed(el)) return;
-        void this.answerBetray(d.letter, d.choice,
-          d.purse === 'privy' || d.purse === 'treasury' ? d.purse : undefined);
+        const ch = d.choice, purse = d.purse === 'privy' || d.purse === 'treasury' ? d.purse : undefined;
+        void openAnswerByLetter({ source: 'betray', ref_id: d.letter, choice: ch, args: purse ? { purse } : {} },
+          () => this.answerBetray(d.letter!, ch, purse), () => { void this.load(); },
+          { base: this.api?.base, line: 'A traitor’s offer', label: el.textContent?.trim() || ch,
+            onError: (why) => { this.notes.set(d.letter!, { text: BO_REFUSAL[why] ?? why, ok: false }); this.paint(); } });
         return;
+      }
       case 'bo-open':
         this.boOpen = !this.boOpen;
         if (this.boOpen && !this.boPick && (this.boTargets ?? []).length === 1) this.boPick = this.boTargets![0].target_cid;
@@ -3565,10 +3533,17 @@ export class LetterPanel {
         this.bmPrice = this.bmPrice === d.key ? null : (d.key ?? null);
         this.paintKnown();
         return;
-      case 'bm-send':
-        if (!d.id || !this.armed(el)) return;
-        void this.sendDemand(d.id);
+      case 'bm-send': {
+        const cid = this.targetCid, deed = d.id ? (this.bmDeeds ?? []).find((x) => x.deed_id === d.id) : undefined;
+        const price = deed ? blackmailPrices(deed, fmtLSD).find((p) => p.key === this.bmPrice) : undefined;
+        if (!cid || !deed || !price) return;
+        void openAnswerByLetter({ source: 'blackmail_demand', ref_id: deed.deed_id, choice: price.spec.demand, target_cid: cid, args: { ...price.spec } },
+          () => this.sendDemand(deed.deed_id), () => { void this.loadLeverage(cid); },
+          { base: this.api?.base, line: `${cap(price.short)}, for keeping quiet`, label: 'Blackmail demand',
+            onError: (why) => { this.bmNote = { text: cap(why) + (/[.!?]$/.test(why) ? '' : '.'), ok: false }; this.paintKnown(); } },
+        ).then((res) => { if (res === 'by_letter') { this.bmOpen = false; this.bmDeed = null; this.bmPrice = null; this.paintKnown(); } });
         return;
+      }
       case 'break':
         if (!d.id) return;
         el.setAttribute('disabled', '');
@@ -3657,9 +3632,6 @@ export class LetterPanel {
       this.draft = (t as HTMLTextAreaElement).value;
       this.notes.delete('send');
       this.refreshSend();
-    } else if (t.classList.contains('lw-answer-note')) {
-      const inst = (t as HTMLInputElement).dataset.inst ?? '';
-      if (inst) this.answerNotes.set(inst, (t as HTMLInputElement).value);
     } else if (t.classList.contains('lw-greet-in')) {
       this.greetDraft = (t as HTMLInputElement).value;
     } else if (t.classList.contains('lw-close-in')) {

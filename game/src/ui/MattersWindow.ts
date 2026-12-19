@@ -254,6 +254,9 @@ export interface MatterLetterAnswer {
   /** ORDERS TRAVEL (orderByLetter.ts): set when this is a justice order, not a matter's
    *  answer - it rides as `orders` and `matter_id` is the order's key. */
   order?: { key: string; kind: string; args: Record<string, string> };
+  /** Reply linkage / captivity exemption carried from /api/letter/answer_gate or matters/act. */
+  in_reply_to?: string;
+  allow_captive_reply?: boolean;
 }
 
 type FixtureHost = Window & {
@@ -2371,16 +2374,19 @@ export class MattersWindow extends FolioWindow {
       this.openVerb = '';
       this.paint();
       if (this.answering) this.answered = true;   // back to the letter WITH it, not without
+      const extra = r as { in_reply_to?: string; allow_captive_reply?: boolean };
       const a: MatterLetterAnswer = {
         cid: to.cid,
         name: to.name,
         matter_id: r.matter_id || id,
         verb: r.verb || verb,
         choice: r.choice ?? d.choice ?? null,
-        args,
+        args: extra.in_reply_to && !args.in_reply_to ? { ...args, in_reply_to: extra.in_reply_to } : args,
         prefill: r.prefill || '',
         line: m?.line ?? '',
         label: [v?.label, ch?.label].filter(Boolean).join(' — ') || verb,
+        in_reply_to: extra.in_reply_to,
+        allow_captive_reply: extra.allow_captive_reply,
       };
       this.handOff(() => this.links.answerByLetter?.(a));
       return;

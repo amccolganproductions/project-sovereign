@@ -76,6 +76,8 @@ def seed_default_regard(conn, cid, pid, traits, age):
         if _erow.has_next() and _prow.has_next():
             _vals, _vis, _out, _cg, _cs = _erow.get_next()
             _ptraits, _pg, _pdob = _prow.get_next()
+            if not _vt.orientation_ok(_cs, _cg, _pg):
+                attraction -= 100
             _gd0 = conn.execute("MATCH (g:GameState) RETURN g.current_date")
             _today0 = _gd0.get_next()[0] if _gd0.has_next() else None
             _padult_cal = None

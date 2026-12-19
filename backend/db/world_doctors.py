@@ -1057,6 +1057,14 @@ def _rt_noble_lodging(conn):
         print(f"[doctor] noble-lodging: rehoused {n} materialised keep(s)")
 
 
+def _rt_great_hall_benches(conn):
+    """Re-lay Great Halls whose benches leapfrogged or crowded (idempotent)."""
+    from db import castle_plan
+    n = castle_plan.heal_great_hall_benches(conn)
+    if n:
+        print(f"[doctor] great-hall-benches: re-laid {n} Great Hall(s)")
+
+
 def _mig_castles(conn):
     """Keeps built before the current CastlePlan version, rebuilt roster-sized.
     Ghost duplicates folded into the real keep first, stale county rows swept."""
@@ -2392,6 +2400,7 @@ REGISTRY = [
     Doctor("workplace-homes", RUNTIME, _rt_workplace_homes),
     Doctor("plot-cast", RUNTIME, _rt_plot_cast),
     Doctor("noble-lodging", RUNTIME, _rt_noble_lodging),
+    Doctor("great-hall-benches", RUNTIME, _rt_great_hall_benches),
     Doctor("gaol-locks", RUNTIME, _rt_gaol_locks),
     Doctor("kin-web", RUNTIME, _rt_kin_web),
 ]

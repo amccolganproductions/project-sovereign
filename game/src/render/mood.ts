@@ -17,6 +17,7 @@ const MOOD_HEX: Record<string, string> = {
   flirty: '#D95FA8', amorous: '#D95FA8',
   calm: '#E9E4D0', neutral: '#E9E4D0',
   jovial: '#F3D35A', merry: '#F3D35A', jolly: '#F3D35A', mirthful: '#F3D35A',
+  ashamed: '#9E6A82',
 };
 
 const moodCache = new Map<string, Color3>();
@@ -76,6 +77,7 @@ const MOTION: Record<string, MoodMotion> = {
   flirty: { drift: 1.2, rate: 1.05, bob: 1.1, wind: 1.2, sway: 1.7, lift: 0.01, tremble: 0, breath: 1.1 },
   disgust: { drift: 0.8, rate: 0.95, bob: 0.8, wind: 0.9, sway: 0.85, lift: 0, tremble: 0.0018, breath: 1.0 },
   uneasy: { drift: 0.8, rate: 1.2, bob: 0.8, wind: 0.9, sway: 0.8, lift: -0.01, tremble: 0.003, breath: 1.25 },
+  ashamed: { drift: 0.55, rate: 0.75, bob: 0.65, wind: 0.75, sway: 0.55, lift: -0.05, tremble: 0.0018, breath: 0.9 },
   // THE DEAD (Epic B, client-only — the server never sends it): no breath,
   // no drift, no sway; only the faintest stir of the cloth in a draught.
   dead: { drift: 0, rate: 0, bob: 0, wind: 0.15, sway: 0, lift: 0, tremble: 0, breath: 0 },

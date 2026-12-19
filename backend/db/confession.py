@@ -1,6 +1,7 @@
 """confession.py — Confession, Sacramental Seal & Multi-Faith Atonement (OI-767).
 Server-authoritative across all 10 faiths; state lives in `GameState.religion_state` (never `Structure.blob`).
 """
+import datetime
 from db import church_court, deed_record, deeds, holy_sites, outfit_store, pilgrimage_vows
 from db import purse, religion, religion_catalog as catalog, religion_mechanics as rm
 from db import town_services, virtues
@@ -12,7 +13,55 @@ VALID_PENANCE_KINDS, SEAL_BREACH_REASONS = ("prayer", "fast", "coin", "pilgrimag
 CONFESSION_PIETY_DAY_CAP, CHAPEL_HOURS, _NPC_ATONE_DAY_CAP = 6, range(7, 20), 3
 _rows, _one, _h01 = religion._rows, religion._one, religion.h01
 _today_ord, _char_loc = pilgrimage_vows._today_ord, pilgrimage_vows._char_loc
-_fail = lambda r, **kw: {"ok": False, "reason": r, **kw}
+REASON_MESSAGES = {
+    "not_holy_place": "Confession must be heard in a chapel or church.", "captive_barred": "You are held captive and cannot freely approach the altar.",
+    "faith_no_confession": "Your faith keeps no rite of confession.", "faith_no_atonement": "Your faith keeps no rite of atonement.",
+    "not_same_faith_clergy": "Confession must be heard by clergy of your own faith.", "deed_not_eligible": "That sin cannot be confessed or is already absolved.",
+    "not_doer": "You may only confess your own sins.", "deed_missing": "That sin could not be found.", "insufficient_coin": "Your purse cannot cover that penance.",
+    "no_holy_site": "No holy site of your faith is known for a pilgrimage vow.", "no_victim": "No living wronged party stands to receive amends.",
+    "alms_too_small": "That offering is too small for atonement.", "amends_too_small": "That restitution is too small to make amends.",
+    "seal_inviolable": "The priest will not break the seal of confession.", "seal_held": "The priest holds firm to the seal of confession.",
+    "not_sealed": "That confession was not given under the seal.", "invalid_args": "Confession requires a confessor and a sin to name."}
+ENUM_LABELS = {"penance_fast": "a penance fast", "penance_broken": "a broken penance fast", "public_penance": "public penance",
+               "guard_sergeant": "Captain of the Guard", "heresy_gaol": "imprisonment for heresy", "heresy_exile": "exile for heresy",
+               "heresy_recant": "recantation of heresy", "heresy_excommunicate": "excommunication for heresy"}
+_CLERGY_RANK_ORDER = ("bishop", "metropolitan", "grand mufti", "chief rabbi", "high priestess", "high godi", "high volkhv", "great kam",
+                      "grand perfect", "abbot", "abbess", "hegumen", "elder sister", "archdeacon", "protopresbyter", "qadi", "av beth din",
+                      "court chaplain", "chaplain", "court priest", "priest", "priestess", "imam", "rabbi", "godi", "volkhv", "kam", "elder", "hermit", "monk", "nun")
+def humanize_reason(reason, fallback="") -> str:
+    k = str(reason or "").strip()
+    return (REASON_MESSAGES.get(k.lower()) or ENUM_LABELS.get(k.lower()) or (k.replace("_", " ") if ("_" in k and " " not in k) else k)) if k else fallback
+def humanize_enum(key) -> str:
+    k = str(key or "").strip(); return ENUM_LABELS.get(k.lower(), k.replace("_", " ")) if k else ""
+def format_fast_date(day_ord) -> str:
+    if not day_ord: return ""
+    try: dt = datetime.date.fromordinal(max(1, int(day_ord))); return f"{dt.day} {dt.strftime('%B %Y')}"
+    except Exception: return ""
+def format_fast_lines(priest_name, penitent_name, day_ord) -> dict:
+    ds, pr, pe = format_fast_date(day_ord), str(priest_name or "the priest").strip() or "the priest", str(penitent_name or "The penitent").strip() or "The penitent"
+    until = f"until {ds}" if ds else "as ordered"
+    return {"date": ds, "player_line": f"You accept {pr}'s fast {until}.", "npc_line": f"{pe} accepts your fast {until}.", "note": f"fast imposed {until}"}
+def clergy_rank_title(conn, cid, roles=None) -> str:
+    rlist = list(roles) if roles is not None else (list((_one(conn, "MATCH (c:Character {id: $c}) RETURN c.roles", {"c": str(cid)}) or [[]])[0] or ()) if (conn and cid) else [])
+    by_low = {str(x).strip().lower(): str(x).strip() for x in rlist if x and str(x).strip().lower() not in ("church head", "resident", "household", "player", "liege", "shadow")}
+    for want in _CLERGY_RANK_ORDER:
+        if want in by_low: return by_low[want]
+    faith = _faith_of(conn, cid) if (conn and cid) else "rel_catholic"
+    if conn and cid and (loc := _char_loc(conn, str(cid))):
+        _, blob, _, sname = town_services._structure_of(conn, loc)
+        tag = f"{blob.get('charter_subcategory') or ''} {blob.get('kind') or ''} {sname}".lower()
+        if "cathedral" in tag: return catalog.bishop_title(faith) or "Bishop"
+        if any(w in tag for w in ("monastery", "abbey", "priory")): return catalog.clergy_title(faith, "monastic") or "Abbot"
+    return catalog.clergy_title(faith, "parish") or "Priest"
+def in_holy_place(conn, loc_id) -> bool: return bool(conn and loc_id and town_services.alms_place(conn, str(loc_id)))
+def holy_place_status(conn, loc_id, *, penitent_id=None, priest_id=None, day=None, locations=None) -> dict:
+    if in_holy_place(conn, loc_id): return {"in_holy_place": True, "holy_place_reason": ""}
+    if conn and penitent_id and priest_id:
+        locs = _live_locations(locations)
+        ploc, prloc = _char_loc(conn, str(penitent_id), locations=locs), _char_loc(conn, str(priest_id), locations=locs)
+        if _is_captive(conn, str(penitent_id), int(day if day is not None else _today_ord(conn))) and ploc and prloc == ploc: return {"in_holy_place": True, "holy_place_reason": ""}
+    return {"in_holy_place": False, "holy_place_reason": REASON_MESSAGES["not_holy_place"]}
+_fail = lambda r, **kw: {"ok": False, "reason": r, "message": humanize_reason(r), **kw}
 
 def _now_min(conn, day=None): return int(day) * 1440 + 600 if day is not None else (int(deeds._now(conn) or 0) or _today_ord(conn) * 1440 + 600)
 def _faith_of(conn, cid):
@@ -107,14 +156,30 @@ def _check_doer_deed(conn, aid, did):
     inv = deeds.involved(conn, did)
     return (deed, inv, "") if any(c == aid and r in ("actor", "partner", "turner") for c, r in inv) else (None, None, "not_doer")
 
-def bystanders_in_earshot(conn, room_id, penitent_id, priest_id) -> list:
+def _live_locations(locations=None):
+    if isinstance(locations, dict): return locations
+    import sys
+    m = sys.modules.get("main")
+    if m is None:
+        try: import mainref; m = mainref.live_main()
+        except Exception: m = None
+    return locs if isinstance((locs := getattr(m, "character_locations", None) if m else None), dict) else None
+def _room_occupants(conn, room_id, locations=None):
+    rid, locs = str(room_id or ""), _live_locations(locations)
+    if not conn or not rid: return []
+    static = {str(r[0]) for r in _rows(conn, "MATCH (c:Character)-[:LOCATED_IN]->(l:LocationNode {id: $r}) WHERE coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"r": rid}) if r and r[0]}
+    ids = sorted(({str(c) for c, l in locs.items() if c and str(l) == rid} | {c for c in static if c not in locs}) if locs else static)
+    return _rows(conn, "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false RETURN c.id, c.name, c.roles ORDER BY c.id", {"ids": ids}) if ids else []
+
+def bystanders_in_earshot(conn, room_id, penitent_id, priest_id, *, locations=None) -> list:
     """Return [{id, name, role}] of living non-clergy bystanders in `room_id` who could overhear."""
     rid, pid, pr = str(room_id or ""), str(penitent_id or ""), str(priest_id or "")
     if not conn or not rid: return []
     faith, out = _faith_of(conn, pid), []
-    for cid, nm, roles in _rows(conn, "MATCH (c:Character)-[:LOCATED_IN]->(l:LocationNode {id: $r}) WHERE coalesce(c.is_dead, false) = false RETURN c.id, c.name, c.roles ORDER BY c.id", {"r": rid}):
+    for cid, nm, roles in _room_occupants(conn, rid, locations=locations):
         if not cid or cid in (pid, pr) or (faith and rm.is_faith_clergy(conn, cid, faith)): continue
-        out.append({"id": str(cid), "name": str(nm or ""), "role": next((str(x) for x in (roles or ()) if x), "")})
+        raw_role = next((str(x) for x in (roles or ()) if x), "")
+        out.append({"id": str(cid), "name": str(nm or ""), "role": humanize_enum(raw_role) if raw_role.lower() in ENUM_LABELS else raw_role})
     return out
 
 def eligible_sins(conn, actor_id, priest_id=None) -> list:
@@ -142,25 +207,26 @@ def _is_confessor(conn, pr, faith):
     r = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.is_dead, false), c.roles", {"c": str(pr)})
     return bool(r and not r[0] and any(str(x).lower() == "hermit" for x in (r[1] or ())))
 
-def start_confession(conn, penitent_id, priest_id, deed_id, *, room_id="", whispering=True, day=None) -> dict:
+def start_confession(conn, penitent_id, priest_id, deed_id, *, room_id="", whispering=True, day=None, locations=None) -> dict:
     """Begin confession with same-faith clergy (holy place, or visiting clergy for captives); seals priest's edge."""
     pid, pr, did = str(penitent_id or ""), str(priest_id or ""), str(deed_id or "")
     if not pid or not pr or not did or pid == pr: return _fail("invalid_args")
     faith = _faith_of(conn, pid); mode = FAITH_MODES.get(faith, "none")
     if mode not in ("cleric_confession", "cleric_fast", "consolamentum"): return _fail("faith_no_confession", faith_mode=mode)
     if not _is_confessor(conn, pr, faith): return _fail("not_same_faith_clergy")
-    day_ord, ploc, prloc = int(day if day is not None else _today_ord(conn)), _char_loc(conn, pid), _char_loc(conn, pr)
+    locs = _live_locations(locations)
+    day_ord, ploc, prloc = int(day if day is not None else _today_ord(conn)), _char_loc(conn, pid, locations=locs), _char_loc(conn, pr, locations=locs)
     loc = str(room_id or "") or ploc or prloc
     if _is_captive(conn, pid, day_ord):
         if not (ploc and prloc == ploc and (not room_id or room_id == ploc)): return _fail("captive_barred")
         loc = ploc
-    elif not town_services.alms_place(conn, loc): return _fail("not_holy_place")
+    elif not in_holy_place(conn, loc): return _fail("not_holy_place")
     deed, _inv, err = _check_doer_deed(conn, pid, did)
     if err: return _fail(err)
     now_min = _now_min(conn, day)
     deeds.learn(conn, pr, did, "confessed", minute=now_min, feel="esteem", queue=False, source=pid, hushed_by=pid, hush_how="seal")
     overheard = []
-    for b in (bystanders_in_earshot(conn, loc, pid, pr) if (not whispering and loc) else ()):
+    for b in (bystanders_in_earshot(conn, loc, pid, pr, locations=locs) if (not whispering and loc) else ()):
         deeds.learn(conn, b["id"], did, "told", minute=now_min, feel=True, queue=True, source=pid); overheard.append(b["id"])
     sugg, st = _suggest_penance(conn, mode, faith, pr, deed), _st(conn)
     st.setdefault("pending_confessions", {})[f"{pid}|{pr}|{did}"] = {"penitent_id": pid, "priest_id": pr, "deed_id": did, "day": day_ord, **sugg}
@@ -225,16 +291,67 @@ def answer_penance(conn, penitent_id, priest_id, deed_id, accept: bool, *, day=N
     _st(conn, st)
     if absolved: piety_d, stress_d, ex_lifted = _absolve_reward(conn, pid, did, "penance", sev, kind, day_ord)
     return {"ok": True, "accepted": True, "kind": kind, "absolved": absolved, "paid_d": paid_d, "fast_end_day": fast_end,
+            "fast_end_date": format_fast_date(fast_end) if fast_end else "",
             "vow": vow, "piety_delta": piety_d, "stress_delta": stress_d, "excommunication_lifted": ex_lifted, "deed_id": did}
 
-def try_break_seal(conn, priest_id, deed_id, target_id, *, reason="bribe", day=None) -> dict:
-    """Deliberate seal breach: ONLY an explicitly Deceitful priest under bribe/interrogation/blackmail."""
-    pr, did, tg = str(priest_id or ""), str(deed_id or ""), str(target_id or "")
+def active_fasts(conn, cid, day=None) -> list:
+    if not conn or not cid: return []
+    c_s, d_ord = str(cid), int(day if day is not None else _today_ord(conn))
+    return [dict(e, key=k) for k, e in sorted((_st(conn).get("penance_fasts") or {}).items())
+            if isinstance(e, dict) and str(e.get("penitent_id") or "") == c_s and not e.get("broken") and int(e.get("end_day") or 0) > d_ord]
+def fasting_prompt_cue(conn, cid, day=None) -> str:
+    """<= 1 compact volatile prompt sentence while `cid` keeps an active penance fast."""
+    cur = active_fasts(conn, cid, day=day)
+    if not cur: return ""
+    d_ord = int(day if day is not None else _today_ord(conn))
+    rem = max(1, max(int(e.get("end_day") or d_ord) - d_ord for e in cur))
+    import dialogue_dynamic_ext as _ddx_cf
+    return _ddx_cf.fill(_ddx_cf.DYN_PENANCE_FAST, rem=rem, unit="day" if rem == 1 else "days")
+def break_fast(conn, cid, *, day=None, reason="ate_while_fasting", witnesses=None) -> dict:
+    """Void any active penance fast for `cid` when eating/drinking/feasting; mint `broken_vow`."""
+    c_s, empty = str(cid or ""), {"ok": True, "broke": False, "count": 0, "deed_ids": [], "voided_sin_ids": []}
+    if not conn or not c_s: return empty
+    d_ord, st = int(day if day is not None else _today_ord(conn)), _st(conn)
+    fasts = st.get("penance_fasts")
+    hits = [(k, e) for k, e in sorted(fasts.items()) if isinstance(e, dict) and str(e.get("penitent_id") or "") == c_s and not e.get("broken") and int(e.get("end_day") or 0) > d_ord] if isinstance(fasts, dict) else []
+    if not hits: return empty
+    now_min, bv_ids, voided, (shows, betrays) = _now_min(conn, d_ord), [], [], virtues.DEED_VIRTUES.get("broken_vow", ((), ("Honest", "Zealous")))
+    wlist = [str(w) for w in (witnesses or ()) if w and str(w) != c_s]
+    for k, e in hits:
+        fasts.pop(k, None)
+        if (did := str(e.get("deed_id") or "")): deeds.set_outcome(conn, did, "penance_broken", absolved=False, absolved_by=""); voided.append(did)
+        if (bv := deeds.record(conn, "broken_vow", c_s, ref_id=did, facts=["what:a penance fast", f"reason:{reason}"], minute=now_min, deed_id=f"deed_broken_fast_{deeds.h(f'{c_s}|{did}|{d_ord}')}")):
+            bv_ids.append(bv)
+            for w in wlist: deeds.learn(conn, w, bv, "saw", minute=now_min, feel=False, queue=False); virtues.judge(conn, w, c_s, shows, betrays, virtues.W_FIRSTHAND, "broken_vow", deed_id=bv)
+    _st(conn, st); religion.grant_piety(conn, c_s, -4, "broken_fast")
+    return {"ok": True, "broke": True, "count": len(hits), "deed_ids": bv_ids, "voided_sin_ids": voided}
+def _reward_kept_fast(conn, pid, priest_id, did):
+    religion.grant_piety(conn, pid, 2, "penance_fast_kept")
+    if priest_id and priest_id != pid and not _char_meta(conn, priest_id)[2]: virtues.judge(conn, priest_id, pid, ("Temperate", "Zealous"), (), virtues.W_SECONDHAND, "penance_fast_kept", deed_id=did or "")
+    r = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.visible_traits, [])", {"c": str(pid)})
+    vis = [str(t) for t in (r[0] or ()) if t] if r else []; vset = set(vis)
+    add = "Temperate" if ("Temperate" not in vset and not (vset & {"Gluttonous", "Drunkard"})) else ("Zealous" if ("Zealous" not in vset and "Cynical" not in vset) else "")
+    if add: conn.execute("MATCH (c:Character {id: $c}) SET c.visible_traits = $v", {"c": str(pid), "v": vis + [add]})
+    return add
+
+def try_break_seal(conn, a1, a2, a3, a4=None, *, reason="bribe", day=None, contested=None) -> dict:
+    """Deliberate seal breach. Accepts `(conn, investigator_cid, priest_cid, deed_id, day_ord)` or legacy `(conn, priest_id, deed_id, target_id, *, reason, day)`."""
     if not deeds.has_word_cols(conn): return _fail("seal_inviolable")
+    new_sig = (a4 is not None) or (bool(a3) and deeds.get(conn, str(a3)) is not None and deeds.get(conn, str(a2)) is None)
+    tg, pr, did, eff_day = (str(a1 or ""), str(a2 or ""), str(a3 or ""), a4 if a4 is not None else day) if new_sig else (str(a3 or ""), str(a1 or ""), str(a2 or ""), day)
+    do_contest = bool(new_sig) if contested is None else bool(contested)
     row = _one(conn, "MATCH (c:Character {id: $c})-[r:KNOWS_DEED]->(d:Deed {id: $d}) RETURN coalesce(r.hushed_by, ''), coalesce(r.hush_how, '')", {"c": pr, "d": did})
     if not row or row[1] != "seal" or not row[0]: return _fail("not_sealed")
-    if "Deceitful" not in _char_meta(conn, pr)[3] or reason not in SEAL_BREACH_REASONS: return _fail("seal_inviolable")
-    penitent_id, now_min = str(row[0]), _now_min(conn, day)
+    pr_tr = _char_meta(conn, pr)[3]
+    if (pr_tr & {"Honest", "Zealous"}) or reason not in SEAL_BREACH_REASONS: return _fail("seal_inviolable")
+    weak_ok = do_contest and reason in ("bribe", "blackmail") and bool(pr_tr & {"Greedy", "Craven"})
+    if "Deceitful" not in pr_tr and not weak_ok: return _fail("seal_inviolable")
+    if do_contest and tg:
+        from db import skills as _sk
+        d_ord = int(eff_day if eff_day is not None else _today_ord(conn))
+        margin = int(_sk.skill_of(conn, tg, "intrigue") or 0) + (3 if "Deceitful" in pr_tr else 0) + (2 if reason == "blackmail" else 0) - int(_sk.skill_of(conn, pr, "learning") or 0)
+        if margin < -4 or (margin < 2 and _h01(f"seal_press|{tg}|{pr}|{did}|{d_ord}") >= 0.5 + 0.1 * margin): return _fail("seal_held", priest_id=pr, investigator_id=tg, deed_id=did)
+    penitent_id, now_min = str(row[0]), _now_min(conn, eff_day)
     conn.execute("MATCH (c:Character {id: $c})-[r:KNOWS_DEED]->(d:Deed {id: $d}) SET r.hushed_by = '', r.hush_how = 'lapsed:seal'", {"c": pr, "d": did})
     bv_id = f"deed_broken_vow_seal_{deeds.h(f'{pr}|{did}')}"
     rec_did = deeds.record(conn, "broken_vow", pr, victim_id=penitent_id, ref_id=did,
@@ -261,7 +378,7 @@ def try_break_seal(conn, priest_id, deed_id, target_id, *, reason="bribe", day=N
                         _cs_sb.on_pressed(conn, case_id)
                     except Exception: pass
         except Exception as exc: print(f"[confession] sacrilege case skipped: {exc}")
-    return {"ok": True, "breached": True, "deed_id": did, "target_id": tg, "broken_vow_deed_id": rec_did, "case_id": case_id, "reason": reason}
+    return {"ok": True, "breached": True, "deed_id": did, "target_id": tg, "investigator_id": tg, "priest_id": pr, "broken_vow_deed_id": rec_did, "case_id": case_id, "reason": reason}
 
 def perform_noncleric_atonement(conn, actor_id, deed_id, *, mode, victim_id=None, coin_d=0, room_id="", day=None) -> dict:
     """Execute Sunni/Jewish alms & amends, Sisters vigil/offering, or Cathar consolamentum."""
@@ -303,13 +420,15 @@ def daily_tick(conn, day) -> dict:
     """Complete matured Orthodox fasts and run keyed off-screen NPC atonement."""
     day_ord, st = int(day), _st(conn)
     fasts = st.setdefault("penance_fasts", {})
-    done = [(k, e.get("penitent_id") or "", int(e.get("severity") or 1), e.get("deed_id") or "")
-            for k, e in sorted(fasts.items()) if isinstance(e, dict) and int(e.get("end_day") or 0) <= day_ord]
+    done = [(k, e.get("penitent_id") or "", int(e.get("severity") or 1), e.get("deed_id") or "", e.get("priest_id") or "")
+            for k, e in sorted(fasts.items()) if isinstance(e, dict) and not e.get("broken") and int(e.get("end_day") or 0) <= day_ord]
     for k, *_ in done: fasts.pop(k, None)
     run_npc = int(st.get("confession_last_day") or 0) < day_ord
     if run_npc: st["confession_last_day"] = day_ord
     _st(conn, st)
-    for _k, pid, sev, did in done: _absolve_reward(conn, pid, did, "penance", sev, "fast", day_ord)
+    for _k, pid, sev, did, pr_id in done:
+        _absolve_reward(conn, pid, did, "penance", sev, "fast", day_ord)
+        _reward_kept_fast(conn, pid, pr_id, did)
     npc_atoned = 0
     if run_npc:
         for (cid,) in _rows(conn, "MATCH (c:Character)-[:INVOLVED_IN]->(d:Deed) WHERE coalesce(c.is_dead, false) = false AND NOT 'Player' IN c.roles AND coalesce(d.absolved, false) = false AND coalesce(d.rumour, false) = false RETURN DISTINCT c.id ORDER BY c.id"):
@@ -329,14 +448,14 @@ def daily_tick(conn, day) -> dict:
             elif fmode in ("vigil_offering", "consolamentum") and perform_noncleric_atonement(conn, cid, s["deed_id"], mode=fmode, day=day_ord).get("ok"): npc_atoned += 1
     return {"fasts_completed": len(done), "npc_atoned": npc_atoned, "day": day_ord}
 
-def chapel_confession_beat(conn, room_id, day, *, hour=None):
+def chapel_confession_beat(conn, room_id, day, *, hour=None, locations=None):
     """Stage one eavesdroppable NPC confession beat in a holy room during chaplain hours."""
     rid = str(room_id or "")
     if not rid or not town_services.alms_place(conn, rid) or (int(hour) if hour is not None else (_now_min(conn) % 1440) // 60) not in CHAPEL_HOURS: return None
     day_ord, st = int(day if day is not None else _today_ord(conn)), _st(conn)
     if int(st.setdefault("chapel_beats", {}).get(rid) or 0) >= day_ord: return None
-    priests, npcs = [], []
-    for cid, nm, roles in _rows(conn, "MATCH (c:Character)-[:LOCATED_IN]->(l:LocationNode {id: $r}) WHERE coalesce(c.is_dead, false) = false RETURN c.id, c.name, c.roles ORDER BY c.id", {"r": rid}):
+    locs, priests, npcs = _live_locations(locations), [], []
+    for cid, nm, roles in _room_occupants(conn, rid, locations=locs):
         faith = _faith_of(conn, cid)
         if FAITH_MODES.get(faith, "none") in ("cleric_confession", "cleric_fast", "consolamentum") and rm.is_faith_clergy(conn, cid, faith): priests.append((cid, str(nm or ""), faith))
         elif "Player" not in (roles or ()): npcs.append((cid, str(nm or ""), faith))
@@ -345,7 +464,7 @@ def chapel_confession_beat(conn, room_id, day, *, hour=None):
             sins = eligible_sins(conn, npc_id, priest_id=pr_id) if npc_faith == pr_faith else []
             if not sins: continue
             did = sins[0]["deed_id"]; whispering = _h01(f"chapel_whisper|{npc_id}|{did}|{day_ord}") >= 0.25
-            res = start_confession(conn, npc_id, pr_id, did, room_id=rid, whispering=whispering, day=day_ord)
+            res = start_confession(conn, npc_id, pr_id, did, room_id=rid, whispering=whispering, day=day_ord, locations=locs)
             if not res.get("ok"): continue
             answer_penance(conn, npc_id, pr_id, did, True, day=day_ord)
             st2 = _st(conn); st2.setdefault("chapel_beats", {})[rid] = day_ord; _st(conn, st2)

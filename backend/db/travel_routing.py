@@ -329,6 +329,39 @@ class RouteEngine:
               f"{self.G.number_of_edges()} road edges, {len(self.inns)} inns, {len(self.tollgates)} tollgates, "
               f"{n_houses} toll houses.")
 
+    _ANCHOR_TYPES = ("Fortification", "Settlement", "Village", "Traveler's Inn", "Mine")
+
+    def _climb_contains_anchor(self, loc_id, prefer_types=None):
+        """Climb CONTAINS (never LOCATED_IN) from a Room/Structure to its overworld anchor."""
+        if not loc_id or not isinstance(loc_id, str) or loc_id in self._hidden_all_ids: return None
+        want, cur, seen = prefer_types or self._ANCHOR_TYPES, loc_id, set()
+        for _ in range(6):
+            if not cur or cur in seen or cur in self._hidden_all_ids: return None
+            seen.add(cur)
+            loc = self.locations.get(cur)
+            if loc is not None and loc.get("type") in want: return loc
+            parent = self.parent_map.get(cur)
+            if parent and parent.get("id"): cur = parent["id"]; continue
+            if self.conn is None: break
+            try:
+                res = self.conn.execute("MATCH (p:LocationNode)-[:CONTAINS]->(c:LocationNode {id: $id}) RETURN p.id ORDER BY p.id LIMIT 1", {"id": cur})
+                row = res.get_next() if res.has_next() else None
+            except Exception: row = None
+            cur = str(row[0]) if (row and row[0]) else None
+        loc = self.locations.get(cur) if (cur and cur not in self._hidden_all_ids) else None
+        return loc if (loc is not None and loc.get("type") in want) else None
+
+    def _normalize_endpoint(self, loc):
+        """Lift Keep Rooms/Structures via CONTAINS to their Fortification/Settlement anchor."""
+        if not loc: return None
+        if loc.get("type") in ("Room", "AssetPoint"):
+            loc = self._climb_contains_anchor(loc["id"], ("Structure",) + self._ANCHOR_TYPES) or loc
+        if loc.get("type") == "Structure":
+            par = self.parent_map.get(loc["id"])
+            if par and par.get("type") == "Fortification":
+                return self.locations.get(par["id"]) or self._climb_contains_anchor(loc["id"]) or loc
+        return loc
+
     def resolve_location(self, query):
         """Resolves a query (either node ID or name) to a location dict."""
         if not query:
@@ -354,12 +387,12 @@ class RouteEngine:
             # Return the first match
             nid = self.name_to_ids[query_lower][0]
             return self.locations[nid]
-            
+
         # Try substring match
         for name_lower, nids in self.name_to_ids.items():
             if query_lower in name_lower:
                 return self.locations[nids[0]]
-                
+
         return None
 
     def scene_point(self, query):
@@ -452,10 +485,14 @@ class RouteEngine:
         the summed riding time stays the TRUE time in every case.
         mount_speed_mult: breed speed factor applied to SPEED_MOUNTED (default 1.0).
         """
-        # Resolve locations
+        # Resolve locations (climb CONTAINS for Keep Rooms/Structures not in locations)
         with self.with_hidden(self._sync_hidden()):
-            loc_src = self.resolve_location(source_query)
-            loc_tgt = self.resolve_location(target_query)
+            loc_src = self._normalize_endpoint(
+                self.resolve_location(source_query) or self._climb_contains_anchor(source_query)
+            )
+            loc_tgt = self._normalize_endpoint(
+                self.resolve_location(target_query) or self._climb_contains_anchor(target_query)
+            )
         
         if not loc_src:
             return {"success": False, "error": f"Source location '{source_query}' not found."}

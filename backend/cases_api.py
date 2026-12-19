@@ -339,6 +339,12 @@ def post_inquire(body: dict):
     res = om.start_inquiry(conn, pid, cid_s, off)
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("reason") or "cannot look into that case")
+    try:
+        from db import case_trail as _ct_in, cover_up as _cu_in
+        if _ct_in.trail_of(conn, seen.get("deed_id") or "").get("spec") == "found_slain":
+            _cu_in.assign_investigator(conn, pid, cid_s, off, now_min=_now(), deferred=True)
+    except Exception as exc:
+        print(f"[cases_api] found_slain investigator hook skipped: {exc}")
     matter_post.clear_order_failure(conn, matter_post.order_key("inquire", {"case_id": cid_s}))
     return {"ok": True, "mission_id": res["mission_id"], "due_day": res["due_day"],
             "case_id": res["case_id"], "officer_cid": res["officer_cid"], "line": res.get("line") or ""}
@@ -602,7 +608,9 @@ _NO_DOER_VIAS = frozenset({"saw_unknown", "told_unknown", "pieced_unknown"})
 # claims that are no proof AGAINST anyone: silence, denial, and an alibi ('elsewhere')
 _NON_PROOF_CLAIMS = frozenset({"dont_know", "refuse", "deny", "elsewhere"})
 # Delivered finding kinds that count as physical / documentary records (rolls, ledgers, found things).
-_RECORD_FINDINGS = frozenset({"record", "keys", "item", "box", "letter", "letters"})
+_RECORD_FINDINGS = frozenset({"record", "keys", "item", "box", "letter", "letters", "witchcraft", "hidden_tally"})
+_FINDING_SORTS = {"item": ("search", "inquire"), "box": ("search", "inquire"),
+                  "letter": ("search",), "watch": ("watch",), "letters": ("letters",)}
 
 
 def _due_words(due, today):
@@ -640,10 +648,17 @@ def _finding_named(f, namer, conn=None):
         named["record"] = r
     if k in ("witness", "witness_unknown", "silent", "unmask") and r:
         named["source"] = nm(r)
-    if k in ("item", "box", "letter") and cs:      # a search's finds (C6b): who / item / coin / gist
-        named["who"] = nm(cs[0])
+    if k in ("item", "box", "letter"):             # a search or inquiry find: who / item / coin / gist
+        if cs:
+            named["who"] = nm(cs[0])
         if conn is not None:
             named.update(_search_refs(conn, k, r))
+    if k in ("witchcraft", "hidden_tally", "laundry", "quarrel", "poison_lead") and cs:
+        named["who"] = ", ".join(nm(c) for c in cs)
+    if k in ("witchcraft", "hidden_tally") and t:
+        named["item"] = t
+    if k == "poison_lead" and r:
+        named["record"] = r
     if k == "witness_unknown" and t:
         named["descriptor"] = t
     if k == "watch":        # C6b: c = who he was with, r = the places, t = the watched soul
@@ -833,7 +848,6 @@ def case_file(conn, pid, case_id):
     # PER MISSION (C6b): a finding shows once ITS mission's report reached him - officer + sort of work, and
     # never one dated on/after the start of a later mission of the same sort that has not been delivered
     _sort = {"search": "search", "watch": "watch", "read_letters": "letters"}
-    _fsort = {"item": "search", "box": "search", "letter": "search", "watch": "watch", "letters": "letters"}
     _dlv, _pend = [], []
     for m in ms:
         key = (m.get("officer_cid"), _sort.get(m.get("kind"), "inquire"), int(m.get("started_day") or 0))
@@ -843,9 +857,9 @@ def case_file(conn, pid, case_id):
             _pend.append(key)
 
     def delivered(f):
-        o, k, d = f.get("by") or "", _fsort.get(f.get("k"), "inquire"), int(f.get("d") or 0)
-        return any(x[0] == o and x[1] == k and x[2] <= d for x in _dlv) \
-            and not any(x[0] == o and x[1] == k and x[2] <= d for x in _pend)
+        o, sorts, d = f.get("by") or "", _FINDING_SORTS.get(f.get("k"), ("inquire",)), int(f.get("d") or 0)
+        return any(x[0] == o and x[1] in sorts and x[2] <= d for x in _dlv) \
+            and not any(x[0] == o and x[1] in sorts and x[2] <= d for x in _pend)
     found = [f for f in det.get("found") or [] if isinstance(f, dict) and f.get("k")]
     namer.prefetch([c for f in found for c in (f.get("c") or [])] + [f.get("by") or "" for f in found]
                    + [f.get("r") or "" for f in found if f.get("k") in ("witness", "witness_unknown", "silent", "unmask")]
@@ -1218,7 +1232,13 @@ def _suspects(conn, pid, case, found, namer, charged, heard=()):
         print(f"[cases_api] suspects cast skipped: {exc}")
     ids += [c for c in heard if c]
     for f in found:
-        if f.get("k") in ("suspect", "witness", "present", "keys", "item", "watch"):   # FR11a N12: never unmask
+        fk = f.get("k")
+        if fk == "watch":
+            wt = f.get("t") or f.get("who") or f.get("target") or ""
+            if wt:
+                ids.append(wt)
+            ids += list(f.get("c") or [])
+        elif fk in ("suspect", "witness", "present", "keys", "item", "witchcraft", "hidden_tally", "box", "laundry", "quarrel", "poison_lead"):   # FR11a N12: never unmask
             ids += list(f.get("c") or [])
     victims = {case.get("victim_id") or ""}
     try:
@@ -1610,8 +1630,6 @@ def has_new_evidence(conn, pid, case, accused_cid, crime, pre_doom=None):
               if m.get("kind") in ("inquire", "search", "watch", "read_letters")
               and m.get("case_id") == case_id and m.get("owner_pid") == pid]
         _sort = {"search": "search", "watch": "watch", "read_letters": "letters"}
-        _fsort = {"item": "search", "box": "search", "letter": "search",
-                  "watch": "watch", "letters": "letters"}
         pend = [(m.get("officer_cid"), _sort.get(m.get("kind"), "inquire"),
                  int(m.get("started_day") or 0))
                 for m in ms if m.get("state") in om.ACTIVE
@@ -1627,9 +1645,9 @@ def has_new_evidence(conn, pid, case, accused_cid, crime, pre_doom=None):
                 and not (f["k"] == "suspect" and not f.get("c"))
                 and not (f["k"] == "letters" and str(f.get("r") or "").strip() == "0")
                 and (f.get("by") or "") == mk[0]
-                and _fsort.get(f["k"], "inquire") == mk[1]
+                and mk[1] in _FINDING_SORTS.get(f["k"], ("inquire",))
                 and mk[2] <= int(f.get("d") or 0)
-                and not any(x[0] == mk[0] and x[1] == mk[1] and x[2] <= int(f.get("d") or 0)
+                and not any(x[0] == mk[0] and x[1] in _FINDING_SORTS.get(f["k"], ("inquire",)) and x[2] <= int(f.get("d") or 0)
                             for x in pend)
                 for f in found)
             if not has_f:
@@ -1832,7 +1850,7 @@ def pardon_case(conn, pid, case_id, now_min=None):
     if not res.get("ok"):
         return {"ok": False, "status": 400, "reason": res.get("reason") or "That punishment cannot be pardoned."}
     acc = case.get("accused_id") or ""
-    if info["kind"] == "hang" and acc:
+    if info["kind"] in ("hang", "stocks", "flog") and acc:
         try:
             from db import dungeon
             rec = ((dungeon.load_state(conn).get("p") or {}).get(acc) or {}) if dungeon.edge_of(conn, acc) else {}

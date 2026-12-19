@@ -87,6 +87,9 @@ _WORK_SITE_TYPES = {"barracks": ("Fortification",),
 
 SULLEN_LINE = "the knights sit sullen in the hall"
 AWAY_LINE = "some of the household knights are away from the hall on the lord's errands"
+MARSHAL_SKIM_MIN, MARSHAL_SKIM_SPAN = 0.08, 0.07    # 8-15% of monthly retinue/garrison wages
+_MARSHAL_ALIBI_LABELS = {"extra_watch": "Extra road watchmen", "lost_mounts": "Remounts and harness",
+                         "sick_pay": "Garrison sick-pay"}
 
 
 # ---------------------------------------------------------------------------
@@ -733,6 +736,26 @@ def assign(
 # The monthly step — charges, flags, consequences
 # ---------------------------------------------------------------------------
 
+def _marshal_wage_skim(conn, state, title, bill_d, ctx):
+    """Dishonest/Greedy Marshal pockets 8-15% of monthly retinue/garrison wages with a cover alibi."""
+    tid, holder = title.get("id") or "", title.get("holder") or title.get("holder_cid") or ""
+    if conn is None or int(bill_d or 0) <= 0 or not (tid and holder): return None
+    from db import finance_audit as fa, officer_missions as om
+    mcid = om.seat_holder(conn, holder, "marshal")
+    h01 = (ctx or {}).get("h01") or _h01
+    if not mcid or mcid == holder or fa.marshal_honest_of(conn, state, tid, mcid, h01, lord_cid=holder):
+        return None
+    d_ord = int((ctx or {}).get("day_ord") or _today_ord(conn) or 0)
+    if title.get("is_player") and fa.in_quiet_week(d_ord) and fa.quiet_seat(conn, d_ord)[0] == tid:
+        return None
+    mkey = str((ctx or {}).get("month_key") or f"{int((ctx or {}).get('year') or 1066):04d}-{int((ctx or {}).get('month') or 1):02d}")
+    skim_d = max(1, int(int(bill_d) * (MARSHAL_SKIM_MIN + MARSHAL_SKIM_SPAN * h01(f"marskim|{tid}|{mkey}"))))
+    alibi_k, alibi_t = fa.pick_alibi("marshal", tid, mkey, kind="wage_skim", h01=h01)
+    return {"cid": mcid, "pence": skim_d, "month_key": mkey, "alibi": alibi_k, "alibi_text": alibi_t,
+            "real_d": int(bill_d), "reported_d": int(bill_d) + skim_d, "kind": "wage_skim",
+            "office": "marshal", "label": _MARSHAL_ALIBI_LABELS.get(alibi_k, "Garrison upkeep")}
+
+
 def _roster_payees(conn, active_ros):
     """Per-knight monthly lance wage map `{cid: lance_wage}` for `active_ros`."""
     from db import knights
@@ -977,9 +1000,18 @@ def month_step(conn, state, title, ctx):
             (ctx or {}).get("day_ord") or (ctx or {}).get("month_key"),
         )
 
+    wage_base = max(0, charge - (DRILL_COST_M.get(m["drill"], 0) if ret > 0 else 0))
+    mskim = _marshal_wage_skim(conn, state, title, wage_base, ctx)
+    if mskim:
+        lines.append({"label": mskim["label"], "amount": -int(mskim["pence"]),
+                      "step": "retinue", "marshal_skim": mskim})
+        charge += int(mskim["pence"])
+
     flags = {"facts": facts}
     if ret > 0:
         flags["larder_days"] = larder_days
+    if mskim:
+        flags["marshal_skim"] = mskim
     if opinion_nudges:
         flags["opinion_nudges"] = opinion_nudges
     if audit_note:

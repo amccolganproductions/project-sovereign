@@ -380,6 +380,16 @@ def overlap_allowance(name_a, name_b):
     return FIT_TOL
 
 
+def pair_allowance(a, b):
+    """Shape-aware allowance: a faced seat may tuck under a board only when facing toward it."""
+    base = overlap_allowance(a.name, b.name)
+    if base == _TUCK and ((a.name in _SEATS and b.name in _BOARDS) or (b.name in _SEATS and a.name in _BOARDS)):
+        seat, board = (a, b) if a.name in _SEATS else (b, a)
+        if seat.r is None and (board.cx - seat.cx) * seat.ux + (board.cy - seat.cy) * seat.uy <= 0.0:
+            return FIT_TOL
+    return base
+
+
 def bounds_for(name, rect):
     """The bounds piece `name` is held to in `rect`: the inner wall faces
     (inner_bounds), or for a FLAT piece the room's outline."""
@@ -442,9 +452,8 @@ class Fitter:
 
     # -- the test ---------------------------------------------------------
     def clear_of(self, s, others):
-        name = s.name
         for o in others:
-            if penetration(s, o) > overlap_allowance(name, o.name):
+            if penetration(s, o) > pair_allowance(s, o):
                 return False
         return True
 
@@ -489,7 +498,14 @@ class Fitter:
         items = [it for it in items if it]
         if not items:
             return 0.0, 0.0, True
-        if self.group_fits(items):
+        base_shapes = []
+        for name, x, y, fc in items:
+            s = footprint(name, x, y, fc)
+            if not self.clear_of(s, base_shapes):
+                return 0.0, 0.0, False
+            base_shapes.append(s)
+        fits_at = lambda ox, oy: all(self.ok(Shape(s0.name, s0.cx + ox, s0.cy + oy, s0.ux, s0.uy, s0.hw, s0.hd, s0.r)) for s0 in base_shapes)
+        if fits_at(0.0, 0.0):
             return 0.0, 0.0, True
         x1, y1, x2, y2 = self.rect
         # The lattice is scaled to the room: a 1.8 m wall-walk stub whose one
@@ -506,7 +522,7 @@ class Fitter:
                 break
             for dx, dy in dirs:
                 ox, oy = dx * step * k, dy * step * k
-                if self.group_fits(items, ox, oy):
+                if fits_at(ox, oy):
                     return ox, oy, True
         return 0.0, 0.0, False
 

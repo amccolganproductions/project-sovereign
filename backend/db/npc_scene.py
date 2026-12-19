@@ -147,7 +147,12 @@ heard what came before her, and a line spoken low reaches her as the veil.
 import math
 import re
 import sys
+import threading
 import time
+
+GO_ARRIVAL_HOLD_MIN = 20
+_TURN_TLS = threading.local()
+_last_interrupted = None
 
 MAX_TURNS_EACH = 15     # then the scene is over, whatever was or was not said
 # HOW MANY MAY SPEAK IN ONE SCENE (phase 4: join_talk): the pair that opened it
@@ -543,6 +548,37 @@ TALK_STALE_S = 60.0
 
 def live():
     return _scene
+
+
+def was_interrupted_for(cid, room_id, now_min, *, sess=None):
+    """Return interrupted line ONLY if a real prior scene with `cid` in `room_id` was interrupted."""
+    if not cid or not room_id or (sess is not None and (not getattr(sess, "has_player", False) or len(getattr(sess, "history", ()) or ()) > 1)):
+        return None
+    rec = _last_interrupted
+    if rec and rec.get("room") == room_id and cid in (rec.get("cids") or ()) and 0 <= int(now_min or 0) - int(rec.get("at_min") or 0) <= 15:
+        return rec.get("line") or None
+    sc = _scene
+    if sc and sc.get("room") == room_id and cid in set(member_cids(sc)) and sc.get("lines") and not getattr(_TURN_TLS, "in_scene_gen", False):
+        st = _stage_flags(sc, len(sc["lines"]))
+        return next((ln for i, ln in enumerate(sc["lines"]) if not st[i]), None)
+    return None
+
+
+def _ensure_whisper_proximity(conn, sc, speaker_cid, target_cid, now_min, locations=None):
+    if not sc or sc.get("threshold"): return False
+    from db import body_truth as _bt_wp
+    return _bt_wp.ensure_whisper_proximity(conn, sc.get("room") or (locations or {}).get(speaker_cid), speaker_cid, [target_cid], now_min, sess=sc.get("sess"), locations=locations)
+
+
+def _record_scene_last_parley(sc, who_list, reason):
+    try:
+        from db import idle_engine as _ie_lp
+        at_min, cast, labels = int(sc.get("last_now_min") or sc.get("opened_min") or 0), members(sc), sc.get("labels") or {}
+        for who in who_list:
+            vm = labels.get(who["cid"]) or {}
+            partners = [vm.get(w["name"], w["name"]) for w in cast if w["cid"] != who["cid"] and w.get("name")]
+            _ie_lp._note(who["cid"])["last_parley"] = {"min": at_min, "how": reason or "the talk ended", "with": " and ".join(partners) if partners else "someone"}
+    except Exception: pass
 
 
 def members(sc=None):
@@ -1112,6 +1148,8 @@ def open_scene(conn, fort_id, a, b, room, now_min, opening=None, reason="",
         _scene["bystanders"] = _street_ears(conn, _scene, _scene["bystanders"], locations)
     except Exception as exc:
         print(f"[scene] street earshot at the opening skipped: {exc}")
+    if (tone in ("proposition", "recruit", "blackmail") or tell_deed) and _scene.get("bystanders"):
+        _ensure_whisper_proximity(conn, _scene, a["cid"], b["cid"], now_min, locations)
     # A scene that claims a soul ends any wait she held in the scene queue
     # (idle_engine.cancel_pending): both chairs. A queued scene's own drain
     # lifts its record BEFORE it calls here, so that one is not cut twice.
@@ -1377,11 +1415,17 @@ def close(reason="ended", conn=None):
     back an ending narration — which joins the transcript and both memories —
     plus the forced opinion/attraction stakes the reckoning must honour.
     """
-    global _scene
+    global _scene, _last_interrupted
     from parley_session import release_background
     if not _scene:
         return
     sc, sess = _scene, _scene["sess"]
+    _lines_cl = sc.get("lines") or []
+    _first_spoken = next((ln for i, ln in enumerate(_lines_cl) if not _stage_flags(sc, len(_lines_cl))[i]), None)
+    if (_interrupted(reason) or reason in LORD_HANDOVER_CLOSES) and _first_spoken:
+        _last_interrupted = {"room": sc.get("room"), "cids": set(member_cids(sc)), "line": _first_spoken, "at_min": int(sc.get("last_now_min") or sc.get("opened_min") or 0)}
+    elif _last_interrupted and _last_interrupted.get("room") == sc.get("room"):
+        _last_interrupted = None
     print(f"[scene] {sc['a']['name']} and {sc['b']['name']}: {reason} "
           f"({len(sess.history)} lines)")
     if sc.get("door_play"):
@@ -1670,6 +1714,8 @@ def close(reason="ended", conn=None):
     # so the LTM summary of THIS talk lands before it is read.
     for who in members(sc):
         _cool_down(sc, who)
+    if int(sc.get("real_lines") or 0) >= 1 and reason not in LORD_HANDOVER_CLOSES:
+        _record_scene_last_parley(sc, members(sc), reason)
 
     # A bite's scene (V9) barred the two from meeting while it ran; the bar
     # ends with the talk. Its identity masks stay until the next scene opens
@@ -3250,12 +3296,29 @@ def _remember_talk(sc, who, present_ids):
         return
     vm = (sc.get("labels") or {}).get(who["cid"]) or {}
     if vm:
-        heard = [(vm.get(n0, n0), t0) for n0, t0 in heard]
+        _cid_by_nm = {x["name"]: x["cid"] for x in list(members(sc)) + list(sc.get("bystanders") or ())
+                      if isinstance(x, dict) and x.get("name") and x.get("cid")}
+        try:
+            from db import when as _when_rm
+            _stamped = []
+            for n0, t0 in heard:
+                if not _when_rm.speaker_id_of(t0) and _cid_by_nm.get(n0):
+                    t0 = _when_rm.said(t0, speaker_id=_cid_by_nm[n0])
+                _stamped.append((vm.get(n0, n0), t0))
+            heard = _stamped
+        except Exception:
+            heard = [(vm.get(n0, n0), t0) for n0, t0 in heard]
+    _actual = list(dict.fromkeys([c for c in (sc.get("line_by") or ()) if c] + [who["cid"]]))
+    try:
+        import parley_turn as _pt_rm
+        if (_sp_rm := _pt_rm.speaker_ids_from_turns(getattr(m, "conn", None), sess.witnessed.get(who["cid"]) or [], candidate_ids=present_ids)):
+            _actual = list(dict.fromkeys(_sp_rm + [who["cid"]]))
+    except Exception: pass
     try:
         import threading
 
         def _start_mem(_who=who, _heard=list(heard),
-                       _pair=list(present_ids)):
+                       _pair=list(_actual)):
             threading.Thread(
                 target=m.generate_single_character_memory,
                 args=(_who["cid"], _who["name"], "", _heard, _pair),
@@ -3410,61 +3473,47 @@ def _lord_took(conn, sc, parley_members, speaker=None):
     return "scene:interrupted"
 
 
-def _teach_tell_deed(conn, sc, speaker, others, line, seen, low, player_id, now_min):
-    """The errand's deed is TAUGHT when the walker actually speaks (the opening, or
-    the first line a generated turn gives them): the recipient learns it 'told',
-    and a public clean deed spoken aloud reaches the room. One lane for both."""
-    if not (sc.get("tell_deed") and line):
-        return
-    _did_go = sc.get("tell_deed")
-    _from_go = sc.get("tell_from") or speaker["cid"]
-    sc["tell_deed"] = None
-    sc["tell_from"] = None
+def _teach_tell_deed(conn, sc, speaker, others, line, seen, low, player_id, now_min, *, deed_ids=None):
+    """Teach errand `tell_deed` and/or structured `tell` acts to listeners via deeds.learn."""
+    if not line: return []
+    todo = []
+    if deed_ids is None:
+        if sc.get("tell_deed"):
+            todo.append((sc["tell_deed"], sc.get("tell_from") or speaker["cid"], True))
+            sc["tell_deed"] = sc["tell_from"] = None
+    else:
+        todo = [(_did, speaker["cid"], False) for _did in dict.fromkeys(d for d in deed_ids if d)]
+    if not todo: return []
+    taught_any = []
     try:
         from db import deeds as _dd_go, word_spread as _ws_go
-        _taught_go = []
-        for _o in others:
-            if _o.get("cid"):
-                _dd_go.learn(conn, _o["cid"], _did_go, "told", now_min,
-                             queue=False, source=_from_go)
-                _taught_go.append(_o["cid"])
-        if _taught_go:
-            # a lapsed hush told is a broken confidence (W4b)
-            _ws_go.on_told_by(conn, _from_go, _did_go, now_min)
-        _d_go = _dd_go.get(conn, _did_go)
-        _pub_go = _ws_go._publicity(_d_go) if _d_go else ""
-        _public_clean = bool(
-            _d_go and _pub_go == "public"
-            and not _ws_go._is_crime_side(
-                _d_go, _pub_go, _dd_go.is_shameful(_d_go))
-        )
-        if _public_clean and not low:
-            for _b in (sc.get("bystanders") or ()):
-                if _b.get("cid") and _b["cid"] not in _taught_go:
-                    _dd_go.learn(conn, _b["cid"], _did_go, "told", now_min,
-                                 queue=False, source=speaker["cid"])
-                    _taught_go.append(_b["cid"])
-            if seen and player_id and player_id not in _taught_go:
-                _dd_go.learn(conn, player_id, _did_go, "told", now_min,
-                             queue=False, source=speaker["cid"])
-                _taught_go.append(player_id)
-        if _taught_go:
-            _cast_rows = _dd_go.cast_bulk(conn, [_did_go]).get(_did_go, [])
-            _cast_ids = list({c for c, _ in _cast_rows})
-            if _cast_ids:
-                _kn = {
-                    (r[0], r[1]) for r in _ws_go._rows(
-                        conn,
-                        "MATCH (a:Character)-[:KNOWS_NAME]->(b:Character) "
-                        "WHERE a.id IN $hs AND b.id IN $cs RETURN a.id, b.id",
-                        {"hs": _taught_go, "cs": _cast_ids})
-                }
-                _name_todo = []   # _queue_cast_names appends
-                for _hc in _taught_go:
-                    _ws_go._queue_cast_names(_hc, _cast_rows, _kn, _name_todo)
-                _ws_go._flush_names(conn, _name_todo, now_min)
+        other_cids = [c for c in dict.fromkeys((o["cid"] if isinstance(o, dict) else o) for o in (others or ()) if o) if c and c != speaker["cid"]]
+        by_cids = [b["cid"] for b in (sc.get("bystanders") or ()) if isinstance(b, dict) and b.get("cid") and b["cid"] != speaker["cid"]]
+        for _did_go, _from_go, _is_errand in todo:
+            _hearers = list(other_cids)
+            if not low:
+                _allow_by = True
+                if _is_errand:
+                    _d_go = _dd_go.get(conn, _did_go)
+                    _pub_go = _ws_go._publicity(_d_go) if _d_go else ""
+                    _allow_by = bool(_d_go and _pub_go == "public" and not _ws_go._is_crime_side(_d_go, _pub_go, _dd_go.is_shameful(_d_go)))
+                if _allow_by:
+                    _hearers.extend(c for c in by_cids if c not in _hearers)
+                    if seen and player_id and player_id not in _hearers and player_id != speaker["cid"]: _hearers.append(player_id)
+            if not _hearers: continue
+            for _hc in _hearers:
+                _dd_go.learn(conn, _hc, _did_go, "told", now_min, queue=False, source=(_from_go if _hc in other_cids else speaker["cid"]))
+            _ws_go.on_told_by(conn, _from_go, _did_go, now_min); taught_any.append(_did_go)
+            _crows = _dd_go.cast_bulk(conn, [_did_go]).get(_did_go, [])
+            _cids = list({c for c, _ in _crows})
+            if _cids:
+                _kn = {(r[0], r[1]) for r in _ws_go._rows(conn, "MATCH (a:Character)-[:KNOWS_NAME]->(b:Character) WHERE a.id IN $hs AND b.id IN $cs RETURN a.id, b.id", {"hs": _hearers, "cs": _cids})}
+                _ntodo = []
+                for _hc in _hearers: _ws_go._queue_cast_names(_hc, _crows, _kn, _ntodo)
+                _ws_go._flush_names(conn, _ntodo, now_min)
     except Exception as _gex:
-        print(f"[scene] opening tell_deed skipped: {_gex}")
+        print(f"[scene] tell_deed propagation skipped: {_gex}")
+    return taught_any
 
 
 def _speak_opening(conn, sc, speaker, line, now_min, locations, player_id,
@@ -3486,13 +3535,16 @@ def _speak_opening(conn, sc, speaker, line, now_min, locations, player_id,
     # bf1107 E-IDLE-3: a blackmail opening is spoken low before ears too (the
     # shakedown is as private as a proposition or a recruitment).
     _low_open = bool(sc.get("tone") in ("proposition", "recruit", "blackmail") and sc.get("bystanders")) or getattr(sc["sess"], "whispering", False)
+    if _low_open and others and not _ensure_whisper_proximity(conn, sc, speaker["cid"], others[0]["cid"], now_min, locations):
+        _low_open = False
+    if hasattr(sc["sess"], "set_voice"):
+        sc["sess"].set_voice(speaker["cid"], _low_open)
     _op_voice = "whisper" if _low_open and not (line.startswith("*") and line.endswith("*") and '"' not in line) else None
-    if _op_voice:
-        try:
-            from db import when as _when
-            line = _when.said(line, _when.current_abs(), voice=_op_voice)
-        except Exception:
-            pass
+    try:
+        from db import when as _when
+        line = _when.said(line, _when.current_abs(), voice=_op_voice, speaker_id=speaker["cid"])
+    except Exception:
+        pass
     sc["sess"].history.append((speaker["name"], line))
     _top_up_hist(sc, _seen_open, player_id)
     for who in cast:
@@ -4006,6 +4058,12 @@ def _arrive(conn, sc, locations, player_id, now_min):
     sc["walk"] = None
     for cid in (w["leader"], w["follower"]):
         _drop_walk_goto(conn, cid, now_min, arrived=True)
+        try:
+            from db import order_engine as _oe_ar
+            if _oe_ar.active_order(conn, cid, now_min) is None:
+                _oe_ar.set_self_order(conn, cid, w["to"], w["name"], GO_ARRIVAL_HOLD_MIN, now_min, why=f"walked to {w['name']}", origin="spoke", live_self_orders=0)
+                _oe_ar.mark_arrived(conn, cid, now_min)
+        except Exception: pass
     sc["room"] = w["to"]
     # bf1107 B-SCENE-2: the intimate hold set down for the walk comes back on
     # arrival, between the two, in the room they walked to.
@@ -4647,12 +4705,11 @@ def _advance_gen(conn, fort_id, locations, roster, player_id, events_out,
     # A name given mid-scene is a label earned (F3): while any side still
     # reads the other as a coat and a bearing, re-ask the ledger each line
     # so an introduction unmasks the very next prompt.
-    if sc.get("labels"):
-        try:
-            sc["labels"] = _label_maps_for(conn, members(sc))
-            sc["sess"].label_maps = sc["labels"]
-        except Exception:
-            pass
+    try:
+        sc["labels"] = _label_maps_for(conn, members(sc))
+        sc["sess"].label_maps = sc["labels"]
+    except Exception:
+        pass
 
     # A date's directive is per-SOUL and scene-stable: the courter is handed
     # their suit, the courtee their situation, each on their own cached side.
@@ -4689,12 +4746,17 @@ def _advance_gen(conn, fort_id, locations, roster, player_id, events_out,
     # which is how a proposition landed in front of a handmaid.
     if locations:
         sc["bystanders"] = _ears_now(conn, sc, locations)
-    _ears = ", ".join(w["name"] for w in (sc.get("bystanders") or [])
-                      if w.get("name"))
-    if _ears:
-        _earshot = (" Within earshot, and hearing every unwhispered word: "
-                    + _ears + ".")
-        extra = (extra + _earshot) if extra else _earshot.lstrip()
+    _by_list = [w for w in (sc.get("bystanders") or []) if w.get("cid") and w.get("name")]
+    if _by_list:
+        _faces_by = faces_seen_by(conn, speaker["cid"], [w["cid"] for w in _by_list])
+        if (_ears := ", ".join(label_list([_faces_by.get(w["cid"], {"label": w["name"], "known": True}) for w in _by_list]))):
+            _earshot = " Within earshot, and hearing every unwhispered word: " + _ears + "."
+            extra = (extra + _earshot) if extra else _earshot.lstrip()
+    if extra and (_vm_ex := (sc.get("labels") or {}).get(speaker["cid"]) or {}):
+        try:
+            from db import name_knowledge as _nk_ex
+            if (_pairs_ex := [(k, v) for k, v in _vm_ex.items() if k and v and k != v]): extra = _nk_ex._sub_names(extra, _pairs_ex)
+        except Exception: pass
 
     # WAS HE IN THE ROOM FOR THIS LINE. Asked ONCE, before the call: the LLM
     # takes real seconds and he may walk out during them, but the line belongs
@@ -4760,6 +4822,14 @@ def _advance_gen(conn, fort_id, locations, roster, player_id, events_out,
     if _bar:
         _walk_note = (_walk_note or "") + _bar
         sc["barred_note"] = None
+    try:
+        from db import body_truth as _bt_sp
+        if (_rm_sp := sc.get("room")):
+            _tr_sp, _ = _bt_sp.resolve_room(conn, _rm_sp, [speaker["cid"], other["cid"]], now_min, sess=sc["sess"], locations=locations, write=False)
+            if (_cue_sp := _bt_sp.proximity_cues(_tr_sp, speaker["cid"]).get(other["cid"], "")):
+                _onm_sp = ((sc.get("labels") or {}).get(speaker["cid"]) or {}).get(other["name"], other["name"])
+                _walk_note = (_walk_note or "") + f"SPATIAL NOTE: {_onm_sp} is {_cue_sp}.\n"
+    except Exception: pass
 
     # THE BUDGET IS TOLD (BUDGET_FIRST / _LEFT / _LAST): this speaker's lines in
     # the talk, off the scene's real counters. A SEPARATE keyword from the
@@ -4814,7 +4884,11 @@ def _advance_gen(conn, fort_id, locations, roster, player_id, events_out,
         # and when it lands - so it is asked again here.
         _seen_now = _player_sees(locations, player_id, conn, [speaker["cid"]])
     else:
-        turn = _pt.resolve_turn(*_rt_args, **_rt_kw)
+        _TURN_TLS.in_scene_gen = True
+        try:
+            turn = _pt.resolve_turn(*_rt_args, **_rt_kw)
+        finally:
+            _TURN_TLS.in_scene_gen = False
 
     # resolve_turn appended this turn's entries to `sess.history` ITSELF, and
     # the line below may yet be dropped (echo, fallback speech, a scene closed
@@ -4953,49 +5027,12 @@ def _advance_gen(conn, fort_id, locations, roster, player_id, events_out,
                                         [player_id])
             except Exception as exc:
                 print(f"[scene] voice hook skipped: {exc}")
-        _tells = [d for d in (turn.get("tells") or ()) if d]
+        _tells = list(dict.fromkeys([d for d in (turn.get("tells") or ()) if d] + [
+            _ta["deed_id"] for _ta in (turn.get("actions") or ())
+            if isinstance(_ta, dict) and _ta.get("verb") == "tell" and _ta.get("deed_id") and _ta.get("ok", True)]))
         if _tells:
-            try:
-                from db import deeds as _deeds_gt, word_spread as _ws_gt
-                _hearers_t = [c for c in members(sc)
-                              if c and c != speaker["cid"]]
-                if not sc["sess"].whispering:
-                    for _b in sc.get("bystanders") or ():
-                        if (_b["cid"] not in _hearers_t
-                                and _b["cid"] != speaker["cid"]):
-                            _hearers_t.append(_b["cid"])
-                    if (_seen_now and player_id
-                            and player_id not in _hearers_t
-                            and player_id != speaker["cid"]):
-                        _hearers_t.append(player_id)
-                if _hearers_t:
-                    _inv_t = _deeds_gt.cast_bulk(conn, _tells)
-                    _kname_t = {
-                        (r[0], r[1]) for r in _ws_gt._rows(
-                            conn,
-                            "MATCH (a:Character)-[:KNOWS_NAME]->(b:Character) "
-                            "WHERE a.id IN $hs RETURN a.id, b.id",
-                            {"hs": _hearers_t})
-                    }
-                    _ntodo_t = []
-                    _seen_dids = set()
-                    for _td in _tells:
-                        if _td in _seen_dids:
-                            continue
-                        _seen_dids.add(_td)
-                        _crows_t = _inv_t.get(_td, ())
-                        for _h in _hearers_t:
-                            _deeds_gt.learn(conn, _h, _td, "told", now_min,
-                                            queue=False,
-                                            source=speaker["cid"])
-                            _ws_gt._queue_cast_names(
-                                _h, _crows_t, _kname_t, _ntodo_t)
-                        if _hearers_t:
-                            _ws_gt.on_told_by(conn, speaker["cid"], _td,
-                                              now_min)
-                    _ws_gt._flush_names(conn, _ntodo_t, now_min)
-            except Exception as _gtx:
-                print(f"[scene] turn tells skipped: {_gtx}")
+            _teach_tell_deed(conn, sc, speaker, [w for w in members(sc) if w["cid"] != speaker["cid"]],
+                             line, _seen_now, bool(sc["sess"].whispering), player_id, now_min, deed_ids=_tells)
         try:
             from db.idle_engine import _log_lane, scene_acts_words
             # bf1107b P5 (user 11-07: "do they actually do actions?"): the
@@ -5085,12 +5122,13 @@ def _advance_gen(conn, fort_id, locations, roster, player_id, events_out,
         # its cue): the talk stays open for the other's answering line, then closes.
         return "scene:line"
     if turn.get("leave_room") or turn.get("end_parley_requested"):
-        # With three or more speaking, a farewell is the SPEAKER's: they leave
-        # and the talk goes on; with two it closes, as it always did.
-        # W4-fix (A2/N1): a physical walk-out (leave_room) closes a two-person
-        # scene as an interruption ("they parted", in INTERRUPTED_CLOSES) so no
-        # hour abed pins the leaver or leaves the partner bare; a stationary
-        # farewell (end_parley_requested without leave_room) keeps its own end.
+        if turn.get("leave_room") and (_go_lv := _proposal_of(turn)) and _go_lv.get("to") and _go_lv["to"] != sc.get("room"):
+            try:
+                from db import idle_engine as _ie_gl, order_engine as _oe_gl
+                _gnm = _go_lv.get("name") or _place_name(conn, _go_lv["to"])
+                _oe_gl.set_self_order(conn, speaker["cid"], _go_lv["to"], _gnm, GO_ARRIVAL_HOLD_MIN, now_min, why=f"went to {_gnm}", origin="spoke", live_self_orders=0)
+                _ie_gl.depart_after_parley(conn, speaker["cid"], now_min, locations=locations, dest=_go_lv["to"])
+            except Exception: pass
         if _depart(conn, sc, speaker["cid"], "they took their leave"):
             return "scene:left"
         if turn.get("leave_room"):
@@ -5173,11 +5211,13 @@ class SceneJob:
 
     def run(self, _evs=None):
         self.t_start = time.monotonic()
+        _TURN_TLS.in_scene_gen = True
         try:
             self.result = self.req.call(self.plan)
         except BaseException as exc:   # surfaced to the commit, never lost
             self.error = exc
         finally:
+            _TURN_TLS.in_scene_gen = False
             self.t_done = time.monotonic()
             self.done = True
             cb = self.on_done
@@ -5463,7 +5503,7 @@ def room_exchange(room_id, conn=None, player_id=None):
     names on its own account: words through wood have no faces).
     """
     sc = _scene
-    if not sc or not room_id or room_id not in scene_rooms(sc) \
+    if getattr(_TURN_TLS, "in_scene_gen", False) or not sc or not room_id or room_id not in scene_rooms(sc) \
             or not sc.get("lines"):
         return None
     # A lowered voice is heard only by the two heads bent together — the lord

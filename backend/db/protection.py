@@ -21,8 +21,8 @@ no one else qualifies (he kneels to a shield against that man, not to the man), 
 a lower chance (kneeling to the bully is submission).
 
 Choices (named in the report):
-  * The PLAYER never swears (his tops are skipped) and is never the protector: a
-    player-facing offer of protection is out of scope (OPEN_ITEMS).
+  * The PLAYER never swears (his tops are skipped). When a pressured neighbour picks the player
+    as protector, a `protection_offer` diplomatic instrument is sent instead of silent `swear()`.
   * A man who LEADS an attack, or is an ally in any open war, does not swear. A man who is
     only a DEFENDER may: his defensive wars end in a WHITE peace (war_engine._make_peace with
     an empty basket: truce, hosts home, no terms) - he has put himself under a protector, the
@@ -55,6 +55,8 @@ EMPTY_CHEST_FRAC = 0.25        # a chest under this share of war_engine.war_ches
 SUBMISSION_MULT = 0.5          # kneeling to the man he fears or who raided him
 P_MAX = 0.6
 PRIDE_DIV = 150.0              # pride -100..100 -> chance x (1 - pride/150), 0.3..1.5
+OFFER_KIND, REFUSAL_COOLDOWN_DAYS = "protection_offer", 180
+BORDER_FRICTION_OPINION, DE_JURE_FRICTION_OPINION, PROTECTED_OPINION, REFUSE_OPINION = -15, -10, 10, -5
 
 
 def h01(key):
@@ -168,8 +170,7 @@ def assess(conn, ctx, wars, tid, borders, player_cids, vals, day_ord, player_tid
             raids += 1
             raiders.add(atk)
     nbrs = sorted(n for n in borders.get(ctx.realm_top(tid), ()) | borders.get(tid, set())
-                  if n != tid and _tier(ctx, n) > my_tier and ctx.ruler_of(n)
-                  and ctx.ruler_of(n) not in player_cids)
+                  if n != tid and _tier(ctx, n) > my_tier and ctx.ruler_of(n))
     from db import war_catalog
     my_str = max(1, ctx.strength(tid))
     ratio = 0.0
@@ -328,17 +329,103 @@ def run(conn, day_ord=None):
             continue
         key = a["key"]
         for prot in a["protectors"]:
+            if ctx.ruler_of(prot) in player_cids:
+                if _has_open_offer(conn, tid, prot): break
+                if _refusal_until(conn, tid, prot) > day_ord: continue
+                if key(prot)[0] and h01(f"protector_submit|{tid}|{mkey}") >= SUBMISSION_MULT: break
+                send_protection_offer(conn, ctx, a, prot, day_ord); break
             sub = key(prot)[0]
-            if sub:
-                if h01(f"protector_submit|{tid}|{mkey}") >= SUBMISSION_MULT:
-                    break                              # the only shield is the bully: not this month
-            # a defender may not kneel to a man who is attacking him (already filtered as a foe)
+            if sub and h01(f"protector_submit|{tid}|{mkey}") >= SUBMISSION_MULT:
+                break                              # the only shield is the bully: not this month
             ev = swear(conn, ctx, a, prot, day_ord)
             if ev:
                 out.append(ev)
-                # the world has changed: the next candidate reads a fresh picture
-                ctx = war_engine.WarContext(conn, day_ord)
-                wars = war_engine.active_wars(conn)
+                ctx, wars = war_engine.WarContext(conn, day_ord), war_engine.active_wars(conn)
                 borders = _borders(ctx)
             break
     return out
+
+
+# ------------------------------------------------ player protection offers (OI-2180)
+
+def _refusal_until(conn, tid, prot):
+    try: from db import finance_engine as fe; return int(((fe._load_state(conn).get("protection_refused") or {}).get(f"{tid}|{prot}")) or 0)
+    except Exception: return 0
+
+def _record_refusal(conn, tid, prot, day_ord):
+    from db import finance_engine as fe
+    st = fe._load_state(conn)
+    st["protection_refused"] = {**{k: int(v) for k, v in (st.get("protection_refused") or {}).items() if int(v or 0) > int(day_ord)},
+                                f"{tid}|{prot}": int(day_ord) + REFUSAL_COOLDOWN_DAYS}
+    fe._save_state(conn, st)
+
+def _has_open_offer(conn, tid, prot):
+    try:
+        from db import diplomacy as dp
+        return any(i.get("kind") == OFFER_KIND and i.get("state") in ("riding", "arrived") and i.get("from_title") == tid and i.get("to_title") == prot
+                   for i in (dp.load_state(conn).get("instruments") or {}).values())
+    except Exception: return False
+
+def is_offer_stale(conn, inst):
+    """True when the offered title is no longer an independent holding of its sender or protector changed."""
+    p, vcid, pcid = inst.get("payload") or {}, str(inst.get("from_cid") or ""), str(inst.get("to_cid") or "")
+    tid, prot = str(p.get("vassal_tid") or inst.get("from_title") or ""), str(p.get("protector_top") or inst.get("to_title") or "")
+    from db import lieges
+    if not (tid and prot and vcid and pcid) or lieges.holder_of(conn, tid) != vcid or lieges.holder_of(conn, prot) != pcid: return True
+    return bool(_rows(conn, "MATCH (:TitleNode {id: $t})-[:DE_FACTO_VASSAL_OF]->(l:TitleNode) RETURN l.id ORDER BY l.id LIMIT 1", {"t": tid}))
+
+def send_protection_offer(conn, ctx, a, prot, day_ord, *, immediate=False):
+    """Queue a `protection_offer` diplomatic letter to the player instead of silent swear()."""
+    from db import diplomacy as dp
+    tid, vcid, pcid = a["tid"], a["ruler"], ctx.ruler_of(prot)
+    if not (tid and vcid and pcid and prot): return None
+    trow = _rows(conn, "MATCH (t:TitleNode {id: $t}) RETURN coalesce(t.name, t.id)", {"t": tid})
+    pl = {"vassal_tid": tid, "vassal_cid": vcid, "vassal_title_name": str(trow[0][0]) if trow else tid,
+          "protector_top": prot, "triggers": list(a.get("triggers") or []), "raiders": sorted(a.get("raiders") or ()),
+          "defender_war_ids": [w["id"] for w in (a.get("defender_wars") or []) if w.get("id")], "p": float(a.get("p") or 0.0)}
+    inst = dp.send(conn, OFFER_KIND, vcid, pcid, pl, int(day_ord), from_title=tid, to_title=prot, immediate=immediate)
+    dp.after_commit(conn, inst.get("letters") or []); return inst
+
+def _narrate_protection_offer(conn, inst):
+    from db import diplomacy as dp
+    p, who = inst.get("payload") or {}, dp.label_of(conn, dp.player_id(conn), inst.get("from_cid"))
+    tname = str(p.get("vassal_title_name") or dp._title_name(conn, inst.get("from_title")) or "their holding")
+    tr = ", ".join(str(x).replace("_", " ") for x in (p.get("triggers") or ()) if x)
+    return f"{who} of {tname} begs to swear fealty under your banner for protection" + (f" ({tr})." if tr else ".")
+
+def _arrive_protection_offer(conn, inst, _day):
+    if is_offer_stale(conn, inst): inst["state"], inst["void_why"] = "void", "moot"
+    return []
+
+def _on_answer_protection_offer(conn, inst, choice, day):
+    from db import diplomacy as dp, feudal_dues as fd, war_engine as we
+    p, day, vcid, pcid = inst.get("payload") or {}, int(day), str(inst.get("from_cid") or ""), str(inst.get("to_cid") or "")
+    tid, prot = str(p.get("vassal_tid") or inst.get("from_title") or ""), str(p.get("protector_top") or inst.get("to_title") or "")
+    who, tname = dp.label_of(conn, pcid, vcid), str(p.get("vassal_title_name") or dp._title_name(conn, tid) or tid)
+    if choice == "refuse":
+        _record_refusal(conn, tid, prot, day); fd._bump_opinion(conn, vcid, pcid, REFUSE_OPINION)
+        line = f"You refuse {who}'s plea for protection; {tname} stands alone."
+        return [{"line": line}, {"sender": pcid, "recipient": vcid, "body": line, "intent": "news", "deliver": "out"}]
+    ctx, wars = we.WarContext(conn, day), we.active_wars(conn)
+    if tid in ctx._liege or ctx.ruler_of(tid) != vcid or ctx.ruler_of(prot) != pcid or _tier(ctx, prot) <= _tier(ctx, tid):
+        return [{"line": f"{tname} is no longer free to swear fealty under your banner."}]
+    def_wars = [w for w in wars if w.get("defender_title") == tid]
+    if any(prot in (set(we.side_tops(w, "attacker")) | set(ctx.members(w["attacker_title"]))) for w in def_wars):
+        return [{"refused": True, "line": f"You stand at war against {tname}; they cannot kneel under your banner now."}]
+    ev = swear(conn, ctx, {"tid": tid, "ruler": vcid, "defender_wars": def_wars, "triggers": list(p.get("triggers") or []), "p": float(p.get("p") or 0.0)}, prot, day)
+    if not ev: return [{"refused": True, "line": "The oath could not be sworn while their war stands unsettled."}]
+    rivals = set(p.get("raiders") or ()) | {w["attacker_title"] for w in def_wars if w.get("attacker_title")}
+    for rt in sorted(rivals):
+        if (rc := ctx.ruler_of(rt)) and rc not in (pcid, vcid): fd._bump_opinion(conn, rc, pcid, BORDER_FRICTION_OPINION)
+    for dj in _dj_chain_tops(ctx, tid):
+        if dj != prot and dj not in rivals and (dc := ctx.ruler_of(dj)) and dc not in (pcid, vcid): fd._bump_opinion(conn, dc, pcid, DE_JURE_FRICTION_OPINION)
+    fd._bump_opinion(conn, vcid, pcid, PROTECTED_OPINION)
+    line = f"{who} kneels and swears fealty for {tname} under your banner."
+    return [{"line": line}, {"sender": pcid, "recipient": vcid, "body": line, "intent": "news", "deliver": "out"}]
+
+def register_kinds():
+    from db import diplomacy as dp
+    dp.register_kind(OFFER_KIND, arrive=_arrive_protection_offer,
+                     answers=lambda _i: [{"id": "accept", "label": "Accept vassal"}, {"id": "refuse", "label": "Refuse"}],
+                     on_answer=_on_answer_protection_offer, narrate=_narrate_protection_offer)
+register_kinds()

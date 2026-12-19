@@ -528,13 +528,14 @@ def attach_player_betray_offer(conn, letter: dict, offer: dict, pid: str, now_mi
 
 
 def answer_betray_offer(conn, pid: str, letter_id: str, answer: str, body: str = "", now: int = 0,
-                        purse_choice: str = "privy") -> dict:
+                        purse_choice: str = "privy", reply_letter_id: str = "") -> dict:
     """post_api's door for the lord's chip on a sold-secret offer: 'pay' | 'spurn' | 'expose' (see answer_offer)."""
     from db import post_engine
     lt = post_engine.load_letter(conn, str(letter_id or ""))
     if not lt or not lt.get("betray_offer"):
         return {"ok": False, "reason": "not_an_offer"}
-    return answer_offer(conn, lt, pid, str(answer or ""), _now(conn, now), purse_choice)
+    return answer_offer(conn, lt, pid, str(answer or ""), _now(conn, now), purse_choice,
+                        note=str(body or ""), reply_letter_id=str(reply_letter_id or ""))
 
 
 def _plot_of(conn, blob: dict) -> dict | None:
@@ -692,19 +693,23 @@ def _land_coin(conn, ep, amount: int, key: str, day: int) -> int:
     return int(purse.transfer(conn, None, ep, amount, "betray escrow home", key=key, day_ord=day) or 0)
 
 
-def _send_pay_letter(conn, blob: dict, payer: str, src, now_min: int, *, packet_for_buyer: bool = False) -> str:
+def _send_pay_letter(conn, blob: dict, payer: str, src, now_min: int, *, packet_for_buyer: bool = False,
+                     note: str = "", reply_letter_id: str = "") -> str:
     """The payment rides back as a letter (instrument). The price is ESCROWED with it at the seal (it leaves `src` now,
     lands in the seller's purse when the letter lands, comes home if it is returned or lost); a purse that cannot cover
-    it seals nothing. To the player a plain terms line; between two souls a sealed packet. -> the letter id or ''."""
+    it seals nothing. When `reply_letter_id` is given (player composed reply), tag that letter instead of minting a second."""
     from db import post_engine
     seller = str(blob.get("seller_cid") or "")
     amount = int(blob.get("price_d") or 0)
     plot_id = str(blob.get("plot_id") or "")
     if amount > 0 and _escrow_take(conn, src, amount, plot_id, int(now_min) // 1440) < amount:
         return ""
-    body = f"Paid: {amount}d for the page you sent." if seller == _player_id(conn) else ""
-    lid = post_engine.create_letter(conn, payer, seller, body, intent="reply", signed=True, origin="instrument",
-                                    reply_to=str(blob.get("offer_letter_id") or ""), sent_minute=int(now_min) or None)
+    if reply_letter_id:
+        lid = str(reply_letter_id)
+    else:
+        body = note.strip() or (f"Paid: {amount}d for the page you sent." if seller == _player_id(conn) else "")
+        lid = post_engine.create_letter(conn, payer, seller, body, intent="reply", signed=True, origin="instrument",
+                                        reply_to=str(blob.get("offer_letter_id") or ""), sent_minute=int(now_min) or None)
     if not lid:
         if amount > 0:
             from db import purse
@@ -851,7 +856,7 @@ def _send_full_packet(conn, pay: dict, now_min: int) -> str:
 
 
 def answer_offer(conn, offer_letter: dict, player_id: str, choice: str, now_min: int,
-                 purse_choice: str = "privy") -> dict:
+                 purse_choice: str = "privy", note: str = "", reply_letter_id: str = "") -> dict:
     """The player's answer to a sold-secret offer put to him by letter (a chip, never a typed line):
       pay    - the price is escrowed with his payment letter at the seal, from his privy purse (default) or his
                treasury (`purse_choice` 'privy' | 'treasury'); it lands with the letter and the seller's full packet
@@ -878,16 +883,19 @@ def answer_offer(conn, offer_letter: dict, player_id: str, choice: str, now_min:
         if plot and plot["state"] in LIVE:
             _merge(conn, plot["id"], outcome="spurned")
             plots.set_state(conn, plot["id"], "failed", now_min=now_min)
-        res = {"ok": True, "outcome": "spurned"}
+        res = {"ok": True, "outcome": "spurned", "letter_id": str(reply_letter_id or "")}
     elif choice == "expose":
         if plot and plot["state"] in LIVE:
             plots.set_state(conn, plot["id"], "exposed", now_min=now_min)
         try:
             from db import deeds, blackmail
-            deeds.learn(conn, player_id, str(offer.get("sold_deed_id") or ""), "letter", now_min, queue=False)
-            lid = blackmail.send_exposure_letter(conn, player_id, str(offer.get("target_cid") or ""),
-                                                 str(offer.get("sold_deed_id") or ""), now_min,
-                                                 press_against=str(offer.get("seller_cid") or ""))
+            sdid = str(offer.get("sold_deed_id") or "")
+            deeds.learn(conn, player_id, sdid, "letter", now_min, queue=False)
+            if reply_letter_id:
+                _letter_blob_tag(conn, str(reply_letter_id), deed_ids=[sdid] if sdid else [], blackmail_exposure=sdid, blackmail_reply="bm_exposure", blackmail_against=str(offer.get("seller_cid") or ""))
+                lid = str(reply_letter_id)
+            else:
+                lid = blackmail.send_exposure_letter(conn, player_id, str(offer.get("target_cid") or ""), sdid, now_min, press_against=str(offer.get("seller_cid") or ""))
         except Exception as exc:
             print(f"[plot_betray] expose skipped: {exc}")
             lid = ""
@@ -909,7 +917,7 @@ def answer_offer(conn, offer_letter: dict, player_id: str, choice: str, now_min:
         if _balance(conn, src) < price:
             return {"ok": False, "reason": "cannot_pay"}
         blob = dict(offer, seller_cid=offer.get("seller_cid"), offer_letter_id=offer_letter.get("id"))
-        lid = _send_pay_letter(conn, blob, player_id, src, now_min, packet_for_buyer=bool(offer.get("preview_only")))
+        lid = _send_pay_letter(conn, blob, player_id, src, now_min, packet_for_buyer=bool(offer.get("preview_only")), note=note, reply_letter_id=reply_letter_id)
         if not lid:
             return {"ok": False, "reason": "no_letter"}
         if plot:

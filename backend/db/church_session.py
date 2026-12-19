@@ -28,6 +28,24 @@ def case_kind_of(case):
     k = str(((case or {}).get("detail_obj") or {}).get("case_kind") or "").strip().lower()
     return k if k in CASE_KINDS else ("heresy" if (case or {}).get("crime") == "heresy" else "offence")
 
+def _loc_name(conn, loc_id):
+    row = cc._one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name", {"id": loc_id}) if loc_id else None
+    return str(row[0] or "").strip() if row else ""
+
+def seat_place_label(conn, seat):
+    """Venue label with town name, e.g. 'the Parish Church in Wychhope'."""
+    if not isinstance(seat, dict): return "the county church"
+    sname = _loc_name(conn, seat.get("structure_id") or "")
+    tname = _loc_name(conn, seat.get("settlement_id") or "")
+    if sname:
+        low = sname.lower()
+        no_art = low.startswith(("the ", "st ", "st.", "saint ", "holy ", "our ")) or (tname and low.startswith(tname.lower()))
+        lbl = sname if no_art else f"the {sname}"
+        return f"{lbl} in {tname}" if (tname and tname.lower() not in low) else lbl
+    if tname:
+        return f"{'the Cathedral' if seat.get('kind') == 'City' else 'the Parish Church'} in {tname}"
+    return "the county church"
+
 def _now(conn):
     from db import drama_engine as de
     return int(de.now_abs(conn))
@@ -203,7 +221,7 @@ def convene(conn, player_id, case_id=None, state=None, *, room_id=None, location
             "CREATE (e:EventNode {id: $id, description: $d, type: $type, fort_id: '', room_id: $r, room_name: $rn, "
             "subject_id: $subj, target_id: '', thread_id: '', template_key: 'church_sitting', state: 'scheduled', "
             "juiciness: 4, is_public: true, abs_minute: $abs, duration_min: $dur, created_date: $day, rumor_t0: 0, detail: $detail})",
-            {"id": ev_id, "d": f"The church court sits in {seat['structure_name']}.", "type": EVENT_TYPE, "r": str(rid or ""),
+            {"id": ev_id, "d": f"The church court sits at {seat_place_label(conn, seat)}.", "type": EVENT_TYPE, "r": str(rid or ""),
              "rn": str(seat["room_name"] or ""), "subj": str(head_id or ""), "abs": int(opens), "dur": int(ends - opens),
              "day": datetime.date.fromordinal(d_ord), "detail": json.dumps(det)})
     else:
@@ -293,10 +311,10 @@ def on_pressed(conn, case_id, *, day=None):
     if det.get("church_summons_sent"): return None
     county, seat = case.get("county_id") or "", cc.seat_of(conn, case.get("county_id") or "") or {}
     d_ord, head = (int(day) if day is not None else next_sitting_day(conn, _now(conn), county)), seat.get("head_id") or ""
-    where = cc._one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name", {"id": seat.get("structure_id") or seat.get("settlement_id") or ""})
+    where = seat_place_label(conn, seat)
     d = datetime.date.fromordinal(d_ord)
     fmt = dict(word=jm.case_word(case["crime"]), head=_name(conn, head) or "the church head",
-               where=(where[0] if where else "") or "the county church", day=f"{d.day} {d.strftime('%B')}")
+               where=where, day=f"{d.day} {d.strftime('%B')}")
     body = _SUMMONS_SELF.format(**fmt) if accused == pid else _SUMMONS_KIN.format(accused=_name(conn, accused) or "your kin", **fmt)
     lid = None
     try:

@@ -1061,7 +1061,7 @@ def on_arrival(conn, j, events, today_ord):
     visits = [x for x in _load_visits() if x.get("leader") != v["leader"]]
     visits.append(v)
     _save_visits(visits)
-    if not gate_loc:
+    if not gate_loc and not (v.get("reason") == "inspection" and not keep):
         guest_room = _free_guest_room(j["to"])
         if guest_room:
             _rebed(v["leader"], guest_room)
@@ -1089,6 +1089,8 @@ def on_arrival(conn, j, events, today_ord):
                           exclude=party_cids(j))
     except Exception as exc:
         print(f"[noble_travel] guest's word skipped: {exc}")
+    if v.get("reason") == "inspection" and not keep:
+        return
     try:
         from db import arrivals as _arr, drama_engine as _de
         c = conn or _conn
@@ -1347,51 +1349,43 @@ def _mission_of(j_or_v):
     return str((j_or_v.get("visit") or {}).get("mission_id") or "")
 
 
-def errand_of(mission_id):
+def errand_of(mission_id, conn=None):
     """{"journey": row|None, "visit": visit|None} for one mission id."""
     out = {"journey": None, "visit": None}
-    if _conn is None or not mission_id:
-        return out
+    if conn is not None and _conn is None: configure(conn, _engine)
+    if _conn is None or not mission_id: return out
     import tick_engine
-    for j in tick_engine._load_journeys(hydrate=False):
-        if _mission_of(j) == mission_id:
-            out["journey"] = j
-            break
-    for v in _load_visits():
-        if v.get("mission_id") == mission_id:
-            out["visit"] = v
-            break
+    from db import errand_journey as _ej
+    js = tick_engine._load_journeys(hydrate=False) if tick_engine._conn is not None else _ej._journeys(_conn)
+    out["journey"] = next((j for j in js if _mission_of(j) == mission_id), None)
+    out["visit"] = next((v for v in _load_visits() if v.get("mission_id") == mission_id), None)
     return out
 
 
-def start_errand(cid, name, home_fort, dest_fort, mission_id, host_cid=""):
-    """Put him on the mounted road to dest_fort. Returns the road in days
-    (the trip's day legs) or None when no road could be built (no engine, no
-    route, a ride under an hour): the caller then keeps the time by days and
-    opens the stay itself (open_errand_stay)."""
-    if _conn is None or _engine is None or not home_fort or not dest_fort \
-            or home_fort == dest_fort or _crosses_siege(_conn, home_fort, dest_fort):
-        return None
+def start_errand(cid, name, home_fort, dest_fort, mission_id, host_cid="", *,
+                 conn=None, allow_short=False, public=False, reason="errand", county_id=""):
+    """Mounted road to dest_fort (days), or timed-hop fallback when `allow_short=True`."""
+    if conn is not None and _conn is None: configure(conn, _engine)
+    if _conn is None or not home_fort or not dest_fort or _crosses_siege(_conn, home_fort, dest_fort): return None
+    if not allow_short and (_engine is None or home_fort == dest_fort): return None
     import tick_engine
+    from db import errand_journey as _ej
     trip_id = f"trip_{mission_id}"
-    visit = {"leader": cid, "name": name or "An envoy", "tier": 1,
-             "reason": "errand", "home": home_fort, "dest": dest_fort,
-             "host": host_cid or "", "stay_days": ERRAND_STAY_DAYS,
-             "guards": [], "companions": [],
-             "home_locs": _locs_of([cid]), "beds": {},
-             "mission_id": mission_id}
-    try:
-        row = _build_trip(cid, name or "An envoy", 1, home_fort, dest_fort,
-                          "npc_visit", trip_id,
-                          {"leader": cid, "companions": [], "guards": []}, visit)
-    except Exception as exc:
-        print(f"[npc-travel] errand road for {cid} not built: {exc}")
-        return None
+    visit = {"leader": cid, "name": name or "An envoy", "tier": 1, "reason": str(reason or "errand"),
+             "home": home_fort, "dest": dest_fort, "host": host_cid or "", "stay_days": ERRAND_STAY_DAYS,
+             "guards": [], "companions": [], "home_locs": _locs_of([cid]), "beds": {},
+             "mission_id": mission_id, "public": bool(public)}
+    row = None
+    if _engine is not None and home_fort != dest_fort:
+        try: row = _build_trip(cid, name or "An envoy", 1, home_fort, dest_fort, "npc_visit", trip_id, {"leader": cid, "companions": [], "guards": []}, visit)
+        except Exception as exc: print(f"[npc-travel] errand road for {cid} not built: {exc}")
     if row is None:
-        return None
-    row["mission_id"] = mission_id
-    row["public"] = False          # an officer's errand is not a public train
-    tick_engine.register_journey(row)
+        if not allow_short: return None
+        row = _ej.timed_hop_row(_conn, cid, name or "An officer", home_fort, dest_fort, trip_id, _ej.MIN_ROAD_MIN, kind="npc_visit", visit=visit, mission_id=mission_id, public=public, county_id=county_id)
+    row.update({"mission_id": mission_id, "public": bool(public), **({"county_id": str(county_id)} if county_id else {})})
+    if tick_engine._conn is not None: tick_engine.register_journey(row)
+    else: _ej._save_journeys_conn(_conn, [x for x in _ej._journeys(_conn) if _mission_of(x) != mission_id] + [row])
+    if allow_short: _ej._leave_scene(_conn, cid, _ej._now(_conn))
     return max(1, len(row.get("itinerary") or []))
 
 
@@ -1417,10 +1411,11 @@ def open_errand_stay(cid, name, home_fort, dest_fort, mission_id, today_ord,
 
 def _drop_journey(mission_id):
     import tick_engine
-    js = tick_engine._load_journeys()
-    keep = [j for j in js if _mission_of(j) != mission_id]
-    if len(keep) != len(js):
-        tick_engine._save_journeys(keep)
+    from db import errand_journey as _ej
+    load_fn, save_fn = (tick_engine._load_journeys, tick_engine._save_journeys) if tick_engine._conn is not None else ((lambda: _ej._journeys(_conn)), (lambda ks: _ej._save_journeys_conn(_conn, ks)))
+    if tick_engine._conn is None and _conn is None: return
+    js = load_fn(); keep = [j for j in js if _mission_of(j) != mission_id]
+    if len(keep) != len(js): save_fn(keep)
 
 
 def _drop_visit(mission_id):
@@ -1430,11 +1425,13 @@ def _drop_visit(mission_id):
         _save_visits(keep)
 
 
-def end_errand(mission_id, today_ord):
+def end_errand(mission_id, today_ord, conn=None):
     """Send him home: from their court a real return trip (npc_return; the
     visit restores his place and bed on arrival); turned on the road out, he
     rides home from whichever end of it is nearer. No road -> he is simply
     home. Returns the days of the road home (0 when he is home at once)."""
+    if conn is not None and _conn is None:
+        configure(conn, _engine)
     if _conn is None or not mission_id:
         return 0
     import tick_engine

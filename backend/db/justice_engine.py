@@ -578,7 +578,10 @@ INQUIRY_KEEP = ("inquiry", "acquittals", "prior_closures", "lord_told", "bind_pa
                 # (C6c review): a reopened inquiry must not re-roll it
                 "coerced_recant",
                 # C8: the cold mark and the day the case was last worked outlive a reopening
-                "touched", "cold_since")
+                "touched", "cold_since",
+                # Crime Depth §2B/§2D: cover-up, planting, burial & poison clues survive inquiry reopen
+                "planted", "frame_exposed", "cover_lead", "bribed_officer", "trail_uncovered",
+                "burial_judged", "burial_escalated", "sheriff_inquiry", "poison_clues")
 CLOSE_STATES = {"no_fault": "settled", "culprit_dead": "moot",
                 "withdrawn": "lapsed"}
 # Binding over costs at once (§4f.7): the accused's and his kin's regard for
@@ -604,6 +607,9 @@ def _fit_detail(det):
     def size():
         return len(json.dumps(det).encode("utf-8"))
     while size() > DETAIL_MAX_BYTES:
+        if "poison_clues" in det:
+            det.pop("poison_clues", None)
+            continue
         if isinstance(det.get("asked"), list) and det["asked"]:
             det["asked"].pop(0)
             if not det["asked"]:
@@ -1241,8 +1247,8 @@ def case_proof_parts(conn, pid, case, accused=""):
             rows = _rows(conn, "MATCH (p:Character {id: $p})-[:KNOWS_DEED]->(d:Deed) "
                                "WHERE d.kind = 'testified' AND d.ref_id = $k "
                                "RETURN d.id, d.facts ORDER BY d.id", {"p": pid, "k": cid_})
-            claim = {did: [f for f in (fs or "").split(",") if f] for did, fs in rows}
-            claim = {did: fs for did, fs in claim.items()
+            all_claims = {did: [f for f in (fs or "").split(",") if f] for did, fs in rows}
+            claim = {did: fs for did, fs in all_claims.items()
                      if any(f in ("claim:saw", "claim:saw_unknown") for f in fs)
                      and (not accused or f"doer:{accused}" in fs)}
             if claim:
@@ -1251,6 +1257,15 @@ def case_proof_parts(conn, pid, case, accused=""):
                                           "RETURN d.id, c.id ORDER BY d.id, c.id",
                                     {"ids": sorted(claim)}):
                     saw.add(c)
+            vol_conf = [did for did, fs in all_claims.items()
+                        if "claim:confess" in fs and "coerced:1" not in fs]
+            if vol_conf:
+                for _did, c in _rows(conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) "
+                                           "WHERE d.id IN $ids AND r.role = 'actor' "
+                                           "RETURN d.id, c.id ORDER BY d.id, c.id",
+                                     {"ids": sorted(vol_conf)}):
+                    if c and (not accused or c == accused) and c not in cracked:
+                        out["own"] = True
         did = case.get("deed_id") or ""
         if did and pid:
             try:        # the firsthand holders the table's press line names (the two lines agree)
@@ -1262,12 +1277,28 @@ def case_proof_parts(conn, pid, case, accused=""):
                 print(f"[justice] firsthand holders unread: {exc}")
             row = _one(conn, "MATCH (p:Character {id: $p})-[r:KNOWS_DEED]->(d:Deed {id: $d}) "
                              "RETURN coalesce(r.via, '')", {"p": pid, "d": did})
-            out["own"] = bool(row and row[0] in ("saw", "evidence", "confessed"))
+            if row and row[0] in ("saw", "evidence", "confessed"):
+                out["own"] = True
         saw -= cracked | sworn | {accused, pid, ""}
         saw = {c for c in saw if deed_witness.is_alive(conn, c)}
         out["saw"], out["sworn"] = len(saw), len(sworn)
-        found = [f for f in det.get("found") or ()
-                 if isinstance(f, dict) and f.get("k") in ("witness", "record", "keys", "item")]
+        _proof_find_kinds = ("witness", "record", "keys", "item", "box", "witchcraft", "hidden_tally")
+        _tied_kinds = ("item", "record", "box", "witchcraft", "hidden_tally")
+        found = []
+        for f in det.get("found") or ():
+            if not isinstance(f, dict) or f.get("k") not in _proof_find_kinds:
+                continue
+            by = str(f.get("by") or "")
+            if by and by in cracked:
+                continue
+            fk = f.get("k")
+            ref = str(f.get("r") or "").strip()
+            if fk == "box" and (not ref or (ref.isdigit() and int(ref) <= 0)):
+                continue
+            cids = [str(x) for x in (f.get("c") or ()) if x]
+            if fk in _tied_kinds and accused and accused not in cids:
+                continue
+            found.append(f)
         if found and cid_ and pid:
             got = set()
             try:
@@ -2283,6 +2314,14 @@ def canvass_oath(conn, case, helper_cid):
                 "sworn": len(sworn)}
     if helper_cid in (case.get("accuser_id"), case.get("victim_id")):
         return {"ok": False, "reason": "they are party to the matter"}
+    try:
+        from db import ages as _ages_co, drama_engine as _de_co, household_roles as _hr_co
+        _hrow = _one(conn, "MATCH (c:Character {id: $id}) RETURN c.dob", {"id": helper_cid})
+        if _hrow and _hrow[0] is not None:
+            if _ages_co.is_minor(_hr_co._age_on(_hrow[0], _de_co.date_of_abs(_de_co.now_abs(conn)))):
+                return {"ok": False, "reason": "too young to swear an oath"}
+    except Exception:
+        pass
     swears, p = oath_answer(conn, case, helper_cid)
     if swears:
         sworn.append(helper_cid)
@@ -2918,14 +2957,21 @@ def oath_candidates(conn, case):
         glad = set()
     pool = kin_ids + near
     pool = [c for c in pool if c in glad] + [c for c in pool if c not in glad]
-    out, seen = [], set()
-    for cid in pool:
-        if cid in skip or cid in seen or not cid:
-            continue
-        seen.add(cid)
-        out.append(cid)
-        if len(out) >= jm.OATH_CANDIDATE_CAP:
-            break
+    cand_ids = list(dict.fromkeys(c for c in pool if c and c not in skip))
+    minor_ids = set()
+    if cand_ids:
+        try:
+            from db import ages as _ages, drama_engine as _de, household_roles as _hr
+            today = _de.date_of_abs(_de.now_abs(conn))
+            for _cid, _dob in _rows(
+                    conn, "MATCH (c:Character) WHERE c.id IN $ids "
+                          "RETURN c.id, c.dob", {"ids": cand_ids}):
+                _age = _hr._age_on(_dob, today) if _dob is not None else None
+                if _ages.is_minor(_age):
+                    minor_ids.add(_cid)
+        except Exception as exc:
+            print(f"[justice] oath age filter skipped: {exc}")
+    out = [cid for cid in cand_ids if cid not in minor_ids][:jm.OATH_CANDIDATE_CAP]
     return out
 
 
@@ -4069,19 +4115,90 @@ LIAR_KINDS = ("perjury", "false_witness")
 HEARSAY_CLEAR_FLOOR = 0.90      # a hearsay-only matter clears at least this often (cases C5g-1): ~1 in 10 sticks
 _FIRSTHAND_CLAIMS = ("saw", "did", "evidence", "confessed")
 _HEARSAY_VIAS = ("told", "letter", "moot", "pieced", "told_unknown", "pieced_unknown")
+PHYSICAL_FIND_KINDS = frozenset({"item", "record", "box", "witchcraft", "hidden_tally"})
+PHYSICAL_FIND_WEIGHT = 1.0
+PHYSICAL_FIND_CAP = 3.0
+
+
+def _pending_finding_missions(conn, case):
+    """Pending / undelivered (officer_cid, sort, started_day) tuples for this case (fail-soft [])."""
+    cid_ = case.get("id") or ""
+    if conn is None or not cid_:
+        return []
+    try:
+        import cases_api
+        from db import officer_missions as om
+        _sort = {"search": "search", "watch": "watch", "read_letters": "letters"}
+        pend = []
+        for m in om._missions(om._fe()._load_state(conn)):
+            if m.get("kind") in ("inquire", "search") and m.get("case_id") == cid_:
+                if m.get("state") in om.ACTIVE or (m.get("state") == "done" and not cases_api._report_received(conn, m)):
+                    pend.append((str(m.get("officer_cid") or ""), _sort.get(m.get("kind"), "inquire"),
+                                 int(m.get("started_day") or 0)))
+        return pend
+    except Exception:
+        return []
+
+
+def tied_physical_findings(case, conn=None):
+    """Tied physical findings in `detail.found` (`item`, `record`, `box`, `witchcraft`,
+    `hidden_tally`) bearing on the case's accused: non-cracked finder, non-zero coin on a `box`,
+    tied to `accused` (when set), deduped by `(kind, ref)`. When `conn` is supplied, excludes
+    findings whose officer's matching report is still pending/undelivered. Pure, zero-oracle."""
+    if not isinstance(case, dict):
+        return []
+    det = case.get("detail_obj") or {}
+    accused = case.get("accused_id") or ""
+    cracked = set(det.get("cracked") or ())
+    pend = _pending_finding_missions(conn, case) if conn is not None else []
+    _sorts = {"item": ("search", "inquire"), "box": ("search", "inquire")}
+    out, seen = [], set()
+    for f in det.get("found") or ():
+        if not isinstance(f, dict):
+            continue
+        k = str(f.get("k") or "")
+        if k not in PHYSICAL_FIND_KINDS:
+            continue
+        by = str(f.get("by") or "")
+        if by and by in cracked:
+            continue
+        if pend and by:
+            fd, ks = int(f.get("d") or 0), _sorts.get(k, ("inquire",))
+            if any(p[0] == by and p[1] in ks and p[2] <= fd for p in pend):
+                continue
+        cids = [str(x) for x in (f.get("c") or ()) if x]
+        if accused and accused not in cids:
+            continue
+        ref = str(f.get("r") or "").strip()
+        if k == "box" and (not ref or (ref.isdigit() and int(ref) <= 0)):
+            continue
+        key = (k, ref if ref else tuple(sorted(cids)))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f)
+    return out
+
+
+def physical_proof_weight(case, conn=None):
+    """Linear weight from tied physical findings in `detail.found`, capped at PHYSICAL_FIND_CAP."""
+    return min(PHYSICAL_FIND_CAP, float(len(tied_physical_findings(case, conn=conn))) * PHYSICAL_FIND_WEIGHT)
 
 
 def hearsay_only(conn, case):
     """True only on POSITIVE hearsay provenance (cases C5g-1): False when the case is identified /
-    red-handed, or when any un-cracked soul - the accuser, the player, a prosecution witness - holds
-    the deed by a firsthand via (saw / did / evidence / confessed; on a RUMOUR the maker's 'did' is
-    his claim to know it, until he cracks; on a real deed 'did' is the culprit and counts for
-    nothing); True when the accuser or some witness holds it by a hearsay via, or a 'was told'
-    witness stands; else (a crown- or system-minted case with no provenance) False. The court is
-    truth-blind: it reads how the claim is KNOWN. oft_guilty does not change this."""
+    red-handed, carries tied physical findings, or when any un-cracked soul - the accuser, the
+    player, a prosecution witness - holds the deed by a firsthand via (saw / did / evidence /
+    confessed; on a RUMOUR the maker's 'did' is his claim to know it, until he cracks; on a real
+    deed 'did' is the culprit and counts for nothing); True when the accuser or some witness holds
+    it by a hearsay via, or a 'was told' witness stands; else (a crown- or system-minted case with
+    no provenance) False. The court is truth-blind: it reads how the claim is KNOWN. oft_guilty
+    does not change this."""
     try:
         det = case.get("detail_obj") or {}
         if det.get("identified") or det.get("red_hand"):
+            return False
+        if tied_physical_findings(case, conn=conn):
             return False
         if any(b >= 1.0 for _c, b, _cr in prosecution_witnesses(conn, case)):
             return False
@@ -4148,25 +4265,46 @@ def _retraction_acquit(conn, case, d_ord, by="moot"):
 
 
 def confessed_hearers(conn, case):
-    """CASES C5i: the souls who heard the ACCUSED confess the case's deed (KNOWS_DEED via 'confessed',
-    source = the accused; testimony.record teaches it to a hall) - the living, never the accused, the
-    accuser or the player. A confession heard is proof: it counts as firsthand, and no oath clears him.
-    Fail-soft []."""
+    """CASES C5i + Crime Depth 2E: the living souls who heard the ACCUSED confess the case's deed
+    voluntarily (KNOWS_DEED via 'confessed', source = the accused, or a non-coerced `testified`
+    claim:confess deed on this case) - never the accused himself; DOES include the lord, accuser,
+    and officers so voluntary confessions heard by them count as proof. Fail-soft []."""
     try:
         accused = case.get("accused_id") or ""
         did = _deed_id_of(conn, case)
-        if not accused or not did:
+        kid = case.get("id") or ""
+        if not accused or (not did and not kid):
             return []
-        skip = {accused, case.get("accuser_id") or "", _player_cid(conn) or ""}
-        return [r[0] for r in _rows(
-            conn, "MATCH (c:Character)-[r:KNOWS_DEED]->(d:Deed {id: $d}) "
-                  "WHERE r.via = 'confessed' AND r.source = $a AND coalesce(c.is_dead, false) = false "
-                  "RETURN DISTINCT c.id ORDER BY c.id", {"d": did, "a": accused}) if r[0] not in skip]
+        hearers = set()
+        if did:
+            for (c,) in _rows(
+                conn, "MATCH (c:Character)-[r:KNOWS_DEED]->(d:Deed {id: $d}) "
+                      "WHERE r.via = 'confessed' AND r.source = $a AND coalesce(c.is_dead, false) = false "
+                      "RETURN DISTINCT c.id ORDER BY c.id", {"d": did, "a": accused}):
+                if c and c != accused:
+                    hearers.add(c)
+        if kid:
+            trows = _rows(
+                conn, "MATCH (a:Character {id: $a})-[r:INVOLVED_IN]->(d:Deed) "
+                      "WHERE d.kind = 'testified' AND d.ref_id = $k AND r.role = 'actor' "
+                      "RETURN d.id, d.facts ORDER BY d.id", {"a": accused, "k": kid})
+            vol_ids = [td for td, fs in trows
+                       if "claim:confess" in str(fs or "").split(",")
+                       and "coerced:1" not in str(fs or "").split(",")]
+            if vol_ids:
+                for (c,) in _rows(
+                    conn, "MATCH (c:Character)-[:KNOWS_DEED]->(d:Deed) "
+                          "WHERE d.id IN $ids AND coalesce(c.is_dead, false) = false "
+                          "RETURN DISTINCT c.id ORDER BY c.id", {"ids": sorted(vol_ids)}):
+                    if c and c != accused:
+                        hearers.add(c)
+        return sorted(hearers)
     except Exception as exc:
         print(f"[justice] confessions unread: {exc}")
         return []
 
 
+VOLUNTARY_CONFESSION_WEIGHT = 1.5    # Crime Depth 2E: voluntary confession heard by lord/officer/hall
 COERCED_CONFESSION_WEIGHT = 0.5      # CASES C6c-1: a confession torture drew out weighs half a witness
 COERCED_RECANT_P = 0.5
 
@@ -4251,14 +4389,15 @@ def prosecution_witnesses(conn, case):
     cw = coerced_weight(conn, case)                # C6c-1: a confession under torture weighs half (0 once recanted)
     if coerced_confession(conn, case):
         # HALF A WITNESS, REALLY (C6c review): the accused's own testified confess record, read
-        # straight (confessed_hearers skips the lord and the accuser, who are the ones who heard it):
-        # one entry per case, weight 0.5, nothing once he has taken it back
+        # straight: one entry per case, weight 0.5, nothing once he has taken it back
         if cw > 0 and accused:
             base["coerced:" + accused] = cw
     else:
-        for c in confessed_hearers(conn, case):   # CASES C5i: the accused's own word, heard, is proof
-            if c not in skip:
-                base.setdefault(c, cw)
+        # CASES C5i + Crime Depth 2E: a voluntary confession heard by the lord, an officer, or a
+        # witness weighs 1.5x (never zeroed by `skip` on _player_cid / accuser_id)
+        for c in confessed_hearers(conn, case):
+            if c and c != accused:
+                base[c] = max(base.get(c, 0.0), VOLUNTARY_CONFESSION_WEIGHT)
                 live_only.add(c)
     for c in det.get("cracked") or ():
         base.pop(c, None)
@@ -4284,10 +4423,12 @@ def prosecution_witnesses(conn, case):
 
 
 def prosecution_weight(conn, case):
-    """What the prosecution's witnesses weigh on the die (proof_of's `seen`,
-    church_court's odds): firsthand (base 1) witnesses sum LINEAR x credibility; hearsay alone is
-    curved to HEARSAY_CAP (a crowd of gossips never equals one eyewitness)."""
-    fh = hs = 0.0
+    """What the prosecution's witnesses and tied physical findings weigh on the die (proof_of's
+    `seen`, church_court's odds, shire_session.tally): firsthand (base >= 1) witnesses sum LINEAR
+    x credibility, plus tied physical findings in detail.found (1.0 each, capped at
+    PHYSICAL_FIND_CAP); hearsay alone is curved to HEARSAY_CAP."""
+    fh = physical_proof_weight(case, conn=conn)
+    hs = 0.0
     for _c, b, cr in prosecution_witnesses(conn, case):
         if b >= 1.0:
             fh += b * cr
@@ -4571,12 +4712,21 @@ def eyewitness_count(conn, case):
     return seen
 
 
-# THE LORD PRESSES HIS OWN CASE (user, 2026-10-12). He may take it back before
-# it is heard, and when he presides over a case he laid himself and dooms it on
-# no eyewitness at all, the hall remembers.
+# THE LORD PRESSES HIS OWN CASE (user, 2026-10-12) + Crime Depth 2E thin-proof blowback.
+# Never a hard block (tyrant play stays viable): sentencing without firsthand, physical, or
+# confession proof costs bounded audience opinion/trust and bumps county unrest on harsh dooms.
 THIN_PROOF_OPINION = -5
+THIN_PROOF_TRUST = -4
+THIN_PROOF_HARSH_OPINION = -8
+THIN_PROOF_HARSH_TRUST = -6
+THIN_PROOF_HARSH_DOOMS = frozenset({"hang", "flog", "stocks", "brand", "banish", "gaol"})
+THIN_PROOF_UNREST = 4
+THIN_PROOF_HANG_UNREST = 6
+THIN_PROOF_AUDIENCE_CAP = 12
 THIN_PROOF_MEMORY = ("I watched the lord doom {accused} on a charge he laid "
                      "himself, with no one who saw it.")
+THIN_PROOF_MEMORY_OTHER = ("I watched the lord doom {accused} before the hall "
+                           "with no real proof to bear the charge out.")
 # a doom that PUNISHES; acquittal, pardon and the bind-over cost him nothing
 THIN_PROOF_EXEMPT = ("acquit", "pardon", "bind_over", "send_to_shire",
                      "hear_next")
@@ -4716,23 +4866,90 @@ def _hall_proof_count(conn, case, present_ids, lord_id=""):
                     {"d": did, "ids": sorted(present)}):
                 if c and c not in skip and c not in cracked:
                     proven.add(c)
+        # 5) tied physical findings presented in the hall (or held by the lord)
+        for i, _f in enumerate(tied_physical_findings(case)):
+            _fby = str(_f.get("by") or "")
+            if not _fby or _fby == lord_id or _fby in present:
+                proven.add(f"found:{i}")
     except Exception as exc:
         print(f"[justice] hall proof unread: {exc}")
     return len(proven)
 
 
-def thin_proof_doom(conn, case, doom, lord_id, present_ids, now_min):
-    """The hall judges the judge: a doom the lord gave on a case HE pressed,
-    with no proof the hall heard (_hall_proof_count 0), costs him OPINION_OF
-    with each soul present (not the accused, not him) and leaves each a memory.
-    Acquittals and a doom with proof the hall heard cost nothing. -> the cids
-    who thought the worse of him."""
+def is_thin_proof(conn, pid, case, accused="", present_ids=None):
+    """True when `case` has zero firsthand witness, physical evidence, or voluntary confession
+    proof from what the lord `pid` holds (and, when given, what the hall holds). Zero-oracle."""
+    if not case:
+        return False
+    det = case.get("detail_obj") or {}
+    if det.get("identified") or det.get("red_hand"):
+        return False
+    acc = accused or case.get("accused_id") or ""
+    p = case_proof_parts(conn, pid, case, acc)
+    if p["own"] or p["saw"] or p["sworn"] or p["found"]:
+        return False
+    if present_ids and _hall_proof_count(conn, case, present_ids, lord_id=pid) > 0:
+        return False
+    return True
+
+
+def _bump_county_unrest(conn, county_id, delta):
+    """Add `delta` to the county's Count title unrest in finance_state['unrest'] (0..100).
+    Fail-soft; returns (title_id, new_unrest) or ('', 0)."""
+    if not county_id or not delta:
+        return "", 0
+    try:
+        from db import econ_step, finance_engine as fe
+        tid = (econ_step._county_titles_map(conn) or {}).get(county_id) or ""
+        if not tid:
+            _l, tid, _ip, _lg = _county_lord(conn, county_id)
+            tid = tid or ""
+        if not tid:
+            return "", 0
+        st = fe._load_state(conn)
+        un = st.setdefault("unrest", {})
+        val = max(0, min(100, int(un.get(tid) or 0) + int(delta)))
+        un[tid] = val
+        fe._save_state(conn, st)
+        return tid, val
+    except Exception as exc:
+        print(f"[justice] county unrest bump skipped ({county_id}): {exc}")
+        return "", 0
+
+
+def thin_proof_doom(conn, case, doom, lord_id, present_ids, now_min, *, any_accuser=False):
+    """The hall judges the judge: a punishing doom spoken by the lord with no hard proof
+    (is_thin_proof) costs him bounded OPINION_OF + TRUST_OF with the court audience, writes a
+    memory, and bumps county unrest on harsh dooms (`hang`/`flog`/`stocks`/`brand`/`banish`/`gaol`).
+    Esteem moves exclusively via `judgement` deed's `"thin_proof"` fact -> `virtues.judge()`.
+    Acquittals, pardons, bind-overs, and proven dooms cost nothing. -> cids affected."""
+    if isinstance(case, str):
+        case = case_of(conn, case)
     if not case or not lord_id or doom in THIN_PROOF_EXEMPT:
         return []
-    if case.get("accuser_id") != lord_id:
+    own_press = (case.get("accuser_id") == lord_id)
+    if not any_accuser and not own_press:
         return []
-    if _hall_proof_count(conn, case, present_ids, lord_id=lord_id) > 0:
+    if not is_thin_proof(conn, lord_id, case, present_ids=present_ids):
         return []
+    fresh = case_of(conn, case["id"]) if case.get("id") else None
+    det = dict((fresh or case).get("detail_obj") or {})
+    harsh = doom in THIN_PROOF_HARSH_DOOMS
+    already_unrest = bool(det.get("thin_proof_unrest"))
+    det["thin_proof_doom"] = True
+    if harsh and not already_unrest:
+        unrest_d = THIN_PROOF_HANG_UNREST if doom == "hang" else THIN_PROOF_UNREST
+        county_id = (case.get("county_id") or
+                     (county_of(conn, case.get("fort_id") or "") if case.get("fort_id") else ""))
+        tid, _nv = _bump_county_unrest(conn, county_id, unrest_d)
+        if tid:
+            det["thin_proof_unrest"] = unrest_d
+    case["detail_obj"] = det
+    if case.get("id"):
+        try:
+            _save_case_detail(conn, case)
+        except Exception as exc:
+            print(f"[justice] thin-proof detail save skipped: {exc}")
     from db import drama_engine as de, memory_gen
     accused = case["accused_id"]
     # the doom is spoken aloud in the hall: the court names the accused
@@ -4740,8 +4957,13 @@ def thin_proof_doom(conn, case, doom, lord_id, present_ids, now_min):
     arow = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.name",
                 {"c": accused})
     accused_name = (arow[0] if arow and arow[0] else "") or "the accused"
+    op_d = THIN_PROOF_HARSH_OPINION if harsh else THIN_PROOF_OPINION
+    tr_d = THIN_PROOF_HARSH_TRUST if harsh else THIN_PROOF_TRUST
+    mem_tpl = THIN_PROOF_MEMORY if own_press else THIN_PROOF_MEMORY_OTHER
     out = []
     for cid in sorted(set(present_ids or ())):
+        if len(out) >= THIN_PROOF_AUDIENCE_CAP:
+            break
         if cid in (lord_id, accused) or not cid:
             continue
         row = _one(conn, "MATCH (c:Character {id: $c}) "
@@ -4749,10 +4971,10 @@ def thin_proof_doom(conn, case, doom, lord_id, present_ids, now_min):
         if not row or row[0]:
             continue
         try:
-            de._bump_edge(conn, cid, lord_id, "OPINION_OF",
-                          THIN_PROOF_OPINION)
+            de._bump_edge(conn, cid, lord_id, "OPINION_OF", op_d)
+            de._bump_edge(conn, cid, lord_id, "TRUST_OF", tr_d)
             memory_gen.write_moment(
-                conn, cid, THIN_PROOF_MEMORY.format(accused=accused_name), 6,
+                conn, cid, mem_tpl.format(accused=accused_name), 6,
                 int(now_min), about_id=lord_id)
             out.append(cid)
         except Exception as exc:

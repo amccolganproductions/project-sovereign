@@ -353,6 +353,10 @@ def _docket_table_facts(conn, kind, args):
             conn, matters.player_id(conn), args.get("cid") or ""))
         return (name + " is legitimised; " + str(n) + " trueborn sibling"
                 + ("" if n == 1 else "s") + " stand in the succession.")
+    if kind in ("war_counsel", "town_relief", "order_inspection"):
+        return {"war_counsel": f"Strategic counsel: weighing war readiness against {args.get('foe_name') or 'the threat'}.",
+                "town_relief": f"Town relief: {args.get('place_name') or 'a failing town'} suffers {(args.get('reason') or 'hardship').replace('_', ' ')}.",
+                "order_inspection": f"County inspection: dispatching the {args.get('office') or 'chancellor'} to inspect {args.get('county_name') or 'an outlying county'}."}[kind]
     return ""
 
 
@@ -427,8 +431,12 @@ def table_facts(conn, spec):
                     "inquire", "close_inquiry", "charge_suspect", "answer_instrument", "answer_petition",
                     "search_suspect", "watch_suspect", "read_letters_suspect",
                     "settle_feud",
-                    "succession_clause", "post_handoff"):
+                    "succession_clause", "post_handoff",
+                    "war_counsel", "town_relief", "order_inspection"):
             return _docket_table_facts(conn, kind, (spec or {}).get("args") or {})
+        from db import matters as _mt_tf
+        if kind in getattr(_mt_tf, "FEUDAL_MOTION_KINDS", ()):
+            return str(_mt_tf.feudal_table_fact(conn, kind, (spec or {}).get("args") or {}) or "")
         if kind == "raise_retinue":
             from db import knights
             from db import lieges
@@ -789,6 +797,57 @@ _LEAN_REMINDER_TAG = "persuaded you otherwise."
 _KNOWN_STAKES = {}
 
 
+def _motion_subject_id(conn, spec, seated=(), title_id="", pid=None):
+    args = (spec or {}).get("args") or {}
+    for k in ("cid", "doer_id", "accused_id", "target_id", "prisoner_id", "watched_id", "incoming_cid"):
+        if args.get(k): return str(args[k])
+    return next(iter(subject_hands_down(conn, spec, seated, title_id, pid)), "") if (spec or {}).get("kind") == "dismiss_officer" else ""
+
+def _voter_state_cues(n, conn=None, mover_id=None, subject_id=None, lord_id=None, day_ord=None):
+    """Compact per-voter cues (<= 1 sentence each): recent break, esteem, excommunicated lord."""
+    c, cid = conn, (n or {}).get("id")
+    if c is None or not cid: return []
+    mover, subj, lord = str(mover_id or ""), str(subject_id or ""), str(lord_id or "")
+    out, clauses = [], []
+    try:
+        from db import affect
+        if affect.recently_broken(c, cid, day_ord=day_ord):
+            out.append("You broke under strain within the last two days and are still visibly shaken, inclining you to falter or abstain rather than force a sharp fight.")
+    except Exception: pass
+    try:
+        from db import virtues
+        seen = set()
+        for tgt, lbl in ((mover, "who moved this"), (subj, "at the heart of this motion")):
+            if not tgt or tgt == cid or tgt in seen: continue
+            seen.add(tgt)
+            er = virtues.esteem_row(c, cid, tgt)
+            if er.get("reproach") or er.get("admires"):
+                nr = c.execute("MATCH (x:Character {id: $x}) RETURN x.name", {"x": tgt})
+                tname = (nr.get_next()[0] if nr.has_next() else "") or "them"
+                clauses.append(f"you nurse bitter envy toward {tname} ({lbl}) and are tempted to undercut their standing" if er.get("reproach") else f"you deeply admire {tname} ({lbl}) and incline kindly toward their cause")
+                break
+    except Exception: pass
+    try:
+        if lord and lord != cid:
+            from db import outfit_store, religion, religion_catalog as _rc, religion_mechanics as _rm
+            if outfit_store.has_column(c, "Character", "excommunicated"):
+                lr = c.execute("MATCH (x:Character {id: $l}) RETURN coalesce(x.excommunicated, false)", {"l": lord})
+                if lr.has_next() and bool(lr.get_next()[0]):
+                    vr = c.execute("MATCH (x:Character {id: $v}) RETURN coalesce(x.piety, 0), coalesce(x.visible_traits, []), coalesce(x.values, []), coalesce(x.roles, [])", {"v": cid})
+                    piety, vis, vals, roles = vr.get_next() if vr.has_next() else (0, [], [], [])
+                    vis_s, val_s = set(vis or ()) | set(n.get("visible_traits") or ()), set(vals or ())
+                    vf, lf = religion.religion_of(c, cid)[0], religion.religion_of(c, lord)[0]
+                    same_f = (not vf or not lf) or (_rc.resolve_id(vf) == _rc.resolve_id(lf))
+                    is_clergy = bool((vf and _rm.is_faith_clergy(c, cid, vf)) or any(w in " ".join(str(r).lower() for r in (roles or ())) for w in ("chaplain", "priest", "bishop", "abbot", "prior", "monk", "nun", "cleric")))
+                    if same_f and "Cynical" not in vis_s and (is_clergy or "Zealous" in (vis_s | val_s) or int(piety or 0) >= 55):
+                        clauses.append("your lord stands excommunicated from your faith, weighing heavily on your conscience against his wishes")
+    except Exception: pass
+    if clauses:
+        s = clauses[0] if len(clauses) == 1 else f"{clauses[0]}; moreover, {clauses[1]}"
+        out.append(s[0].upper() + s[1:] + ".")
+    return out
+
+
 def voter_lean_reminder(cid, matter_id=None, known_stakes=None):
     """At most 1 compact sentence reminding a voter of their expressed or known stake lean."""
     if not cid:
@@ -807,7 +866,8 @@ def voter_lean_reminder(cid, matter_id=None, known_stakes=None):
             f"unless the debate above has genuinely {_LEAN_REMINDER_TAG}") if side in ("for", "against") else ""
 
 
-def voter_block(n, dossier="", *, forced_cast=None, forced_reason="", matter_id=None, known_stakes=None):
+def voter_block(n, dossier="", *, forced_cast=None, forced_reason="", matter_id=None, known_stakes=None,
+                conn=None, mover_id=None, subject_id=None, lord_id=None, day_ord=None):
     """The tail: this one soul, as fully as we can put them.
 
     `dossier` is whatever the caller can assemble — the same prose the dialogue
@@ -839,6 +899,8 @@ def voter_block(n, dossier="", *, forced_cast=None, forced_reason="", matter_id=
         out += f"How you speak: {n['voice_profile']}\n"
     if dossier:
         out += f"\n{dossier}\n"
+    for _cue in _voter_state_cues(n, conn=conn, mover_id=mover_id, subject_id=subject_id, lord_id=lord_id, day_ord=day_ord):
+        out += f"\n{_cue}\n"
     if forced_cast:
         out += _forced_cast_block(forced_cast, forced_reason)
     elif _rem := voter_lean_reminder(n.get("id"), matter_id=matter_id, known_stakes=known_stakes):
@@ -986,7 +1048,7 @@ def open_sitting(client, chair, matter_line, honorific="my lord", slot_id=None, 
     name = (chair or {}).get("name") or "The chair"
     voice = (chair or {}).get("voice_profile") or ""
     who = (chair or {}).get("personality_description") or ""
-    brief = " ".join(str(briefing or "").split())[:160]
+    brief = " ".join(str(briefing or "").split())[:320]
     system_prompt = OPEN_SITTING_SYS
     user_prompt = (
         f"The chair is {name}.\n"
@@ -1383,6 +1445,8 @@ MOTION_SEAT = {
     # crime-flow E1: the case page's orders on a soul, as the orders use them - a search is
     # the marshal's (else the spymaster carries it), a watch and letters read the spymaster's
     "search_suspect": "marshal", "watch_suspect": "spymaster", "read_letters_suspect": "spymaster",
+    "war_counsel": "marshal", "town_relief": "steward", "order_inspection": "chancellor",
+    "ask_aid": "steward", "levy_subsidy": "steward",
 }
 # kept for any reader of the old name: the marshal's kinds
 MARSHAL_KINDS = tuple(k for k, v in MOTION_SEAT.items() if v == "marshal")
@@ -1516,9 +1580,13 @@ def settle_fiscal_ex(conn, pid, title_id, spec, carry_out, by, against=False,
         overruled_cid = _officer_cid(conn, fe, fe._load_state(conn), title_id,
                                      office0, seated, pid=pid)
     if carry_out:
-        res = fsw.apply_decision(conn, fe, pid, title_id,
-                                 {"kind": spec.get("kind"),
-                                  "args": dict(spec.get("args") or {})}, by=by)
+        from db import matters as _mt_sm
+        if spec.get("kind") in ("war_counsel", "town_relief", "order_inspection") or spec.get("kind") in getattr(_mt_sm, "FEUDAL_MOTION_KINDS", ()):
+            res = _mt_sm.apply_strategic_motion(conn, pid, title_id, spec["kind"], dict(spec.get("args") or {}), by=by)
+        else:
+            res = fsw.apply_decision(conn, fe, pid, title_id,
+                                     {"kind": spec.get("kind"),
+                                      "args": dict(spec.get("args") or {})}, by=by)
         ok = bool(res.get("ok"))
         if ok:
             tail = "— and it is done"

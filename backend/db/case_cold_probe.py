@@ -117,8 +117,11 @@ def main(only=None):
         check("once per murder deed: asked again it opens nothing more",
               again == "" and len(rows("MATCH (k:CaseNode) WHERE k.deed_id = $d RETURN k.id", {"d": did})) == 1)
         murder("c8_v2", killer=pid)
-        check("a death the lord himself caused opens nothing",
-              case_trail.found_slain(conn, "c8_v2", pid, place=place, county=county, minute=M) == "")
+        k_pl = case_trail.found_slain(conn, "c8_v2", pid, place=place, county=county, minute=M)
+        check("a player-caused unseen killing opens a found_slain inquiry (Crime Depth §2D)",
+              bool(k_pl) and (je.case_of(conn, k_pl) or {}).get("state") == "inquiry", str(k_pl))
+        check("a killing where the lord is the victim opens nothing",
+              case_trail.found_slain(conn, pid, "c8_k", place=place, county=county, minute=M) == "")
         murder("c8_v3", cty="county_far_away")
         check("a killing outside his counties opens nothing",
               case_trail.found_slain(conn, "c8_v3", "c8_k", place="far_place_x", county="county_far_away",

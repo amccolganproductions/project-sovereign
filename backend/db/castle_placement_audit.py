@@ -158,7 +158,7 @@ def measure(plan, pieces, shed=(), examples=3):
         for i in range(len(shapes)):
             for j in range(i):
                 a, b = shapes[i], shapes[j]
-                if rc.penetration(a, b) > rc.overlap_allowance(a.name, b.name) + MEASURE_TOL - rc.FIT_TOL:
+                if rc.penetration(a, b) > rc.pair_allowance(a, b) + MEASURE_TOL - rc.FIT_TOL:
                     note("overlap", f"{key}:{a.name}/{b.name}", r["kind"])
     for rec in shed:
         gap = rec[2]

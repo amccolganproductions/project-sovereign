@@ -209,6 +209,15 @@ MISSION_KINDS = {
 }
 HOME_KINDS = HOME_KINDS + ("watch", "read_letters")      # never leave the keep (cases C6b)
 SOUL_KINDS = ("watch", "read_letters")
+DOMESTIC_KINDS = ("inspect_county", "inspect_garrison", "border_recon", "circuit_eyre", "pastoral_visitation", "covert_outing")
+MISSION_KINDS.update({
+    "inspect_county": {"role": "steward", "work": (2, 4), "cost_month": 0, "base_p": 0.85, "reach": "own_county", "travel": True, "public": True, "label": "inspect a county"},
+    "inspect_garrison": {"role": "marshal", "work": (2, 4), "cost_month": 0, "base_p": 0.85, "reach": "own_county", "travel": True, "public": True, "label": "inspect a garrison"},
+    "border_recon": {"role": "marshal", "work": (2, 4), "cost_month": 0, "base_p": 0.80, "reach": "own_or_border", "travel": True, "public": True, "label": "reconnoitre the border"},
+    "circuit_eyre": {"role": "chancellor", "work": (2, 4), "cost_month": 0, "base_p": 0.85, "reach": "own_county", "travel": True, "public": True, "label": "ride the circuit eyre"},
+    "pastoral_visitation": {"role": "chaplain", "work": (2, 4), "cost_month": 0, "base_p": 0.85, "reach": "own_county", "travel": True, "public": True, "label": "hold a pastoral visitation"},
+    "covert_outing": {"role": "spymaster", "work": (2, 3), "cost_month": 0, "base_p": 0.85, "reach": "own_or_border", "travel": True, "public": False, "label": "go out on business"},
+})
 
 # THE CONTEST TABLE. skill: the officer's seat skill; vs: the counterpart's
 # seat at the target's court (absent -> the ruler does it himself); terms:
@@ -241,6 +250,12 @@ CONTEST = {
                       "disc": {"trust": -0.10}},
     "investigate_court": {"skill": "intrigue", "vs": "spymaster",
                           "terms": {}, "disc": {}},
+    "inspect_county": {"skill": "stewardship", "vs": "steward", "terms": {}, "disc": {}},
+    "inspect_garrison": {"skill": "martial", "vs": "marshal", "terms": {}, "disc": {}},
+    "border_recon": {"skill": "martial", "vs": "marshal", "terms": {}, "disc": {}},
+    "circuit_eyre": {"skill": "diplomacy", "vs": "chancellor", "terms": {}, "disc": {}},
+    "pastoral_visitation": {"skill": "learning", "vs": "chaplain", "terms": {}, "disc": {}},
+    "covert_outing": {"skill": "intrigue", "vs": "spymaster", "terms": {}, "disc": {}},
 }
 OWN_TERMS = {"opinion": 0.05, "trust": 0.05}
 _REL_TABLE = {"opinion": "OPINION_OF", "trust": "TRUST_OF", "fear": "FEAR_OF",
@@ -692,6 +707,14 @@ def eligible_targets(conn, pid, kind, title_id=None, day_ord=None, g=None,
         return cm.eligible(conn, pid, kind, title_id, g, state, day_ord)
     if spec["reach"] == "realm":
         return _realm_targets(conn, pid, kind, g, state, day_ord)
+    if spec["reach"] in ("own_county", "own_or_border"):
+        held_c = sorted(t for t in g["loc"] if g["holder"].get(t) == pid) or sorted(t for ht in ([title_id] if title_id else _held_titles(conn, pid)) for t in _subtree(g, ht) if t in g["loc"])
+        busy = {m["target_tid"] for m in _missions(state) if m.get("state") in ACTIVE and m.get("owner_pid") == pid and m.get("kind") == kind}
+        cands = [t for t in dict.fromkeys(held_c) if t not in busy]
+        if spec["reach"] == "own_or_border" and held_c:
+            near = _reach(g, {g["loc"][t] for t in held_c}, 1)
+            cands += [t for t in sorted(g["loc"]) if t not in held_c and t not in busy and g["loc"][t] in near]
+        return [{"id": t, "name": _title_name(g, t)} for t in cands]
     if spec["reach"] == "home":
         # The lord's own court: his highest seal, one sweep at a time.
         top = title_id or _top_title_of(g, pid)
@@ -992,13 +1015,11 @@ def contest(conn, m, state=None, g=None):
     g = g or _graph(conn)
     state = state if state is not None else {"missions": []}
     officer, lord = m.get("officer_cid") or "", m.get("owner_pid") or ""
-    if kind == "investigate_court":
-        # Drawn against a FIXED neutral baseline and never a PlotNode: the odds
-        # word in the book must not tell the player whether a plot exists.
+    if kind == "investigate_court" or kind in DOMESTIC_KINDS:
         s_off = _skill(conn, officer, row["skill"])
+        base = INVESTIGATE_NEUTRAL_BASE if kind == "investigate_court" else spec["base_p"]
         p, terms = contest_terms(conn, officer, INVESTIGATE_NEUTRAL_SKILL,
-                                 row["skill"], INVESTIGATE_NEUTRAL_BASE, {},
-                                 OWN_TERMS, lord=lord, target=lord)
+                                 row["skill"], base, {}, OWN_TERMS, lord=lord, target=lord)
         return {"p": round(p, 4), "disc": 0.0, "word": odds_word(p),
                 "betray": False, "counterpart": "", "ruler": lord,
                 "skill": s_off, "counter_skill": INVESTIGATE_NEUTRAL_SKILL,
@@ -1145,8 +1166,13 @@ def start_mission(conn, pid, title_id, kind, officer_cid, target_tid, day_ord,
     name = _title_name(g, target_tid)
     if spec.get("travel"):
         ruler = g["holder"].get(target_tid) or ""
-        home = _fort_of(conn, officer_cid)
-        if kind == "convert_county":
+        home = _fort_of(conn, officer_cid) or _seat_fort(conn, pid)
+        domestic = kind in DOMESTIC_KINDS
+        county_id = str(g["loc"].get(target_tid) or "")
+        if domestic:
+            from db import council_inspections as _ci
+            dest = _ci.county_dest_for(conn, county_id, home) or ""
+        elif kind == "convert_county":
             from db import titles as _titles       # the county's own fort, not its holder's seat
             dest = _titles.county_fort(conn, target_tid) or ""
         else:
@@ -1163,10 +1189,12 @@ def start_mission(conn, pid, title_id, kind, officer_cid, target_tid, day_ord,
         road = None
         if physical:
             from db import noble_travel
-            road = noble_travel.start_errand(officer_cid, _name(conn, officer_cid),
-                                             home, dest, mid, host_cid=ruler)
+            if domestic:
+                road = noble_travel.start_errand(officer_cid, _name(conn, officer_cid), home, dest, mid, host_cid=ruler, conn=conn, allow_short=True, public=bool(spec.get("public", True)), reason="inspection", county_id=county_id)
+            else:
+                road = noble_travel.start_errand(officer_cid, _name(conn, officer_cid), home, dest, mid, host_cid=ruler)
         if road is None:
-            road = _courier_days(conn, home, dest)
+            road = 1 if domestic else _courier_days(conn, home, dest)
             physical_road = False
         else:
             physical_road = True
@@ -1178,6 +1206,9 @@ def start_mission(conn, pid, title_id, kind, officer_cid, target_tid, day_ord,
                   "home_day": day + 2 * int(road) + int(work),
                   "physical": bool(physical), "road_built": physical_road,
                   "recall_inst": ""})
+        if domestic:
+            m["county_id"] = county_id
+            m["public"] = bool(spec.get("public", True))
         if kind in CONVERSION_KINDS:
             from db import conversion_missions as cm
             m["faith"] = cm.lord_faith(conn, pid)       # the faith he carries
@@ -1341,7 +1372,7 @@ def _turn_home(conn, m, day):
     if m.get("physical"):
         try:
             from db import noble_travel
-            back = noble_travel.end_errand(m["id"], day)
+            back = noble_travel.end_errand(m["id"], day, conn=conn)
         except Exception as exc:
             print(f"[missions] road home for {m['id']} not built: {exc}")
     if back is None or (not m.get("road_built") and back == 0):
@@ -1499,6 +1530,10 @@ def _tiding(kind, outcome, name, P=None):
     if kind == "investigate_court":
         # Fixed narration; it says nothing of what the sweep found or missed.
         return {"swept": f"Your spymaster ends {P['his']} sweep of the court."}.get(outcome)
+    if kind in DOMESTIC_KINDS:
+        if kind == "covert_outing":
+            return {"done": f"Your spymaster returns quietly from {P['his']} business."}.get(outcome)
+        return {"done": f"Your {MISSION_KINDS[kind]['role']} has finished inspecting {name}; {P['he']} turns for home."}.get(outcome)
     if kind == "spy_on_realm":
         return {"done": f"The spymaster's report on {name} is in hand; {P['he']} turns for home.",
                 "failed": f"The spymaster learned nothing of worth at the court of "
@@ -1838,7 +1873,7 @@ def _send_home(conn, m, day):
     if m.get("physical"):
         try:
             from db import noble_travel
-            back = noble_travel.end_errand(m["id"], day)
+            back = noble_travel.end_errand(m["id"], day, conn=conn)
         except Exception as exc:
             print(f"[missions] road home for {m['id']} not built: {exc}")
     if back is None or (not m.get("road_built") and back == 0):
@@ -1863,8 +1898,10 @@ def _at_court(conn, m, day):
                        host_cid=m.get("target_cid") or "")
         return True
     from db import noble_travel
-    e = noble_travel.errand_of(m["id"])
+    e = noble_travel.errand_of(m["id"], conn=conn)
     if e["visit"]:
+        return True
+    if m.get("kind") in DOMESTIC_KINDS and day >= int(m.get("due_day") or 0):
         return True
     j = e["journey"]
     if j is not None and str(j.get("kind")) == "npc_visit":
@@ -1910,8 +1947,8 @@ def _resolve_look_into(conn, state, m, day):
         conn,
         "MATCH (c:Character)-[r:KNOWS_DEED]->(d:Deed {id: $d}) "
         "WHERE coalesce(c.is_dead, false) = false "
-        + ("RETURN c.id, coalesce(r.via, ''), coalesce(r.belief, '') ORDER BY c.id"
-           if wc else "RETURN c.id, coalesce(r.via, ''), '' ORDER BY c.id"),
+        + ("RETURN c.id, coalesce(r.via, ''), coalesce(r.belief, ''), coalesce(r.hush_how, '') ORDER BY c.id"
+           if wc else "RETURN c.id, coalesce(r.via, ''), '', '' ORDER BY c.id"),
         {"d": did},
     )
     # FIX-A: 'worldgen' is firsthand and 'certain' a belief like 'believed' (they were
@@ -1919,10 +1956,17 @@ def _resolve_look_into(conn, state, m, day):
     # yet never named (naming him would vouch for a doer he cannot name).
     _eye_vias = ("saw", "evidence", "confessed", "did", "worldgen")
     _unk_vias = deeds.UNKNOWN_DOER_VIAS
-    firsthand, believers, doubters, unknowing = [], [], [], set()
+    firsthand, believers, doubters, unknowing, broken_seals = [], [], [], set(), []
     officer_eye = officer_bel = False
-    for cid, via, raw_bel in krows:
+    _off_tr = _traits_of(conn, officer)
+    for cid, via, raw_bel, hush_how in krows:
         if not cid or cid == lord or cid in doers:
+            continue
+        if hush_how == "seal":
+            if cid != officer and not (_off_tr & {"honest", "zealous"}):
+                from db import confession as _cf_li
+                if _cf_li.try_break_seal(conn, officer, cid, did, day, reason="bribe").get("ok"):
+                    broken_seals.append(cid)
             continue
         bel = deeds.belief_of(via or "", raw_bel or "") if wc else "believed"
         if cid == officer:      # his own knowledge weighs, but he is no witness he found
@@ -1940,8 +1984,8 @@ def _resolve_look_into(conn, state, m, day):
 
     intr = max(0, min(20, _skill(conn, officer, "intrigue")))
     find_p = max(0.30, min(0.95, 0.45 + intr * 0.025))
-    found_eye = [c for c in firsthand
-                 if h01(f"look_into|find|{did}|{officer}|{c}") < find_p]
+    found_eye = list(dict.fromkeys(broken_seals + [c for c in firsthand
+                 if h01(f"look_into|find|{did}|{officer}|{c}") < find_p]))
     found_bel = [c for c in believers
                  if h01(f"look_into|find|{did}|{officer}|{c}") < find_p]
 
@@ -2226,8 +2270,10 @@ def _resolve_search(conn, state, m, day):
     found, res = _search.officer_search(conn, officer, m.get("room_id") or "", case_id, lord)
     m["state"], m["result"] = "done", "found" if found else "nothing"    # terminal FIRST
     from db import summons      # cases C6c: the lord's officer searched for him: no cause, his wrong
+    _tied_find = (any(e["tied"] or e.get("book_type") == "hidden_tally" for e in res["items"])
+                  or any(f.get("k") == "witchcraft" for f in found))
     _guard("unlawful search", summons.on_search, conn, lord, res["owners"], case_id,
-           any(e["tied"] for e in res["items"]), m.get("room_id") or "", int(day) * 1440 + 600)
+           _tied_find, m.get("room_id") or "", int(day) * 1440 + 600)
     if not found:
         return "nothing"
     if case_id:
@@ -2420,6 +2466,91 @@ def _inq_witchcraft_clues(conn, did, tr, officer, day, case=None):
     return holders, pick[0][1], pick[0][3]
 
 
+_COIN_CLUE_KINDS = frozenset({"theft", "embezzlement", "housebreak", "cutpurse", "pickpocket", "robbery", "smuggling", "forestalling"})
+
+
+def _inq_extra_clues(conn, m, did, d, tr, officer, lord, victims, case, intr, stew):
+    """Zero-oracle diversified clues: physical trace/stolen item, hidden tally, strongbox/spend anomaly,
+    and alibi/schedule contradictions. Never reads `doers` or `d.rumour`."""
+    from db import dressing, outfit_store, search as _srch, strongbox
+    out = []
+    dk, ck = str((d or {}).get("kind") or (tr or {}).get("kind") or "").lower(), str((case or {}).get("crime") or (d or {}).get("crime_key") or "").lower()
+    fort_id = str((d or {}).get("fort_id") or (tr or {}).get("place") or (case or {}).get("fort_id") or "")
+    skip = {officer, lord, ""} | set(victims or ())
+    same_fort = lambda rid: (not fort_id) or (not rid) or ((dressing._fort_of_room(conn, rid) or fort_id) == fort_id)  # noqa: E731
+    has_blob = outfit_store.has_column(conn, "ItemNode", "blob")
+    # 1. Physical trace / stolen item (trail items or stolen_deed == did; physical keeper only)
+    cands = sorted({str(x) for x in ((tr or {}).get("items") or ()) if x} | (
+        {r[0] for r in _rows(conn, "MATCH (i:ItemNode) WHERE coalesce(i.blob, '') CONTAINS $d RETURN i.id ORDER BY i.id", {"d": did}) if r[0]}
+        if (did and has_blob) else set()))
+    for iid in cands:
+        row = _one(conn, "MATCH (i:ItemNode {id: $i}) OPTIONAL MATCH (o:Character)-[:OWNS_ITEM]->(i) "
+                         "OPTIONAL MATCH (i)-[:ITEM_AT]->(r:LocationNode) RETURN i.name, i.blob, o.id, r.id ORDER BY i.id", {"i": iid})
+        if not row: continue
+        iname, b, ow, at_r = row[0] or "a thing", _srch._blob(row[1]), row[2] or "", row[3] or ""
+        if b.get("seized") or (did and iid not in ((tr or {}).get("items") or ()) and str(b.get("stolen_deed") or "") != did): continue
+        keeper = ow or ((_srch.owners_of(conn, at_r) or [""])[0] if at_r else "")
+        if keeper in skip or (keeper and not _alive(conn, keeper)): continue
+        if _iroll(m, "item", iid) < (0.55 if (at_r and not ow) else max(0.15, min(0.65, 0.22 + (intr - 10) * 0.035))):
+            out.append({"k": "item", "c": [keeper] if keeper else [], "r": iid, "direct": False, "t": iname}); break
+    # 2. Hidden tally (money crimes, zero-oracle ItemNode scan in same fort)
+    if (dk in ("embezzlement", "theft") or ck in ("embezzlement", "theft")) and has_blob:
+        for iid, iname, raw, at_r in _rows(conn, "MATCH (i:ItemNode) WHERE coalesce(i.blob, '') CONTAINS '\"hidden_tally\"' "
+                                                 "OPTIONAL MATCH (i)-[:ITEM_AT]->(r:LocationNode) RETURN i.id, i.name, i.blob, r.id ORDER BY i.id"):
+            b = _srch._blob(raw)
+            rid = str(at_r or b.get("room_id") or "")
+            if b.get("book_type") != "hidden_tally" or not same_fort(rid): continue
+            keeper = str(b.get("steward_cid") or ((_srch.owners_of(conn, rid) or [""])[0] if rid else ""))
+            if keeper in skip or not _alive(conn, keeper): continue
+            if (not b.get("hidden_by")) or _iroll(m, "tally", iid) < max(0.20, min(0.85, 0.30 + (max(stew, intr) - 10) * 0.04)):
+                out.append({"k": "hidden_tally", "c": [keeper], "r": iid, "direct": False, "t": iname or "a private tally"}); break
+    # 3. Strongbox & spending-spike anomaly (coin crimes at a known fort; zero-oracle)
+    is_coin = dk in _COIN_CLUE_KINDS or ck in _COIN_CLUE_KINDS or any(str(f).startswith("pence:") for f in ((d or {}).get("facts") or ()))
+    if is_coin and fort_id and _iroll(m, "box_anom") < max(0.25, min(0.85, 0.35 + (max(stew, intr) - 10) * 0.04)):
+        boxes = strongbox.box_owners(conn)
+        cids = sorted(c for c in boxes if c not in skip)
+        try: spend_map = (_fe()._load_state(conn).get("soul_spend_last") or {}) if cids else {}
+        except Exception: spend_map = {}
+        best = None
+        for cid, roles, noble, council, hid in (_rows(conn, "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false "
+                "RETURN c.id, c.roles, coalesce(c.is_noble, false), coalesce(c.council_of, ''), coalesce(c.home_id, '') ORDER BY c.id", {"ids": cids}) if cids else ()):
+            if not same_fort(strongbox.sleeping_room(conn, cid) or hid): continue
+            base = strongbox.carry_allowance(roles, bool(noble), council)
+            thr, coin = (max(180, 3 * base) if (noble or council) else max(48, base)), int(boxes.get(cid) or 0)
+            sp = int(spend_map.get(cid) or 0) if isinstance(spend_map, dict) else 0
+            excess = coin - thr + (base if sp >= max(30, base) else 0)
+            if coin >= thr and (best is None or (excess, -coin) > (best[0], -best[1])): best = (excess, coin, cid)
+        if best: out.append({"k": "box", "c": [best[2]], "r": str(best[1]), "direct": False})
+    # 4. Alibi / schedule contradiction (heard elsewhere vs placement, else off-post at theft minute)
+    heard = _board(m).get("heard") or ()
+    placed = ({c for h in heard if h.get("k") in ("saw", "with") for c in (h.get("r") or ())}
+              | {h["c"] for h in heard if h.get("k") == "at"} | set((tr or {}).get("present") or ()))
+    bad_alibi = sorted({h["c"] for h in heard if h.get("k") == "elsewhere" and h.get("c") in placed and h.get("c") not in skip})
+    r_id = (tr or {}).get("room") or ""
+    r_nm = (_one(conn, "MATCH (l:LocationNode {id: $i}) RETURN l.name", {"i": r_id}) or [""])[0] if r_id else ""
+    if bad_alibi:
+        out.append({"k": "present", "c": bad_alibi[:4], "r": "alibi", "direct": False, "t": r_nm or ""})
+    elif r_id and fort_id and (tr or {}).get("minute") and len((tr or {}).get("present") or ()) >= 2:
+        try:
+            from db import opening_crimes as _oc
+            pres = [c for c in (tr.get("present") or ()) if c not in skip]
+            where = _oc._where(conn, fort_id, [x for x in _oc._household(conn, fort_id) if x.get("cid") in set(pres)], int(tr["minute"]), ())
+            near1 = _oc._near(conn, r_id, 1)
+            off_post = sorted(c for c in pres if c in where and where[c] not in near1)
+            if any(where.get(c) in near1 for c in pres) and 1 <= len(off_post) <= 3 and _iroll(m, "alibi") < max(0.25, min(0.85, 0.35 + (intr - 10) * 0.04)):
+                out.append({"k": "present", "c": off_post, "r": "alibi", "direct": False, "t": r_nm or ""})
+        except Exception as exc:
+            print(f"[inquire] alibi check skipped: {exc}")
+    # 5. Poison mystery leads (cupbearers & apothecaries from detail.poison_clues; zero-oracle)
+    pc = ((case or {}).get("detail_obj") or {}).get("poison_clues")
+    if isinstance(pc, dict):
+        cup = [c for c in (pc.get("cupbearers") or ()) if c not in skip and _alive(conn, c)][:4]
+        apo = [c for c in (pc.get("apothecaries") or ()) if c not in skip and _alive(conn, c)][:4]
+        if cup: out.append({"k": "poison_lead", "c": cup, "r": "cupbearer", "direct": False})
+        if apo: out.append({"k": "poison_lead", "c": apo, "r": "apothecary", "direct": False})
+    return out
+
+
 def _inq_clues(conn, m, day, did, tr, doers, officer, lord, prior=None, case=None):
     """What the officer's work turns up, honestly: [{k, c, r, direct, t?, led?}]. `direct` = it
     points at a doer (R6). Every die is keyed on the mission. `prior` (_inq_prior): a witness
@@ -2505,6 +2636,11 @@ def _inq_clues(conn, m, day, did, tr, doers, officer, lord, prior=None, case=Non
     wowners, wref, witem = _inq_witchcraft_clues(conn, did, tr, officer, day, case=case)
     if wowners:
         clues.append({"k": "witchcraft", "c": wowners, "r": wref, "direct": False, "t": witem})
+    from db import deeds as _dd_iq
+    _d_iq = _dd_iq.get(conn, did) if did else None
+    _vics_iq = {((case or {}).get("victim_id") or ""), ((_d_iq or {}).get("victim_id") or "")} - {""}
+    clues.extend(_guard("extra clues", _inq_extra_clues, conn, m, did, _d_iq, tr, officer, lord,
+                        _vics_iq, case, intr, stew) or ())
     return clues
 
 
@@ -2514,18 +2650,22 @@ def _drop_bent_clues(clues, doers):
     for c in clues:
         if c["direct"]:
             continue
-        is_circ = c["k"] in ("laundry", "witchcraft")
+        is_circ = (c["k"] in ("laundry", "witchcraft", "hidden_tally", "item", "box", "quarrel", "poison_lead")
+                   or (c["k"] == "present" and c.get("r") == "alibi"))
         rem = [x for x in c["c"] if x not in dset] if is_circ else c["c"]
         if not is_circ or rem:
             out.append({**c, "c": rem} if is_circ else c)
     return out
 
 
-def _inq_bend(conn, m, did, clues, doers, officer, lord):
-    """R6: an officer who is a doer drops every direct clue; a beneficiary, kin or friend (>= 40)
-    of a doer rolls once (tie against his loyalty to the lord) to leave them all out.
-    -> (kept clues, bent?)."""
+def _inq_bend(conn, m, did, clues, doers, officer, lord, case=None):
+    """R6: an officer who is a doer or bribed on this inquiry drops every direct clue
+    against his party; a beneficiary, kin or friend (>= 40) of a doer rolls once (tie
+    against his loyalty to the lord) to leave them all out. -> (kept clues, bent?)."""
     from db import supports
+    bo = ((case or {}).get("detail_obj") or {}).get("bribed_officer")
+    if isinstance(bo, dict) and bo.get("by") == officer and bo.get("for"):
+        return _drop_bent_clues(clues, [bo["for"]]), True
     if officer in doers:
         return _drop_bent_clues(clues, doers), True
     tie = 0
@@ -2599,9 +2739,12 @@ def _inq_facts(conn, tr, clues, suspect, officer):
         if k == "present":
             row = _one(conn, "MATCH (l:LocationNode {id: $i}) RETURN l.name",
                        {"i": tr.get("room") or tr.get("place") or ""})
-            if row and row[0]:
+            pnm = (row[0] if row and row[0] else "") or c.get("t") or ""
+            if c.get("r") == "alibi" and c.get("c"):
+                out.append(f"{_and_list([t(x) for x in c['c']])} had no business near {pnm or 'the place'} at that hour, yet was placed there.")
+            elif pnm:
                 out.append(ddx.fill(ddx.DYN_FIND_PRESENT, who=_and_list([t(x) for x in c["c"]]),
-                                    place=row[0]))
+                                    place=pnm))
         elif k == "record":
             rec = tr.get("record") or {}
             if rec.get("mode") == "booked_as" and c.get("led"):
@@ -2632,6 +2775,24 @@ def _inq_facts(conn, tr, clues, suspect, officer):
         elif k == "witchcraft" and c.get("c"):
             out.append(ddx.fill(ddx.DYN_FIND_WITCHCRAFT, item=c.get("t") or "witching goods",
                                 who=_and_list([t(x) for x in c["c"]])))
+        elif k == "item":
+            if c.get("c"):
+                out.append(ddx.fill(ddx.DYN_FIND_ITEM, item=c.get("t") or "a thing", owner=t(c["c"][0])))
+            else:
+                out.append(f"{c.get('t') or 'A thing'} tied to the matter was found put away.")
+        elif k == "box" and c.get("c"):
+            pence = int(c["r"]) if str(c.get("r") or "").isdigit() else 0
+            out.append(ddx.fill(ddx.DYN_FIND_BOX, owner=t(c["c"][0]),
+                                coin=fm.fmt_lsd(pence) if pence > 0 else "nothing"))
+        elif k == "hidden_tally" and c.get("c"):
+            out.append(f"A private tally ({c.get('t') or 'hidden accounts'}) was found in the keeping of {_and_list([t(x) for x in c['c']])}.")
+        elif k == "quarrel" and c.get("c"):
+            out.append(f"Word in the household links {_and_list([t(x) for x in c['c']])} to a recent quarrel or grudge with the dead.")
+        elif k == "poison_lead" and c.get("c"):
+            if c.get("r") == "cupbearer":
+                out.append(f"Household service places {_and_list([t(x) for x in c['c']])} closest to the cup and table.")
+            else:
+                out.append(f"Inquiry notes {_and_list([t(x) for x in c['c']])} among those with access to herbs or apothecary wares.")
     out = out[:INQUIRE_FACTS_CAP - 1]      # the conclusion is never the sentence that is cut
     out.append(ddx.fill(ddx.DYN_FIND_SUSPECT, officer=t(officer), suspect=t(suspect)) if suspect
                else ddx.fill(ddx.DYN_FIND_NO_SUSPECT, officer=t(officer)))
@@ -2728,11 +2889,25 @@ def _resolve_inquire(conn, state, m, day):
     _guard("leftover question", _inq_leftover, conn, m, day)    # C7b: a question still unasked is answered by the dice
     honest = _inq_clues(conn, m, day, did, tr, doers, officer, lord,
                         prior=_guard("prior", _inq_prior, state, m, case) or {}, case=case)
-    clues, bent = _inq_bend(conn, m, did, honest, doers, officer, lord)
+    clues, bent = _inq_bend(conn, m, did, honest, doers, officer, lord, case=case)
+    minute = int(day) * 1440 + 600
+    _cu_res = None
+    if tr.get("spec") == "found_slain" or isinstance((case.get("detail_obj") or {}).get("cover_lead"), dict):
+        from db import cover_up as _cu_ri
+        _cu_pair = _guard("cover_up resolve", _cu_ri.apply_inquire_resolution, conn, lord, case, officer, clues, doers, day, minute)
+        if _cu_pair:
+            clues, _cu_res = _cu_pair
+            if _cu_res.get("bend_lord"):
+                bent = True
+    _bo_rec = (case.get("detail_obj") or {}).get("bribed_officer")
+    _bo_for = _bo_rec.get("for") if (isinstance(_bo_rec, dict) and _bo_rec.get("by") == officer and _bo_rec.get("for")) else ""
+    _bent_prot = sorted(set(doers) | ({_bo_for} if _bo_for else set())) if bent else doers
     heard_all = _guard("heard honest", _inq_heard_scores, m, tr, doers, False) or {}
-    _inq_hold(m, doers, bent)                   # a bent officer keeps what names his friend out of report and lord
-    heard_kept = (_guard("heard kept", _inq_heard_scores, m, tr, doers, bent) or {}) if bent else heard_all
-    suspect = _inq_suspect(conn, m, clues, doers, officer, lord, victims, bent, extra=heard_kept)
+    _inq_hold(m, _bent_prot, bent)              # a bent officer keeps what names his friend/briber out of report and lord
+    heard_kept = (_guard("heard kept", _inq_heard_scores, m, tr, _bent_prot, bent) or {}) if bent else heard_all
+    suspect = _inq_suspect(conn, m, clues, _bent_prot, officer, lord, victims, bent, extra=heard_kept)
+    if _bo_for and suspect == _bo_for:
+        suspect = ""
     items = [{"k": c["k"], "c": c["c"], "r": c["r"], "by": officer, "d": day, "t": c.get("t")}
              for c in clues]
     # the tellers traced back, tale or true deed alike (crime-flow A1.7: a branch on d.rumour was an
@@ -2742,14 +2917,17 @@ def _resolve_inquire(conn, state, m, day):
     t_items, tale_facts, tale_named = (_guard("tellers", _inq_tale, conn, m, case, d, did, officer,
                                               lord, day, no_trail=no_trail) or ([], [], set()))
     items += t_items
-    items.append({"k": "suspect", "c": [suspect] if suspect else [], "r": "", "by": officer, "d": day})
+    if suspect:
+        items.append({"k": "suspect", "c": [suspect], "r": "", "by": officer, "d": day})
     # R7: what HE learns is judged on the honest clues, whatever he chose to say.
     honest_suspect = suspect if not bent else \
         _inq_suspect(conn, m, honest, doers, officer, lord, victims, False, extra=heard_all)
     m["state"], m["result"] = "done", "found"      # terminal FIRST: a failed side effect never half-writes it
     _guard("findings", je.add_findings, conn, case["id"], items,
            [i for c in clues for i in (c.get("led") or ())])
-    minute = int(day) * 1440 + 600
+    if _cu_res:
+        from db import cover_up as _cu_rs
+        _guard("cover_up save", _cu_rs.save_inquire_resolution, conn, case["id"], officer, day, _cu_res)
     # Zero-oracle lethal maleficia escalation: physical slow_poison/hex_poppet on an inquiry for a dead victim
     # opens a secular `poison` charge (for commoner OR noble) via witch_law.file_lethal_maleficia.
     _w_ev_ids = [c["r"] for c in clues if c.get("k") == "witchcraft" and c.get("r")]
@@ -2787,7 +2965,7 @@ def _resolve_inquire(conn, state, m, day):
            subjects=[officer] + sorted(named - {officer}),
            origin_id=origin, scope=word.HOUSEHOLD, kind="inquire", bearer=officer,
            at_minute=minute, deed_id=did if _held else None, case_ids=[case["id"]])
-    if officer not in doers and honest:          # R7: a doer-officer already holds 'did'
+    if officer not in doers and honest and not (_cu_res and _cu_res.get("uncovered")):          # R7: a doer-officer already holds 'did'
         via = "evidence" if (honest_suspect and honest_suspect in doers) else "pieced_unknown"
         _guard("officer learns", deeds.learn, conn, officer, did, via, minute, feel=False, queue=False)
     if lord == _player_id(conn):
@@ -3340,10 +3518,23 @@ def daily_step(conn, state, day_ord):
             if gone:
                 m["state"], m["result"] = gone[0], gone[1]
                 outcome = gone[0]
-            elif day < int(m.get("due_day") or 0):
-                _guard("question", _inq_question_day, conn, m, day, state)     # C7b: one question a day
-                continue
             else:
+                _stall_day = 0
+                try:
+                    from db import justice_engine as _je_st
+                    _c_st = _je_st.case_of(conn, m.get("case_id") or "")
+                    _det_st = (_c_st or {}).get("detail_obj") or {}
+                    _bo_st = _det_st.get("bribed_officer") if isinstance(_det_st.get("bribed_officer"), dict) else {}
+                    if _bo_st.get("by") == m.get("officer_cid"):
+                        _stall_day = max(int((_det_st.get("inquiry") or {}).get("stalled_until_day") or 0),
+                                         int(_bo_st.get("stalled_until_day") or 0))
+                except Exception:
+                    _stall_day = 0
+                if _stall_day > int(m.get("due_day") or 0):
+                    m["due_day"] = _stall_day
+                if day < int(m.get("due_day") or 0):
+                    _guard("question", _inq_question_day, conn, m, day, state)     # C7b: one question a day
+                    continue
                 outcome = _guard("inquiry", _resolve_inquire, conn, state, m, day)
                 if outcome is None:          # one bad inquiry never stops the others
                     m["state"], m["result"] = "failed", "the inquiry came to nothing"
@@ -3369,7 +3560,11 @@ def daily_step(conn, state, day_ord):
         elif is_travel(m):
             if not _at_court(conn, m, day):
                 continue            # the road ran long: he works on arrival
-            outcome = _resolve_travel(conn, state, m, g, day, pid_player)
+            if m["kind"] in DOMESTIC_KINDS:
+                from db import council_inspections as _ci_d
+                outcome = _ci_d.resolve_domestic_inspection(conn, state, m, g, day, pid_player)
+            else:
+                outcome = _resolve_travel(conn, state, m, g, day, pid_player)
             _send_home(conn, m, day)
         else:
             outcome = _resolve_claim(conn, state, m, g, day)
@@ -3853,7 +4048,7 @@ def _council_book(conn, pid, day=None):
         # moved now (an officer about a matter waits until he is home).
         entry = {"seat": role, "holder": None, "skill": None, "regard": None,
                  "task": None, "duty": DUTIES[role], "on_duty": False,
-                 "missions": [],
+                 "away_status": "", "missions": [],
                  "grace_days": 0 if cid else ce.grace_days_left(state, pid, role, day),
                  "move_why": ce.abroad_why(state, cid, day) if cid else ""}
         if cid:
@@ -3903,6 +4098,8 @@ def _council_book(conn, pid, day=None):
                         task["odds"] = None
                 entry["task"] = task
             entry["on_duty"] = on_duty(state, cid, day) and not held
+            from db import council_inspections as _ci_bk
+            entry["away_status"] = _guard("away status", _ci_bk.away_status_for, conn, pid, cid, state=state, day=day) or ""
             if held:
                 entry["duty"] = "held at a foreign court"
             elif not entry["on_duty"] and not at_home_watching(state, cid, day):
@@ -4200,14 +4397,20 @@ def watch_tick(conn, now_min):
             continue
         rid, rname, with_ = rows[0][0], rows[0][1] or "", sorted(x for x in (rows[0][2] or []) if x)
         log = m.setdefault("log", [])
+        hod = hour % 24
         if log and log[-1].get("r") == rid:      # same room: whoever came since is merged in (cap 12)
             had = list(log[-1].get("w") or ())
             now_w = sorted(set(had) | set(with_))[:12]
-            if now_w != had:
+            changed = now_w != had
+            if changed:
                 log[-1]["w"] = now_w
+            if (hod >= 22 or hod < 5) and not log[-1].get("nh"):
+                log[-1]["nh"] = 1
+                changed = True
+            if changed:
                 done += 1
             continue
-        log.append({"d": day, "r": rid, "n": rname, "w": with_[:12]})
+        log.append({"d": day, "h": hod, "r": rid, "n": rname, "w": with_[:12]})
         del log[:-WATCH_LOG_CAP]
         done += 1
     if done:
@@ -4281,29 +4484,41 @@ def _resolve_watch(conn, state, m, day):
     r: places, t: the watched} on the case when one is given, and the report by word (the lord's namer)."""
     import dialogue_dynamic_ext as ddx
     from collections import Counter
-    from db import justice_engine as je, word
+    from db import justice_engine as je, strongbox, word
     log, w, off = m.get("log") or [], m["watched"], m["officer_cid"]
-    places = []
+    bed = strongbox.sleeping_room(conn, w)
+    night_r, night_with, priv_cnt, places, night_names = "", "", Counter(), [], set()
     for e in log:
-        if e.get("n") and e["n"] not in places:
-            places.append(e["n"])
+        nm, rid, eh = e.get("n") or "", e.get("r") or "", e.get("h")
+        if (bool(e.get("nh")) or (eh is not None and (int(eh) >= 22 or int(eh) < 5))) and rid and rid != bed and nm:
+            night_names.add(nm)
+            if not night_r: night_r, night_with = nm, ((e.get("w") or [""])[0])
+        if nm and nm not in places: places.append(nm)
+        if len(e.get("w") or ()) == 1: priv_cnt[e["w"][0]] += 1
     places = places[:WATCH_PLACES_TOP]
+    rec_places = [f"{p} (after dark)" if p in night_names else p for p in places]
     cnt = Counter(c for e in log for c in (e.get("w") or ()))
     top = [c for c, _n in sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0]))[:WATCH_WITH_TOP]]
     m["state"], m["result"] = "done", "watched" if places else "saw nothing"
-    if not places:
-        return "nothing"        # a plain tiding (the lord is told it came to nothing)
+    if not places: return "nothing"
     if m.get("case_id"):
         _guard("findings", je.add_findings, conn, m["case_id"],
-               [{"k": "watch", "c": top, "r": ", ".join(places), "by": off, "d": day, "t": w}])
-    days = f"these {_DAYS_WORD.get(int(m['due_day']) - int(m['started_day']), 'few')} days"
-    t = word.tok
-    if top:
-        fact = ddx.fill(ddx.DYN_FIND_WATCH, watched=t(w), days=days, places=_and_list(places),
-                        **{"with": _and_list([t(c) for c in top])})
-    else:
-        fact = ddx.fill(ddx.DYN_FIND_WATCH_ALONE, watched=t(w), days=days, places=_and_list(places))
-    m["word_id"] = _soul_word(conn, m, [fact], day, {w, *top})
+               [{"k": "watch", "c": top, "r": ", ".join(rec_places), "by": off, "d": day, "t": w}])
+    days, t = f"these {_DAYS_WORD.get(int(m['due_day']) - int(m['started_day']), 'few')} days", word.tok
+    facts = [ddx.fill(ddx.DYN_FIND_WATCH, watched=t(w), days=days, places=_and_list(places), **{"with": _and_list([t(c) for c in top])})
+             if top else ddx.fill(ddx.DYN_FIND_WATCH_ALONE, watched=t(w), days=days, places=_and_list(places))]
+    if night_r:
+        facts.append(f"After dark, {t(w)} was seen astir in {night_r}" + (f" with {t(night_with)}." if night_with else " alone."))
+    priv = next((c for c, n_ in sorted(priv_cnt.items(), key=lambda kv: (-kv[1], kv[0])) if n_ >= 2), "")
+    if priv and len(facts) < 3:
+        facts.append(f"{t(w)} met {t(priv)} privately apart from the hall more than once.")
+    if m.get("case_id") and len(facts) < 3:
+        from db import case_trail as _ct_w
+        _sr = (_ct_w.trail_of(conn, (je.case_of(conn, m["case_id"]) or {}).get("deed_id") or "") or {}).get("room") or ""
+        _hit = next((e.get("n") for e in log if _sr and e.get("r") == _sr and e.get("n")), "")
+        if _hit and _hit != night_r:
+            facts.append(f"{t(w)} was seen lingering about {_hit}.")
+    m["word_id"] = _soul_word(conn, m, facts, day, {w, *top})
     return "done"
 
 

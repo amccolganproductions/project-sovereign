@@ -76,23 +76,36 @@ def _tally_room(conn, tid, steward_cid, fort_id=""):
         return ""
 
 
-def record_hidden_tally(conn, tid, steward_cid, month_key, real_d, reported_d, skim_d, day_ord, *, fort_id=""):
-    """Idempotently mint or append `tally_<tid>_<steward_cid>` (capped to 24 months)."""
+def record_hidden_tally(conn, tid, steward_cid, month_key, real_d, reported_d, skim_d, day_ord, *,
+                        fort_id="", alibi="", alibi_text="", kind="render_skim", office="steward", entry_key=""):
+    """Idempotently mint or append `tally_<tid>_<officer_cid>` (capped to 24 entries)."""
     skim_i = int(skim_d or 0)
     if not tid or not steward_cid or skim_i <= 0: return None
     real_i = int(real_d) if real_d is not None else skim_i
     rep_i = int(reported_d) if reported_d is not None else max(0, real_i - skim_i)
     day_i, mkey, iid = int(day_ord or 0), str(month_key or ""), tally_id(tid, steward_cid)
-    entry = {"month": mkey, "real_d": real_i, "reported_d": rep_i, "skim_d": skim_i, "day_ord": day_i}
+    kind_s, off_s, ekey_s = str(kind or "render_skim"), str(office or "steward"), str(entry_key or "")
+    entry = {"month": mkey, "real_d": real_i, "reported_d": rep_i, "skim_d": skim_i,
+             "day_ord": day_i, "kind": kind_s, "office": off_s}
+    if ekey_s:
+        entry["entry_key"] = ekey_s
+    if alibi:
+        entry["alibi"], entry["alibi_text"] = str(alibi), str(alibi_text or "")
     row = K._one(conn, "MATCH (i:ItemNode {id: $id}) RETURN i.blob ORDER BY i.id LIMIT 1", {"id": iid})
     if row:
         blob = K._blob(row[0])
         blob.update({"kind": BOOK_KIND, "book_type": TALLY_TYPE, "visual_kind": TALLY_TYPE,
-                     "unsellable": True, "title_id": str(tid), "steward_cid": str(steward_cid)})
-        entries = [e for e in (blob.get("entries") or [])
-                   if isinstance(e, dict) and not (mkey and str(e.get("month") or "") == mkey)]
+                     "unsellable": True, "title_id": str(tid), "steward_cid": str(steward_cid),
+                     "office": off_s})
+        def _same_slot(e):
+            if not (mkey and str(e.get("month") or "") == mkey and str(e.get("kind") or "render_skim") == kind_s):
+                return False
+            if kind_s == "purse_skim":
+                return int(e.get("day_ord") or 0) == day_i and str(e.get("entry_key") or "") == ekey_s
+            return True
+        entries = [e for e in (blob.get("entries") or []) if isinstance(e, dict) and not _same_slot(e)]
         entries.append(entry)
-        entries.sort(key=lambda e: (str(e.get("month") or ""), int(e.get("day_ord") or 0)))
+        entries.sort(key=lambda e: (str(e.get("month") or ""), int(e.get("day_ord") or 0), str(e.get("kind") or ""), str(e.get("entry_key") or "")))
         blob["entries"] = entries[-MAX_ENTRIES:]
         if not blob.get("seized") and not blob.get("uncovered_by"):
             has_loc = (K._one(conn, "MATCH (i:ItemNode {id: $id})-[:ITEM_AT]->(r:LocationNode) RETURN r.id ORDER BY r.id LIMIT 1", {"id": iid})
@@ -108,7 +121,7 @@ def record_hidden_tally(conn, tid, steward_cid, month_key, real_d, reported_d, s
         room_id = _tally_room(conn, tid, steward_cid, fort_id=fort_id)
         blob = {"kind": BOOK_KIND, "book_type": TALLY_TYPE, "visual_kind": TALLY_TYPE,
                 "unsellable": True, "title_id": str(tid), "steward_cid": str(steward_cid),
-                "hidden_by": str(steward_cid), "room_id": str(room_id), "entries": [entry]}
+                "office": off_s, "hidden_by": str(steward_cid), "room_id": str(room_id), "entries": [entry]}
         # Kuzu Law #10: every STRING column written non-null on CREATE.
         conn.execute("CREATE (i:ItemNode {id: $id, name: $n, value: 0, bonus: 'statecraft_book', blob: $b})",
                      {"id": iid, "n": f"Private tally of {_name_of(conn, 'TitleNode', tid)}", "b": json.dumps(blob)})
@@ -130,8 +143,12 @@ def compare_tally(conn, item_id):
         r_d, rep_d = int(e.get("real_d") or 0), int(e.get("reported_d") or 0)
         sk_d = int(e.get("skim_d") or max(0, r_d - rep_d))
         tot_real += r_d; tot_rep += rep_d; tot_skim += sk_d
-        rows_out.append({"month": str(e.get("month") or ""), "real_d": r_d,
-                         "reported_d": rep_d, "skim_d": sk_d, "day_ord": int(e.get("day_ord") or 0)})
+        row_d = {"month": str(e.get("month") or ""), "real_d": r_d,
+                 "reported_d": rep_d, "skim_d": sk_d, "day_ord": int(e.get("day_ord") or 0),
+                 "kind": str(e.get("kind") or "render_skim"), "office": str(e.get("office") or "steward")}
+        if e.get("alibi"):
+            row_d["alibi"], row_d["alibi_text"] = str(e["alibi"]), str(e.get("alibi_text") or "")
+        rows_out.append(row_d)
     return {"item_id": str(item_id), "name": str(row[0] or ""), "title_id": tid,
             "title_name": _name_of(conn, "TitleNode", tid) if tid else "",
             "steward_cid": scid, "steward_name": _name_of(conn, "Character", scid) if scid else "",
@@ -161,7 +178,7 @@ def uncover_tally(conn, item_id, finder_cid, day_ord=None, *, cutoff_days=None, 
     cutoff_min = max(0, (day - int(cutoff_days)) * 1440) if cutoff_days is not None else 0
     taught, case_id = [], ""
     if tid and scid:
-        deeds_found = fa.skim_deeds_of(conn, scid, tid, cutoff_min)
+        deeds_found = fa.skim_deeds_of(conn, scid, tid, cutoff_min, ref_prefix=None)
         if finder_cid and str(finder_cid) != scid:
             for did, _p in deeds_found:
                 had = deeds.via_of(conn, finder_cid, did)

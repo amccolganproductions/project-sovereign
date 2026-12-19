@@ -87,6 +87,10 @@ export interface CompanionSteerAdapter<R extends CompanionRow> {
   /** The lord's hand partner out of the lock's reach is walked over to his
    *  side by this steer (the keep leaves it to steerHeldPoses). */
   handWalkOver?: boolean;
+  /** Choose a clear standing point around a target for a plain follower. */
+  standNear?(target: Vector3, from: Vector3, gap: number): Vector3;
+  /** Snap a raw side/abreast point onto clear floor if blocked by furniture. */
+  snapFree?(pos: Vector3): Vector3;
 }
 
 export interface CompanionSteer {
@@ -277,9 +281,10 @@ export function createCompanionSteer<R extends CompanionRow>(a: CompanionSteerAd
       const s = pair.side * HOLD_SIDE_M;
       // A third of a second ahead of his shoulder: the re-aim lands beside him, not behind.
       const lead = L.routeSpeed * 0.3;
-      const stand = new Vector3(
+      const rawStand = new Vector3(
         lp.x + Math.cos(pair.yaw) * s + Math.sin(pair.yaw) * lead, lp.y,
         lp.z - Math.sin(pair.yaw) * s + Math.cos(pair.yaw) * lead);
+      const stand = a.snapFree ? a.snapFree(rawStand) : rawStand;
       if (Vector3.Distance(F.anchor, stand) > 0.35) {
         npcFollowCmdAt.set(pair.follow, now);
         a.tailWalk(pair.follow, F, stand, L.routeSpeed, false);
@@ -357,8 +362,9 @@ export function createCompanionSteer<R extends CompanionRow>(a: CompanionSteerAd
             }
             continue;
           }
-          const standN = new Vector3(
+          const rawN = new Vector3(
             lp.x + Math.cos(yawN) * HOLD_SIDE_M, lp.y, lp.z - Math.sin(yawN) * HOLD_SIDE_M);
+          const standN = a.snapFree ? a.snapFree(rawN) : rawN;
           if (Vector3.Distance(here, standN) > 0.35) {
             npcFollowCmdAt.set(n.id, now);
             a.tailWalk(n.id, w, standN, a.pace(), false);
@@ -390,8 +396,9 @@ export function createCompanionSteer<R extends CompanionRow>(a: CompanionSteerAd
         // The bench-fan convention: the long axis perpendicular to facing.
         const rx = Math.cos(yaw) * HOLD_SIDE_M * side;
         const rz = -Math.sin(yaw) * HOLD_SIDE_M * side;
-        const stand = new Vector3(
+        const raw = new Vector3(
           targetAnchor.x + rx, targetAnchor.y, targetAnchor.z + rz);
+        const stand = a.snapFree ? a.snapFree(raw) : raw;
         if (Vector3.Distance(npcAnchorA, stand) > 0.35) {
           npcFollowCmdAt.set(n.id, now);
           a.tailWalk(n.id, w, stand, a.pace(), true);
@@ -410,7 +417,9 @@ export function createCompanionSteer<R extends CompanionRow>(a: CompanionSteerAd
         const dir = npcAnchor.subtract(targetAnchor);
         dir.y = 0;
         const d = dir.length() || 1;
-        const stand = targetAnchor.add(dir.scale(Math.min(FOLLOW_GAP, d) / d));
+        const stand = a.standNear
+          ? a.standNear(targetAnchor, npcAnchor, Math.min(FOLLOW_GAP, d))
+          : targetAnchor.add(dir.scale(Math.min(FOLLOW_GAP, d) / d));
         stand.y = targetAnchor.y;
 
         const lastPt = npcLastFollowPt.get(n.id);
@@ -725,8 +734,9 @@ export function createCompanionSteer<R extends CompanionRow>(a: CompanionSteerAd
       const pos = new Vector3(px, a.groundY ? a.groundY(px, pz) : w.anchor.y, pz);
       if (!walking) {
         // Standing (arm in arm), or paused at a door mid-walk: kept at
-        // his side (or behind him), still.
-        if (Math.hypot(pos.x - w.anchor.x, pos.z - w.anchor.z) > 0.001 || w.route) w.setAnchor(pos);
+        // his side (or behind him), still — snapped off furniture if blocked.
+        const stopPos = (a.snapFree && a.sideBlocked(pos)) ? a.snapFree(pos) : pos;
+        if (Math.hypot(stopPos.x - w.anchor.x, stopPos.z - w.anchor.z) > 0.001 || w.route) w.setAnchor(stopPos);
         l.canStride = null;
         continue;
       }

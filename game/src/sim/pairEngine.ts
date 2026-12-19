@@ -711,7 +711,13 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
         // way rollKind turns it deciding front / behind (bed-council B2.5): a
         // lying body's pFwd is its head-to-feet axis, so the old standing
         // offsets laid "in front" 0.75 m past the target's feet.
-        const pos = t.anchor.add(pSide(ty).scale(0.6 * flank));
+        const c1 = t.anchor.add(pSide(ty).scale(0.6 * flank));
+        const c2 = t.anchor.add(pSide(ty).scale(-0.6 * flank));
+        const ok = (p: Vector3): boolean => {
+          const f = host.nav.nearestFree(p, 0.3);
+          return !!f && Math.hypot(f.x - p.x, f.z - p.z) < 0.05;
+        };
+        const pos = ok(c1) ? c1 : ok(c2) ? c2 : (host.nav.nearestFree(c1, 1.0) ?? c1);
         pos.y = a.anchor.y;
         const toward = t.anchor.subtract(pos);
         toward.y = 0;
@@ -1009,7 +1015,9 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
         if (!st) return null;
         // The kneeler's OWN bed only: the seated one's edge is the bed's, but
         // the knees at her feet are on the floor beside it unless he holds one.
-        return { pos: st.pos.add(fwd(st.faceYaw).scale(0.62)), kind: 'kneel_lap',
+        const raw = st.pos.add(fwd(st.faceYaw).scale(0.62));
+        const pos = bedTopOf(cid) === null ? (host.nav.nearestFree(raw, 1.0) ?? raw) : raw;
+        return { pos, kind: 'kneel_lap',
                  contact: kneelContact(false, st.faceYaw + Math.PI) };
       }
       if (!me || !them) return null;
@@ -1061,9 +1069,9 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
         q.y = me.anchor.y;
         return q;
       };
-      /** A kneeling spot (the mattress, if any, is the kneel's contact):
-       *  at the body's own height, not clamped to the floor. */
+      /** A kneeling spot: clamped to open floor when neither body is on a bed. */
       const kneelSpot = (p: Vector3): Vector3 => {
+        if (bedTopOf(cid) === null && bedTopOf(other) === null) return onFloor(p);
         const q = p.clone();
         q.y = me.anchor.y;
         return q;
@@ -1147,12 +1155,12 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
           // The standing one takes the mattress only if SHE holds the bed (she
           // may be on the floor beside it while the kneeler is on it).
           return mine
-            ? { pos: near(v === 'waist' ? 0.3 : 0.5), kind: v === 'waist' ? 'kneel_waist' : 'kneel_up',
+            ? { pos: kneelSpot(near(v === 'waist' ? 0.3 : 0.5)), kind: v === 'waist' ? 'kneel_waist' : 'kneel_up',
                 contact: kneelContact(true), faceTo: them.anchor }
             : { pos: null, kind: 'held_low', contact: kneelContact(false), faceTo: them.anchor };
         case 'kneeling':
           return mine
-            ? { pos: near(0.42), kind: 'kneel_hold', contact: kneelContact(true), faceTo: them.anchor }
+            ? { pos: kneelSpot(near(0.42)), kind: 'kneel_hold', contact: kneelContact(true), faceTo: them.anchor }
             : { pos: null, kind: 'kneel_hold', contact: kneelContact(true), faceTo: them.anchor };
         case 'kneeling_forward': {
           // `mine` is the one on all fours (all_fours); the other kneels ~0.35 m
@@ -1461,7 +1469,8 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
       // (11-15 diff review) nearestFree fails open outside every known room: a swung place is
       // taken only in the partner's own room, never through a wall or out of the house
       const partnerRoom = host.nav.roomIdAt(other.anchor);
-      for (const deg of side ? [] : [0, 35, -35, 70, -70, 105, -105]) {
+      let found = !!side;
+      for (const deg of side ? [] : [0, 35, -35, 70, -70, 105, -105, 140, -140, 180]) {
         const a = (deg * Math.PI) / 180;
         const c = Math.cos(a);
         const s = Math.sin(a);
@@ -1472,8 +1481,14 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
         if (f && Math.hypot(f.x - p.x, f.z - p.z) < 1e-3
             && partnerRoom !== null && host.nav.roomIdAt(p) === partnerRoom) {
           stand = p;
+          found = true;
           break;
         }
+      }
+      if (!found) {
+        stand = host.nav.standNear?.(other.anchor, w.anchor, gap,
+          { minDist: Math.max(0.45, gap * 0.75), maxDist: gap + 0.8, roomId: partnerRoom ?? undefined })
+          ?? host.nav.nearestFree(stand, 1.5, { roomId: partnerRoom ?? undefined }) ?? stand;
       }
       stand.y = w.anchor.y;
       const flying = heldWalks.get(key);
@@ -2179,7 +2194,7 @@ export function createPairEngine(host: BodyHost, body: BodyApi) {
     return {
       poseEngaged, poseBroken, bookDisagrees, reconcileBook, applyBodyState, applyActBind, actBodyHook,
       heldPoseKind, heldGapFor, bindKey, bindWisp, pSide, bodyYaw, poseHolderOf, livePlacementFor, livePlacement,
-      lyingTogether, placementGoal, shapeFor, seatedOrLying, heldKindFor, bodyAtStation, awayKind,
+      lyingTogether, placementGoal, shapeFor, seatedOrLying, heldKindFor, bodyAtStation, awayKind, bedsideOf,
       bindMark, bindChangeForLabel, churnApplied, handYaw, heldPairKey, applyTurnPlace, applyPlayerPlace,
       steerHeldPoses, steerBindShapes, steerPlacements, steerLyingFacing,
       /** The lord's placement walks in flight (the keep's walk meter posts `keep_place`). */

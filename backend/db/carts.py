@@ -1010,6 +1010,43 @@ def _stamp_stopover(cart: dict, carter_name: str = "") -> None:
         cart["last_carter_name"] = str(carter_name or cart.get("last_carter_name") or "Carter")
 
 
+def record_bandit_memory(conn, carter_cid, county_id, good, day_ord, *, outcome="robbed", outlaw_cid="", trip_id="", deed_id=""):
+    """Write a deterministic Law-#10 first-person bandit witness MemoryNode on a living Carter."""
+    if not (conn and carter_cid): return None
+    row = _one(conn, "MATCH (c:Character {id: $id}) RETURN coalesce(c.is_dead, false)", {"id": str(carter_cid)})
+    if not row or bool(row[0]): return None
+    crow = _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name ORDER BY l.id LIMIT 1", {"id": str(county_id)}) if county_id else None
+    cname, gword = (str(crow[0]) if crow and crow[0] else str(county_id or "the county")), (ec.good_name(good).lower() if good in ec.GOODS else str(good or "goods"))
+    from db import render_ride as rr
+    return rr._write_bandit_memory(conn, carter_cid, f"mem_rob_cart_{trip_id or int(day_ord)}_{carter_cid}",
+                                   f"Bandits ambushed my wain carrying {gword} on the road in {cname} and took {'a third of the load' if outcome == 'pay' else 'the wain load'}.",
+                                   int(day_ord), int(day_ord) * 1440 + 720, outlaw_cid=outlaw_cid or "", deed_id=deed_id or "")
+
+
+def sync_bandit_memories(conn, econ_st, fin_state, d_ord):
+    carts_map = (econ_st or {}).get("carts") if isinstance(econ_st, dict) else None
+    if not (conn and isinstance(carts_map, dict) and carts_map): return 0
+    carters = {str(c.get("carter") or "") for c in carts_map.values() if isinstance(c, dict) and c.get("carter")}
+    n = sum(1 for e in ((fin_state or {}).get("train_log") or [])
+            if isinstance(e, dict) and e.get("kind") == "robbed" and not e.get("killed") and str(e.get("char_id") or "") in carters
+            and record_bandit_memory(conn, e["char_id"], e.get("county") or e.get("origin_county") or "", e.get("good") or "",
+                                     int(e.get("day") or d_ord), outcome=str(e.get("outcome") or "robbed"), trip_id=str(e.get("trip_id") or "")))
+    for cid_k, c in sorted(carts_map.items()):
+        last = (c.get("last") or {}) if isinstance(c, dict) else {}
+        if last.get("outcome") == "robbed" and c.get("carter") and record_bandit_memory(
+                conn, c["carter"], last.get("from") or c.get("home_cid") or "", last.get("good") or "",
+                int(last.get("day") or d_ord), trip_id=f"{cid_k}_{int(last.get('day') or d_ord)}"): n += 1
+    return n
+
+
+def has_cart_bandit_memory(conn, econ_st, county_id="", mkey=""):
+    carts_map = (econ_st or {}).get("carts") if isinstance(econ_st, dict) else None
+    if not (conn and isinstance(carts_map, dict)): return False
+    from db import render_ride as rr
+    return any(rr.has_bandit_memory(conn, c["carter"], mkey) for c in carts_map.values() if isinstance(c, dict) and c.get("carter")
+               and (not county_id or county_id in (c.get("home_cid"), (c.get("last") or {}).get("from"), (c.get("last") or {}).get("to"))))
+
+
 def last_carter_stopover(conn, econ_st: dict, county_id: str) -> dict | None:
     """Pure read of the latest finished county carter stopover touching `county_id`."""
     cid = str(county_id or "").strip()
@@ -1081,6 +1118,7 @@ def weekly(conn, fe_mod, fin_state: dict, d: datetime.date, d_ord: int,
         [c.get("carter") for c in carts_map.values() if isinstance(c, dict)],
         d_ord,
     )
+    sync_bandit_memories(conn, econ_st, fin_state, d_ord)
 
     # Track already in-flight cart material deliveries and active (origin, dest, good) routes
     # so a second cart picks the next missing material or diversifies onto another arbitrage route.

@@ -444,6 +444,8 @@ def _next_item(conn, cur, ctx):
                 except Exception:
                     line = ""
             if not line:
+                line = str(getattr(matters, "strategic_proposal_line", lambda _s: "")(spec) or "").strip()
+            if not line:
                 try:
                     from db import finance_matters as fmat
                     line = fmat.proposal_line(spec, blobs)
@@ -451,6 +453,16 @@ def _next_item(conn, cur, ctx):
                     line = ""
             return _make_item(mid, dict(spec), line, key)
     return None
+
+
+def has_structured_business(conn, pid, title_id, baked_spec=None):
+    if isinstance(baked_spec, dict) and baked_spec.get("kind"): return True
+    if not (pid and title_id): return False
+    try:
+        from db import matters
+        dmap, today_abs, riding = matters.deferred_map(conn), matters._today(conn), matters._riding_ids(conn)
+        return any((spec := matters.motion_of(it, title_id)).get("kind") and not ((mid := str(it.get("matter_id") or "")) and (int(dmap.get(mid, 0) or 0) > today_abs or mid in riding)) and not _rec_pending(conn, title_id, matters.motion_key(spec["kind"], spec["args"])) for it in matters.agenda(conn, title_id))
+    except Exception: return False
 
 
 def _settle_counted_pending(conn, cur, ctx):
@@ -1060,7 +1072,8 @@ def _start_poll(conn, cur, ctx, item, ai_client):
         dossier = m._voter_dossier(cid, ctx["pid"], item.get("mover") or None)
     except Exception as exc:
         print(f"[council] {cid}'s dossier was not read: {exc}")
-    tail = cdiv.voter_block(n, dossier)
+    _subj_id = cdiv._motion_subject_id(conn, _spec(item), seated=ctx["seated"], title_id=ctx["tid"], pid=ctx["pid"])
+    tail = cdiv.voter_block(n, dossier, conn=conn, mover_id=item.get("mover") or "", subject_id=_subj_id, lord_id=ctx["pid"] or "")
     slot = _slot_id()
     sup, sup_reason = cdiv.supporter_cast_with_reason(
         conn, ctx["pid"], ctx["tid"], _spec(item), cid, seated=ctx["seated"])

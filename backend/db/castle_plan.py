@@ -3030,14 +3030,14 @@ def _furnish_fixed(kind, r, rect, z, rid, w, length, rng, add_asset,
         lost is named in the room's line. Returns the Shapes laid ([] when
         nothing was)."""
         axis = kw.get("axis") or _long_axis
-        label = kw.get("label")
-        trim = kw.get("trim", True)
+        label, trim = kw.get("label"), kw.get("trim", True)
+        shift_kw = {k: kw[k] for k in ("step", "rings") if k in kw}
         items = [it for it in items if it]
         for k in range(len(items), 0, -1):
             if k < len(items) and not trim:
                 return []
             sub = items[:k]
-            ox, oy, ok = fit.shift(sub, axis=axis)
+            ox, oy, ok = fit.shift(sub, axis=axis, **shift_kw)
             if not ok:
                 continue
             group = [put(asset, px + ox, py + oy, fc) for asset, px, py, fc in sub]
@@ -3111,16 +3111,13 @@ def _furnish_fixed(kind, r, rect, z, rid, w, length, rng, add_asset,
         place(_hm(("Banner", x1 + rw * 0.36, y1 + 0.25 + _end, (0.0, 1.0))),
               _hm(("Banner", x1 + rw * 0.64, y1 + 0.25 + _end, (0.0, 1.0))),
               axis="x", label="the hall banners")
-        # Trestle rows: every table flanked by benches, end chairs facing in
-        # — a household of eighty needs real seating, not ten stools.
-        # A rank tries to move as ONE body first, so its spacing survives.
-        # When no offset takes it, the rank is laid SMALLER, in order of how
-        # little that loses: without the end chairs that stand between two
-        # tables, then without any end chairs, then one table fewer (and so
-        # on). Only a rank that will not stand even as one table is broken
-        # up, each table with its own benches and chairs moving for itself.
+        # Trestle rows: both ranks placed as ONE rigid block with >= AISLE
+        # between Row 1's north benches and Row 2's south benches, falling back
+        # to one rank or whole units (never trim=True shedding stray benches).
         n_tables = max(2, int(rw / 6.5))
-        rows = (cy - rl * 0.05, cy + rl * 0.24) if rl >= 8 else (cy + rl * 0.1,)
+        min_pitch = 2.0 * (1.05 + FOOTPRINT["Bench"][1]) + AISLE
+        row1 = cy - rl * 0.05
+        row_sets = ((row1, max(cy + rl * 0.24, row1 + min_pitch)), (cy + rl * 0.1,)) if rl >= 8 else ((cy + rl * 0.1,),)
 
         def _unit(tx, ty, left=True, right=True):
             u = [_hm(("Refectory Table", tx, ty, (0.0, 1.0))),
@@ -3132,32 +3129,32 @@ def _furnish_fixed(kind, r, rect, z, rid, w, length, rng, add_asset,
                 u.append(_hm(("Chair", tx + 1.95, ty, (-1.0, 0.0))))
             return u
 
-        for ty in rows:
-            _done = False
-            for n in range(n_tables, 0, -1):
-                xs = [x1 + rw * (i + 1) / (n + 1) for i in range(n)]
-                for variant in ("all", "outer", "none"):
-                    if variant == "outer" and n == 1:
-                        continue
-                    rank = []
-                    for i, tx in enumerate(xs):
-                        rank += _unit(tx, ty,
-                                      left=variant == "all" or (variant == "outer" and i == 0),
-                                      right=variant == "all" or (variant == "outer" and i == n - 1))
-                    if place(*rank, axis="x", trim=False):
-                        if n < n_tables or variant != "all":
-                            _trimmed.append(
-                                "a trestle rank (%d of %d tables%s)"
-                                % (n, n_tables, {"all": "", "outer": ", no chairs between them",
-                                                 "none": ", no end chairs"}[variant]))
-                        _done = True
-                        break
-                if _done:
+        cands = sorted(((len(tys) * n, len(tys), n, tys) for tys in row_sets for n in range(n_tables, 0, -1)),
+                       key=lambda c: (-c[0], -c[1], -c[2]))
+        _done = False
+        for _tot, _rcnt, n, tys in cands:
+            xs = [x1 + rw * (i + 1) / (n + 1) for i in range(n)]
+            for variant in ("all", "outer", "none"):
+                if variant == "outer" and n == 1:
+                    continue
+                block = [it for ty in tys for i, tx in enumerate(xs) for it in _unit(
+                    tx, ty, left=variant == "all" or (variant == "outer" and i == 0),
+                    right=variant == "all" or (variant == "outer" and i == n - 1))]
+                if place(*block, axis="y", trim=False, step=0.25, rings=24):
+                    if len(tys) < len(row_sets[0]) or n < n_tables or variant != "all":
+                        _trimmed.append("trestle ranks (%dx%d of %dx%d tables%s)" % (
+                            len(tys), n, len(row_sets[0]), n_tables,
+                            {"all": "", "outer": ", no chairs between them", "none": ", no end chairs"}[variant]))
+                    _done = True
                     break
-            if not _done:
-                for i in range(n_tables):
-                    place(*_unit(x1 + rw * (i + 1) / (n_tables + 1), ty), axis="x",
-                          label="a trestle and its seats")
+            if _done:
+                break
+        if not _done:
+            for i in range(n_tables):
+                tx = x1 + rw * (i + 1) / (n_tables + 1)
+                for left, right in ((True, True), (False, False)):
+                    if place(*_unit(tx, cy + rl * 0.1, left=left, right=right), axis="y", trim=False):
+                        break
         snug("Hearth", "W", 0.55)
         place(("Brazier", x2 - rw * 0.1, y2 - rl * 0.18, None), label="a brazier")
     elif kind == "council":
@@ -4724,3 +4721,148 @@ def _gate_torches(r, pieces, room_doors, classes):
         out.append((TORCH_BRACKET, c[0], c[1], (c[2], c[3])))
         have.append(out[-1])
     return out
+
+
+_HALL_DINING = frozenset({"Refectory Table", "Bench", "Chair"})
+_HALL_BENCH_GAP_MIN = 0.35
+
+
+def _asset_shape(name, lx, ly, blob):
+    from db.room_catalog import footprint
+    yaw = blob.get("yaw") if isinstance(blob, dict) else None
+    return footprint(name, float(lx), float(ly), (math.sin(float(yaw)), math.cos(float(yaw))) if yaw is not None else None)
+
+
+def _hall_needs_bench_heal(assets):
+    from db.room_catalog import FIT_TOL, penetration
+    bs = [_asset_shape(n, x, y, b) for _i, n, x, y, _z, b in assets if n == "Bench"]
+    ts = [_asset_shape(n, x, y, b) for _i, n, x, y, _z, b in assets if n == "Refectory Table"]
+    return any(any(penetration(b, t) > FIT_TOL for t in ts) or any(penetration(b, b2) > -_HALL_BENCH_GAP_MIN for b2 in bs[i + 1:]) for i, b in enumerate(bs))
+
+
+def _hall_from_db(conn, rid, rpoly_s, rz, angle, lx0, ly0, _qrows):
+    from shapely import affinity
+    from shapely.geometry import Point, Polygon
+    try:
+        inv = lambda g: affinity.rotate(affinity.translate(g, xoff=-lx0, yoff=-ly0), -angle, origin=(0, 0), use_radians=False)
+        poly = inv(Polygon(json.loads(rpoly_s or "[]")[0]))
+    except Exception:
+        return None
+    x1, y1, x2, y2 = poly.bounds
+    if x2 - x1 < 4.0 or y2 - y1 < 4.0 or abs(poly.area - (x2 - x1) * (y2 - y1)) > 1.0:
+        return None
+    dlist, seen = [], set()
+    for oid, ep, ek in _qrows(conn, "MATCH (:LocationNode {id: $r})-[e:CONNECTS_TO]->(o:LocationNode) RETURN o.id, e.path, e.kind ORDER BY o.id", {"r": rid}):
+        try:
+            p = inv(Point(*(float(v) for v in json.loads(ep or "[]")[0][:2])))
+        except Exception:
+            continue
+        k = (round(p.x, 2), round(p.y, 2))
+        if k not in seen:
+            seen.add(k)
+            dlist.append({"a": "great_hall", "b": oid, "x": float(p.x), "y": float(p.y), "kind": ek or "normal"})
+    return {"width": x2 - x1, "length": y2 - y1, "entrance": {"room": "", "x": 0.0, "y": 0.0, "kind": "normal"},
+            "rooms": [{"key": "great_hall", "name": "Great Hall", "z": int(rz or 0), "rect": [x1, y1, x2, y2], "kind": "great_hall", "beds": []}], "doors": dlist}
+
+
+def heal_great_hall_benches(conn):
+    """Idempotent, geometrically self-detecting repair for materialised Great
+    Halls whose benches leapfrogged into tables or crowded back-to-back."""
+    import uuid
+    from shapely import affinity
+    from shapely.geometry import Point, Polygon
+    from db.room_catalog import CEILING_HUNG, _WALL_HUNG, pair_allowance, penetration
+    from db.noble_lodging import _parse_blob as _pblob, _rows as _qrows
+    _special = lambda bd: bool(bd.get("valet") or bd.get("visit_bed") or bd.get("overflow"))
+    halls = _qrows(conn, "MATCH (f:LocationNode)-[:CONTAINS]->(b:LocationNode)-[:CONTAINS]->(r:LocationNode) "
+                   "WHERE f.type = 'Fortification' AND b.type = 'Structure' AND r.type = 'Room' "
+                   "AND (r.blob CONTAINS 'great_hall' OR lower(r.name) CONTAINS 'great hall') "
+                   "RETURN f.id, b.id, b.local_x, b.local_y, b.elevation, b.blob, b.x, b.y, r.id, r.z_level, r.polygon, r.blob ORDER BY b.id, r.id")
+    healed = 0
+    for fid, _kid, blx, bly, belev, bblob_s, bx, by, rid, rz, rpoly_s, rblob_s in halls:
+        rblob = _pblob(rblob_s)
+        plan_key = rblob.get("plan_key") or "great_hall"
+        if rblob.get("room_role") != "great_hall" and plan_key != "great_hall":
+            continue
+        assets = [(a, n, float(x or 0.0), float(y or 0.0), int(z or 0), _pblob(bs)) for a, n, x, y, z, bs in _qrows(
+            conn, "MATCH (:LocationNode {id: $r})-[:CONTAINS]->(a:LocationNode) WHERE a.type = 'AssetPoint' "
+            "RETURN a.id, a.name, a.local_x, a.local_y, a.z_level, a.blob ORDER BY a.id", {"r": rid})]
+        if not _hall_needs_bench_heal(assets):
+            continue
+        bblob = _pblob(bblob_s)
+        angle = float(bblob.get("angle", 0.0) or 0.0)
+        lx0 = float(blx) if blx is not None and abs(float(blx)) > 1e-6 else float(bblob.get("local_x", 0.0) or 0.0)
+        ly0 = float(bly) if bly is not None and abs(float(bly)) > 1e-6 else float(bblob.get("local_y", 0.0) or 0.0)
+        elev, wx, wy = float(belev or 0.0), float(bx or lx0 * 0.015), float(by or ly0 * 0.015)
+        plan = load_cached_plan(fid)
+        pr = next((rm for rm in (plan or {}).get("rooms", []) if rm.get("key") == plan_key), None)
+        from_db = pr is None
+        if from_db:
+            plan, plan_key = _hall_from_db(conn, rid, rpoly_s, rz, angle, lx0, ly0, _qrows), "great_hall"
+            if not plan:
+                continue
+        else:
+            try:
+                db_poly = Polygon(json.loads(rpoly_s or "[]")[0])
+                p_shape = affinity.translate(affinity.rotate(_plan_shape(pr), angle, origin=(0, 0), use_radians=False), xoff=lx0, yoff=ly0)
+                if db_poly.centroid.distance(p_shape.centroid) > 0.5 or abs(db_poly.area - p_shape.area) > 1.0:
+                    continue
+            except Exception:
+                continue
+        laid, th = [], math.radians(angle)
+        ct, st = math.cos(th), math.sin(th)
+
+        def _emit(nm, px, py, z_, _rk, facing=None):
+            pt = affinity.translate(affinity.rotate(Point(float(px), float(py)), angle, origin=(0, 0), use_radians=False), xoff=lx0, yoff=ly0)
+            bd = {"yaw": math.atan2(float(facing[0]) * ct - float(facing[1]) * st, float(facing[0]) * st + float(facing[1]) * ct)} if facing is not None else {}
+            laid.append((nm, float(pt.x), float(pt.y), int(z_), bd))
+
+        _furnish_rooms(plan, lambda k: k, _door_points_by_room(plan), _emit, _MidDraws(), only={plan_key}, lights=False)
+        if not (any(nm == "Refectory Table" for nm, *_ in laid) and any(nm == "Bench" for nm, *_ in laid)):
+            continue
+        new_dining = [_asset_shape(nm, lx, ly, bd) for nm, lx, ly, _z, bd in laid if nm in _HALL_DINING]
+        colliding = {nm for _a, nm, lx, ly, _z, bd in assets if nm not in _HALL_DINING and nm not in _WALL_HUNG
+                     and nm not in CEILING_HUNG and nm not in ("Banner", "Tapestry", "Dais", "Throne") and not _special(bd)
+                     and any(penetration(d, _asset_shape(nm, lx, ly, bd)) > pair_allowance(d, _asset_shape(nm, lx, ly, bd)) for d in new_dining)}
+        rep = ({nm for nm, *_ in laid} | colliding) if (colliding and not from_db) else _HALL_DINING
+        old_by, new_by, touched = {}, {}, set()
+        for aid, nm, _x, _y, _z, bd in assets:
+            if nm in rep and not _special(bd):
+                old_by.setdefault(nm, []).append(aid)
+        for nm, lx, ly, z_, bd in laid:
+            if nm in rep:
+                new_by.setdefault(nm, []).append((lx, ly, z_, bd))
+        for nm in sorted(rep):
+            olds, news = old_by.get(nm, []), new_by.get(nm, [])
+            for i, (lx, ly, z_, bd) in enumerate(news):
+                bj = json.dumps(bd)
+                if i < len(olds):
+                    conn.execute("MATCH (a:LocationNode {id: $a}) SET a.local_x = $lx, a.local_y = $ly, a.z_level = $z, a.blob = $b",
+                                 {"a": olds[i], "lx": lx, "ly": ly, "z": z_, "b": bj})
+                    touched.add(olds[i])
+                else:
+                    aid = f"loc_{uuid.uuid4()}"
+                    conn.execute("CREATE (a:LocationNode {id: $id, name: $n, type: 'AssetPoint', x: $x, y: $y, elevation: $e, local_x: $lx, local_y: $ly, "
+                                 "width: 0.0, height: 0.0, z_level: $z, polygon: '[]', footprint: '', blob: $b, visual_buildings: '', visual_roads: ''})",
+                                 {"id": aid, "n": nm, "x": wx, "y": wy, "e": elev, "lx": lx, "ly": ly, "z": z_, "b": bj})
+                    conn.execute("MATCH (r:LocationNode {id: $r}), (a:LocationNode {id: $a}) CREATE (r)-[:CONTAINS]->(a)", {"r": rid, "a": aid})
+            for aid in olds[len(news):]:
+                conn.execute("MATCH (a:LocationNode {id: $a}) DETACH DELETE a", {"a": aid})
+                touched.add(aid)
+        for mname, load, save, hit in (
+            ("pose_book", lambda m: m._load(conn), lambda m, d: m._save(conn, d),
+             lambda m, rec: rec.get("room") == rid and m.split_slot(rec.get("station"))[0] in touched),
+            ("pose_store", lambda m: m.load_poses(conn), lambda m, d: m.save_poses(conn, d),
+             lambda _m, p: p.get("ref") == rid and str(p.get("station") or "").split(":", 1)[0] in touched),
+        ) if touched else ():
+            try:
+                mod = __import__(f"db.{mname}", fromlist=[mname])
+                data = load(mod)
+                drop = [c for c, v in data.items() if isinstance(v, dict) and hit(mod, v)]
+                if drop:
+                    [data.pop(c, None) for c in drop]
+                    save(mod, data)
+            except Exception:
+                pass
+        healed += 1
+    return healed

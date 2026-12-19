@@ -231,9 +231,11 @@ def section_b(conn):
           < 4000)
     check("month_step: no ledger line (the book is the steward's account)",
           out["lines"] == [])
-    check("month_step: the flag carries cid, pence, month_key",
-          out["flags"].get("skim") == {"cid": "au_s", "pence": skim,
-                                       "month_key": "1066-10"},
+    sk_flag = out["flags"].get("skim") or {}
+    check("month_step: the flag carries cid, pence, month_key, and deterministic alibi",
+          sk_flag.get("cid") == "au_s" and sk_flag.get("pence") == skim
+          and sk_flag.get("month_key") == "1066-10"
+          and sk_flag.get("alibi") in fa.STEWARD_ALIBIS and bool(sk_flag.get("alibi_text")),
           str(out["flags"]))
     check("month_step: executes nothing itself",
           gold_of(conn, "au_s") == 100)
@@ -334,32 +336,46 @@ def section_c(conn):
     located(conn, "au_groom", "au_fort2_count")
     char(conn, "au_cook", roles=("Cook",))
     located(conn, "au_cook", "au_fort2")
-    flag2 = {"cid": "au_sC2", "pence": 900, "month_key": "1066-10"}
-    did2 = fa.record_skim_deed(conn, {}, "au_tC2", flag2, 400000,
-                               "au_lordC2", "au_fort2", "")
-    saw = [r[0] for r in _rows(
-        conn, "MATCH (c:Character)-[k:KNOWS_DEED]->(d:Deed {id: $d}) "
-              "WHERE k.via = 'saw' RETURN c.id ORDER BY c.id", {"d": did2})]
-    check("some of the counting room saw it, by keyed die (not all, not none)",
-          0 < len(saw) < len(eligible), str(saw))
-    check("every witness is a counting-room role in that fort",
-          set(saw) <= set(eligible), str(saw))
+    # Slow-burn single keep-wide leak roll across 36 months (at most 1 witness per month,
+    # low ~10-14% leak rate independent of counting-room headcount, zero-oracle saw_unknown default)
+    leaked_months, saw_any, all_wits, leaked_vias = 0, [], set(), set()
+    did2 = None
+    for m_i in range(36):
+        yr, mo = 1066 + m_i // 12, (m_i % 12) + 1
+        fl_i = {"cid": "au_sC2", "pence": 900, "month_key": f"{yr:04d}-{mo:02d}"}
+        d_i = fa.record_skim_deed(conn, {}, "au_tC2", fl_i, 400000 + m_i * 30,
+                                  "au_lordC2", "au_fort2", "")
+        if did2 is None:
+            did2 = d_i
+        w_rows = _rows(conn, "MATCH (c:Character)-[k:KNOWS_DEED]->(d:Deed {id: $d}) "
+                             "WHERE k.via IN ['saw', 'saw_unknown'] RETURN c.id, k.via ORDER BY c.id", {"d": d_i})
+        if w_rows:
+            leaked_months += 1
+            saw_any.append((d_i, [r[0] for r in w_rows]))
+            all_wits.update(r[0] for r in w_rows)
+            leaked_vias.update(r[1] for r in w_rows)
+    check("single keep-wide leak roll: low rate across 36 months, at most 1 witness per month",
+          0 < leaked_months <= 14 and all(len(ws) == 1 for _, ws in saw_any),
+          f"leaked={leaked_months}/36 sample={saw_any[:3]}")
+    check("every witness is a counting-room role in that fort (and defaults to zero-oracle saw_unknown)",
+          all_wits <= set(eligible) and "saw_unknown" in leaked_vias,
+          f"wits={all_wits} vias={leaked_vias}")
     check("the groom, the cook, the steward and the lord are never witnesses",
-          not ({"au_groom", "au_cook", "au_sC2", "au_lordC2"} & set(saw)))
+          not ({"au_groom", "au_cook", "au_sC2", "au_lordC2"} & all_wits))
     check("the steward knows it as its doer",
           deeds.via_of(conn, "au_sC2", did2) == "did")
-    again2 = fa.record_skim_deed(conn, {}, "au_tC2", flag2, 400000,
-                                 "au_lordC2", "au_fort2", "")
+    hit_did, hit_wits = saw_any[0]
+    hit_mkey = hit_did.rsplit("_", 1)[-1]
+    again2 = fa.record_skim_deed(conn, {}, "au_tC2", {"cid": "au_sC2", "pence": 900, "month_key": hit_mkey},
+                                 400000, "au_lordC2", "au_fort2", "")
     saw2 = [r[0] for r in _rows(
         conn, "MATCH (c:Character)-[k:KNOWS_DEED]->(d:Deed {id: $d}) "
-              "WHERE k.via = 'saw' RETURN c.id ORDER BY c.id", {"d": did2})]
-    check("a replay finds the same witnesses and duplicates nothing",
-          again2 == did2 and saw2 == saw and n_deeds(conn, did2) == 1)
+              "WHERE k.via IN ['saw', 'saw_unknown'] RETURN c.id ORDER BY c.id", {"d": hit_did})]
+    check("a replay finds the same witness and duplicates nothing",
+          again2 == hit_did and saw2 == hit_wits and n_deeds(conn, hit_did) == 1)
     check("witnesses_for is deterministic",
-          fa.witnesses_for(conn, did2, "au_fort2",
-                           exclude={"au_sC2", "au_lordC2"})
-          == fa.witnesses_for(conn, did2, "au_fort2",
-                              exclude={"au_sC2", "au_lordC2"}))
+          fa.witnesses_for(conn, hit_did, "au_fort2", exclude={"au_sC2", "au_lordC2"})
+          == fa.witnesses_for(conn, hit_did, "au_fort2", exclude={"au_sC2", "au_lordC2"}))
 
 
 # ---------------------------------------------------------------------------

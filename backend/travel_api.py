@@ -131,6 +131,9 @@ def _fort_of_chain(chain):
 
 
 def _source_of_chain(chain):
+    fort = _fort_of_chain(chain)
+    if fort is not None:
+        return fort["id"]
     for link in chain:
         if link["type"] in ("Structure", "Settlement", "Village", "County", "Fortification"):
             return link["id"]

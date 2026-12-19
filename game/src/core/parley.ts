@@ -1008,6 +1008,7 @@ export function openParley(
   let autoCutInTimer: number | null = null;
   let whoNextInFlight = false;
   let whoNextPausedForOverlay = false;
+  let carriedOrderPending = false;
   const cancelWhoNext = (invalidateInFlight = false): void => {
     whoNextScheduleGen++;
     if (whoNextTimer !== null) { window.clearTimeout(whoNextTimer); whoNextTimer = null; }
@@ -1030,6 +1031,7 @@ export function openParley(
     mapOverlayHidden = false;
     savedParleyDock = null;
     whoNextPausedForOverlay = false;
+    carriedOrderPending = false;
     window.clearTimeout(suspendGuard);
     cancelWhoNext(true);
     if (closeTimer !== null) {
@@ -1160,7 +1162,7 @@ export function openParley(
     beginCamera();
   };
   activeOverlayHide = (): void => {
-    if (whoNextTimer !== null || autoCutInTimer !== null || whoNextInFlight) {
+    if (whoNextTimer !== null || autoCutInTimer !== null || whoNextInFlight || carriedOrderPending) {
       whoNextPausedForOverlay = true;
     }
     cancelWhoNext(true);
@@ -1403,7 +1405,10 @@ export function openParley(
           : '(The conversation draws to a close.)';
         endTalk(line, !(shown && !shownRes));
       } else if (b.turn && !b.ended) {
+        carriedOrderPending = !!b.carried_order_pending;
         shouldScheduleWhoNext = true;
+      } else {
+        carriedOrderPending = false;
       }
       return true;
     } catch {
@@ -2175,7 +2180,8 @@ export function openParley(
       });
       return;
     }
-    if (stale() || ui.dialogue.atGate || ui.dialogue.hasDraft()) return;
+    const dueOrder = carriedOrderPending;
+    if (stale() || ui.dialogue.atGate || (!dueOrder && ui.dialogue.hasDraft())) return;
     const scheduledGen = whoNextScheduleGen;
     const scheduledSeq = whoNextSeq;
     void readingDone.then(() => {
@@ -2185,7 +2191,7 @@ export function openParley(
         || scheduledSeq !== whoNextSeq
         || stale()
         || ui.dialogue.atGate
-        || ui.dialogue.hasDraft()
+        || (!dueOrder && ui.dialogue.hasDraft())
       ) {
         return;
       }
@@ -2203,9 +2209,9 @@ export function openParley(
         ) {
           return;
         }
-        if (ui.dialogue.hasDraft()) return;
+        if (!dueOrder && ui.dialogue.hasDraft()) return;
         void askWhoNext();
-      }, WHO_NEXT_IDLE_MS);
+      }, dueOrder ? 0 : WHO_NEXT_IDLE_MS);
     });
   };
   const askWhoNext = async (): Promise<void> => {
@@ -2218,10 +2224,12 @@ export function openParley(
       if (mine !== whoNextSeq || stale()) return;
       // bf1107 C-WHERE-3: no round run — the neutral in-flight floor goes.
       if (!w.asked) {
+        carriedOrderPending = false;
         ui.dialogue.setNext(null);
         return;
       }
       if (w.settled || !w.winner_id) {
+        carriedOrderPending = false;
         ui.dialogue.setNext({
           bids: w.bids,
           winner_id: w.winner_id,
@@ -2230,8 +2238,10 @@ export function openParley(
         });
         return;
       }
-      if (w.urgent && unpromptedChain < MAX_UNPROMPTED_CHAIN
-          && performance.now() >= floorHeldUntil) {
+      const isCarriedOrder = !!w.carried_order;
+      if (!isCarriedOrder) carriedOrderPending = false;
+      if (isCarriedOrder || (w.urgent && unpromptedChain < MAX_UNPROMPTED_CHAIN
+          && performance.now() >= floorHeldUntil)) {
         // THE 10 DOES NOT WAIT. The bid round's own verdict: this soul is
         // breaking in. One reading-beat, then the cut-in plays itself —
         // marked as unprompted by the server's turn payload. The timer is
@@ -2249,11 +2259,12 @@ export function openParley(
           if (autoCutInTimer !== null) window.clearTimeout(autoCutInTimer);
           autoCutInTimer = window.setTimeout(() => {
             autoCutInTimer = null;
-            if (mine !== whoNextSeq || stale() || busy || ui.dialogue.hasDraft()) return;
+            if (mine !== whoNextSeq || stale() || busy || (!isCarriedOrder && ui.dialogue.hasDraft())) return;
             if (mapOverlayHidden) { whoNextPausedForOverlay = true; return; }
-            if (performance.now() < floorHeldUntil) return;
+            if (!isCarriedOrder && performance.now() < floorHeldUntil) return;
+            if (isCarriedOrder) carriedOrderPending = false;
             void probeInterject({ auto: true }).then((spoke) => {
-              if (spoke) unpromptedChain++;
+              if (spoke && !isCarriedOrder) unpromptedChain++;
             });
           }, AUTO_BEAT_MS);
         });
@@ -2272,6 +2283,7 @@ export function openParley(
     } catch {
       /* the look-ahead is a nicety: a failure leaves the strip as it was
          (bar the neutral in-flight control, bf1107 C-WHERE-3) */
+      carriedOrderPending = false;
       if (mine === whoNextSeq && !stale()) ui.dialogue.setNext(null);
     } finally {
       if (mine === whoNextSeq) whoNextInFlight = false;
@@ -2641,6 +2653,7 @@ export function openParley(
       yieldQueued = false; // he spoke instead of holding his tongue
       yieldQueuedCid = undefined;
       unpromptedChain = 0;
+      carriedOrderPending = false;
       // The armed matter rides this line (The Stage M5) — taken now so a
       // failed send doesn't leave a stale intent pointing at the next one.
       const intent = only ? null : ui.dialogue.takeIntent();
@@ -3397,7 +3410,10 @@ export function openParley(
               : '(The conversation draws to a close.)';
           endTalk(line, true);
         } else if (t.turn && !t.ended) {
+          carriedOrderPending = !!t.carried_order_pending;
           shouldScheduleWhoNext = true;
+        } else {
+          carriedOrderPending = false;
         }
       } catch (err) {
         if (!stale()) {
@@ -3470,7 +3486,7 @@ export function openParley(
     onSend: send,
     onLeave: () => closeParley({ serverKnows: endedServerKnows ?? false }),
     onInspect: inspect,
-    onComposeActivity: () => cancelWhoNext(false),
+    onComposeActivity: () => { if (!carriedOrderPending) cancelWhoNext(false); },
     onYield: requestYield,
     // The rail's card menu: the walk verbs + the dossier, same wording as
     // the 3D right-click. The roster chip self-heals on the next presence

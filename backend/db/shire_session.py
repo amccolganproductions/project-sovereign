@@ -527,15 +527,35 @@ def doomsmen_of(conn, hall, parties=(), locations=None, cap=None):
     skip = {c for c in parties if c}
     if hall.get("sheriff_id"):
         skip.add(hall["sheriff_id"])
-    ids = [r[0] for r in _rows(
+    dob_map = {}
+    ids = []
+    for cid, dob in _rows(
         conn, "MATCH (c:Character) WHERE coalesce(c.is_noble, false) = true "
               "AND coalesce(c.is_dead, false) = false "
-              "AND NOT 'Player' IN c.roles RETURN c.id ORDER BY c.id")]
-    titled = {r[0] for r in _rows(
+              "AND NOT 'Player' IN c.roles RETURN c.id, c.dob ORDER BY c.id"):
+        ids.append(cid)
+        dob_map[cid] = dob
+    titled = set()
+    for cid, dob in _rows(
         conn, "MATCH (c:Character)-[:HOLDS_TITLE]->(t:TitleNode) "
               "WHERE coalesce(c.is_dead, false) = false "
-              "AND NOT 'Player' IN c.roles RETURN DISTINCT c.id")}
-    ids = sorted(set(ids) | titled)
+              "AND NOT 'Player' IN c.roles RETURN DISTINCT c.id, c.dob"):
+        titled.add(cid)
+        dob_map.setdefault(cid, dob)
+    today_row = _one(conn, "MATCH (g:GameState) RETURN g.current_date")
+    today_dt = today_row[0] if today_row and today_row[0] else None
+
+    def _is_minor(cid):
+        dob = dob_map.get(cid)
+        if not (dob and today_dt):
+            return False
+        try:
+            age = today_dt.year - dob.year - ((today_dt.month, today_dt.day) < (dob.month, dob.day))
+            return age < 16
+        except Exception:
+            return False
+
+    ids = [c for c in sorted(set(ids) | titled) if not _is_minor(c)]
     locations = locations or {}
     homes = {}
     need = [c for c in ids if c not in skip and c not in locations]

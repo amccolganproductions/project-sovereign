@@ -3,8 +3,8 @@ ONE store: `GameState.hunt_state` STRING DEFAULT '' (Kuzu Laws #4/#10/#13; never
 Zero new deed kinds — reuses `"hunt"`, Epic 4 `"theft"`/`"trespass"`, and `"concealment"`.
 """
 import datetime, json, zlib
-from db import (affect, conditions, death_engine as de, deeds, diplomacy, drama_engine, dungeon,
-                earshot, econ, estate_yields, feasts, guests, herald, location_chain, outfit_store,
+from db import (affect, case_trail, conditions, death_engine as de, deeds, diplomacy, drama_engine, dungeon,
+                earshot, econ, estate_yields, feasts, guests, herald, jealousy_heat, location_chain, outfit_store,
                 open_country as oc, plots, purse, skills, virtues, wild_verbs)
 
 GRAND_HUNT_COIN_D = 240
@@ -282,9 +282,13 @@ def _resolve_quarry(conn, rec: dict, actor: str, choice: str, now_min: int, loca
             p_dead = _kill_hunter(conn, rec, tgt, "slain", now_min, locations, killer=ldr); plots.set_state(conn, pid_plot, "succeeded", now_min=now_min)
             lines.append(f"A stray bolt strikes {_char_name(conn, tgt)} down in the brake — called a hunting accident, though the shaft bears no keeper's fletching.")
             if p_dead: return lines, True
+            crowd = [c for c in dict.fromkeys([rec.get("host_cid", "")] + list(rec.get("party") or ())) if c and not _is_dead(conn, c)]
+            rec["ambush_case"] = case_trail.record_gathering_ambush(conn, tgt, ldr, killed=True, means="unmarked_fletching", gathering_id=hid, plot_id=pid_plot, place=str(rec.get("fort_id") or rec.get("site_id") or ""), room=str(rec.get("room_id") or ""), county=str(rec.get("county_id") or ""), minute=now_min, present=crowd, origin="hunts")
         else:
             conditions.add(conn, tgt, "wound", 4, now_min, source="hunt", detail="ambush wound during the hunt"); plots.set_state(conn, pid_plot, "failed", now_min=now_min)
             lines.append(f"A bolt from the covert tears into {_char_name(conn, tgt)}'s side, leaving a grave wound.")
+            crowd = [c for c in dict.fromkeys([rec.get("host_cid", "")] + list(rec.get("party") or ())) if c and not _is_dead(conn, c)]
+            rec["ambush_case"] = case_trail.record_gathering_ambush(conn, tgt, ldr, killed=False, means="unmarked_fletching", gathering_id=hid, plot_id=pid_plot, place=str(rec.get("fort_id") or rec.get("site_id") or ""), room=str(rec.get("room_id") or ""), county=str(rec.get("county_id") or ""), minute=now_min, present=crowd, origin="hunts")
     taken, extra_esteem = False, False
     if choice == "let_quarry_go": lines.append(f"You sound the recall; the {q} vanishes into the wood and no hunter is hurt.")
     else:
@@ -360,6 +364,8 @@ def slip_away(conn, pid, partner_cid, *, locations=None) -> dict:
     if pair_key in (rec.get("slipped") or ()): return _err("You have already slipped away together on this hunt.")
     now_min, others = _now_min(conn, today), [c for c in sorted(party) if c not in (p_id, part_id) and not _is_dead(conn, c)]
     if isinstance(locations, dict) and rec.get("room_id"): others = sorted(set(others) | (_safe(lambda: earshot.co_present_ids(conn, rec["room_id"], locations), {c for c, l in locations.items() if l == rec["room_id"]}) - {p_id, part_id}))
+    bound_w = {b for who in (p_id, part_id) for b, _k in (_safe(lambda w=who: jealousy_heat.beloveds(conn, w), ()) or ())}
+    others = sorted(others, key=lambda c: (0 if c in bound_w else 1, c))
     cands = others + [r["id"] for r in wild_verbs._county_rangers(conn, str(rec.get("county_id") or ""), exclude=(p_id, part_id)) if r["id"] not in others]
     spotter, did = (cands[0] if (cands and _h01("hunt_slip_spot", rec["hunt_id"], pair_key, today) < 0.35) else ""), ""
     actor_lbl = "you" if p_id == _player_id(conn) else _char_name(conn, p_id)

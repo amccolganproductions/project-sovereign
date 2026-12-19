@@ -6282,9 +6282,12 @@ def viewer_namer(conn, viewer):
         out = name or "someone"
         if row and name and viewer:
             try:
-                from db import name_knowledge as nk
+                from db import confession as _cf_nm, name_knowledge as nk
+                _r_clean = list(dict.fromkeys(
+                    (_cf_nm.clergy_rank_title(conn, cid, row[1]) if s.lower() == "church head" else _cf_nm.ENUM_LABELS.get(s.lower(), s))
+                    for _rl in (row[1] or ()) if (s := str(_rl or "").strip())))
                 got = nk.perceived_npc(
-                    conn, viewer, cid, name, roles=list(row[1] or []),
+                    conn, viewer, cid, name, roles=_r_clean,
                     gender=row[2], age=_age(row[3]), known=knows(cid),
                     is_noble=bool(row[4]))
                 out = got["name"]
@@ -6331,6 +6334,9 @@ def render_ctx(conn, deed_list):
         _ck = ("id", "state", "crime", "accused_id", "accuser_id", "victim_id",
                "fort_id", "county_id", "court", "event_id", "minted_minute",
                "detail")
+        _state_rank = {"settled": 7, "tried": 6, "bound_over": 5, "accused": 4,
+                       "moot": 3, "inquiry": 2, "grievance": 1, "lapsed": 0}
+        _best_rank = {}
         for row in _rows(
                 conn, "MATCH (k:CaseNode) WHERE k.deed_id IN $d "
                       "RETURN k.deed_id, k.id, k.state, k.crime, "
@@ -6339,7 +6345,9 @@ def render_ctx(conn, deed_list):
                       "k.detail ORDER BY k.id",
                 {"d": ids}):
             did, kid, st = row[0], row[1], row[2]
-            if did not in ctx["case"]:
+            rank = _state_rank.get(st, -1)
+            if did not in ctx["case"] or rank > _best_rank.get(did, -2):
+                _best_rank[did] = rank
                 ctx["case"][did] = st
                 ctx["case_id"][did] = kid
                 case = dict(zip(_ck, row[1:]))
@@ -6352,10 +6360,13 @@ def render_ctx(conn, deed_list):
                      for p in (d.get("place_id"), d.get("county_id"))
                      if p})
     if places:
-        for lid, lname in _rows(
+        from db import name_mentions as _nm_pl
+        for lid, lname, ltype in _rows(
                 conn, "MATCH (l:LocationNode) WHERE l.id IN $l "
-                      "RETURN l.id, l.name", {"l": places}):
-            ctx["place"][lid] = lname
+                      "RETURN l.id, l.name, coalesce(l.type, '')", {"l": places}):
+            qname, _ = _nm_pl.qualify_place_name(conn, lid, lname or "", ltype or "")
+            ctx["place"][lid] = qname
+            ctx.setdefault("place_type", {})[lid] = ltype or ""
         for lid in places:
             ctx["place"].setdefault(lid, None)
     return ctx
@@ -6404,15 +6415,17 @@ def render_known(conn, knower, deed, via, now, names=None, when=True,
     facts = deed.get("facts") or []
     _conceal_quote = ""     # a domain secret's own words (concealment, below)
     _ty_tail = ""           # a testified deed's matter / story, appended after the tense pass
-    room = ""
+    room, room_type = "", ""
     if deed.get("place_id"):
+        from db import name_mentions as _nm_rk
         if ctx is not None and deed["place_id"] in ctx["place"]:
             room = ctx["place"][deed["place_id"]] or ""
+            room_type = (ctx.get("place_type") or {}).get(deed["place_id"], "")
         else:
-            row = _one(conn, "MATCH (l:LocationNode {id: $l}) RETURN l.name",
-                       {"l": deed["place_id"]})
-            room = (row[0] if row else "") or ""
-    where = f" in the {room}" if room else ""
+            room, room_type = _nm_rk.qualify_place_name(conn, deed["place_id"])
+        where = (" " + _nm_rk.format_in_place(room, loc_type=room_type)) if room else ""
+    else:
+        where = ""
     tail = []
     if "married_other" in facts:
         tail.append("one of them wed to another")
@@ -6525,7 +6538,8 @@ def render_known(conn, knower, deed, via, now, names=None, when=True,
         what = f"{actor} go{where or ' somewhere'} unbidden"
         where = ""
     elif kind == "housebreak":
-        what = f"{actor} break into {(room if room.lower().startswith('the ') else 'the ' + room) if room else 'a room'}"
+        from db import name_mentions as _nm_hb
+        what = f"{actor} break {_nm_hb.format_in_place(room, loc_type=room_type, preposition='into') if room else 'into a room'}"
         where = ""
     elif kind == "perjury":
         what = f"{actor} swear falsely before the court"
@@ -6969,7 +6983,8 @@ def render_known(conn, knower, deed, via, now, names=None, when=True,
     if deed.get("absolved"):
         status = "; it has been answered for"
     elif deed.get("punishment"):
-        status = f"; the doom spoken on it: {deed['punishment']}"
+        from db import confession as _cf_dm
+        status = f"; the doom spoken on it: {_cf_dm.humanize_enum(deed['punishment'])}"
     elif case and case[0] == "accused":
         status = "; it stands before the court"
     elif case and case[0] == "bound_over":

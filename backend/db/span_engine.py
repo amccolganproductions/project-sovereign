@@ -1661,10 +1661,20 @@ def begin(conn, pid, days, slots=None, wakes=None):
     except Exception as exc:
         print(f"[span] sneak clear skipped: {exc}")
 
+    # Close any live background NPC talk before jumping days so its participants
+    # are not left stranded "busy" across spans (deadlocking moots and errands).
+    try:
+        from db import npc_scene
+        if npc_scene.live() is not None:
+            npc_scene.close_for_exit("the realm slept")
+    except Exception as exc:
+        print(f"[span] background scene close skipped: {exc}")
+
     d, t = _clock(conn)
     start_day = d.toordinal()
     start_min = int(t)
     abs_min = start_day * 1440 + start_min
+    _resolve_keep_errands_for_span(conn, abs_min, pid=pid, midnight=False)
     # Anchor an un-stamped vampire blood bar at span start (NEVER auto-feed).
     try:
         from db import vampire as _vamp_b
@@ -1687,8 +1697,8 @@ def begin(conn, pid, days, slots=None, wakes=None):
             print(f"[span] idle forget {cid} skipped: {exc}")
 
     from db import diplomacy as dp
-    pending_ids = [p["inst_id"] for p in dp.pending_for(conn, pid)]
     unread_ids = _unread_letters_for(conn, pid)
+    pending_ids = [p["inst_id"] for p in dp.pending_for(conn, pid) if not p.get("unread") or (p.get("letter_id") or "") in set(unread_ids)]
     wars_map = _wars_for_lord(conn, pid)
     attacks_map = _lands_attacked_for_lord(conn, pid, start_day)
     kin_ids = _living_close_kin(conn, pid)
@@ -1983,6 +1993,49 @@ def _deal_span_bars(conn, pid, open_span, landing_min, tag):
         print(f"[span] deal_bars skipped: {exc}")
 
 
+def _resolve_keep_errands_for_span(conn, now_min, pid=None, *, midnight=False):
+    """Cleanly resolve/clear stale keep-local fetch/page errands on Span start or midnight."""
+    try:
+        from db import errand_engine as ee, idle_engine as ie
+        now_i, day_ord = int(now_min), int(now_min) // 1440
+        with ee._LOCK:
+            for eid, rec in list(ee._errands.items()):
+                stage = rec.get("stage")
+                if stage == "done":
+                    if int(rec.get("done_min") or rec.get("created_min") or 0) // 1440 < day_ord:
+                        ee._errands.pop(eid, None)
+                    continue
+                actor, target = rec.get("actor"), rec.get("target")
+                if actor and stage != ee.AWAITING_TARGET: (ie._notes.get(actor) or {}).pop("search", None)
+                if target:
+                    tn = ie._notes.get(target) or {}
+                    tn.pop("summons", None)
+                    fl = tn.get("follow") or {}
+                    if fl.get("t_cid") == actor or (fl.get("reason") == "summons" and fl.get("t_cid") == rec.get("principal")):
+                        ie._end_follow(conn, target, now_i)
+                if rec.get("kind") == "word" and stage == "hunt" and (rec.get("order") or rec.get("matter")):
+                    dead = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.is_dead, false)", {"c": target}) if target else None
+                    if dead and bool(dead[0]):
+                        ee._order_failed(conn, rec, "The officer was no longer alive to receive your order."); rec["outcome"] = "lapsed"
+                    else:
+                        try:
+                            from db import matter_post
+                            (matter_post.page_order_arrived if rec.get("order") else matter_post.page_matter_arrived)(conn, rec, now_i)
+                            rec["outcome"] = "delivered"
+                        except Exception:
+                            ee._order_failed(conn, rec, "The span passed before the page delivered your order."); rec["outcome"] = "lapsed"
+                else:
+                    rec["outcome"] = rec.get("outcome") or ("delivered" if rec.get("kind") == "word" else "resolved")
+                rec["stage"], rec["done_min"], rec["done_tick"] = "done", now_i, ie._pulse_tick["n"]
+                if midnight: ee._errands.pop(eid, None)
+    except Exception as exc: print(f"[span] keep errands settle skipped: {exc}")
+    if midnight:
+        try:
+            from db import keep_errands as ke
+            if ke._PLACED: ke._sweep_placed(conn, _locations(conn), int(now_min), set(), d_ord=int(now_min) // 1440, minute=int(now_min) % 1440)
+        except Exception as exc: print(f"[span] keep_errands placed sweep skipped: {exc}")
+
+
 def _settle_span_walks(conn, now_min):
     """bf1107 E-IDLE-1: put every in-flight goto at its destination (see
     idle_engine.settle_gotos). Never raises: a span step must not fail on a walker."""
@@ -2084,44 +2137,34 @@ def _check_wakes_after_day(conn, pid, open_span, new_day_ord, lord_gone=None, la
     wakes = open_span.get("wakes") or DEFAULT_WAKES
     found_wake = None
 
-    # 1. Pending diplomatic instruments / war summons.
+    # 1. Pending diplomatic instruments / war summons (never auto-open or leak unread terms).
     from db import diplomacy as dp
-    cur_pending = dp.pending_for(conn, pid)
+    cur_unread_ids = _unread_letters_for(conn, pid)
+    unread_set = set(cur_unread_ids)
+    reached = [p for p in dp.pending_for(conn, pid) if not p.get("unread") or (p.get("letter_id") or "") in unread_set]
     seen_pending = set(open_span.get("seen_pending") or [])
-    new_pending = [p for p in cur_pending if p.get("inst_id") not in seen_pending]
-    open_span["seen_pending"] = [p["inst_id"] for p in cur_pending if p.get("inst_id")]
+    new_pending = [p for p in reached if p.get("inst_id") not in seen_pending]
+    open_span["seen_pending"] = [p["inst_id"] for p in reached if p.get("inst_id")]
     for p in new_pending:
-        iid = str(p.get("inst_id") or "")
+        iid, lid = str(p.get("inst_id") or ""), str(p.get("letter_id") or "")
+        is_unread = bool(p.get("unread") and lid)
         is_summons = iid.startswith(dp.SUMMONS_PREFIX) or p.get("kind") == "summons"
-        if is_summons:
-            if wakes.get("summons", True):
-                found_wake = {
-                    "kind": "summons",
-                    "ref": iid,
-                    "text": p.get("line") or "A war summons has arrived from your liege.",
-                    "may_carry_on": False,
-                }
-                break
-        else:
-            if wakes.get("letter", True):
-                found_wake = {
-                    "kind": p.get("kind") or "instrument",
-                    "ref": iid,
-                    "text": p.get("line") or f"A courier from {p.get('from_name', 'another court')} awaits your answer.",
-                    "may_carry_on": True,
-                }
-                break
-    # The wake IS the paper reaching him (2026-10-19, papers known on
-    # arrival): its letter is in his hand and opened, so the Letters window
-    # the wake opens shows it and its answers.
-    if found_wake and found_wake.get("ref"):
-        try:
-            dp.open_paper(conn, found_wake["ref"])
-        except Exception as exc:
-            print(f"[span] wake paper not opened: {exc}")
+        if is_summons and wakes.get("summons", True):
+            who = p.get("from_name") or "your liege"
+            found_wake = ({"kind": "letter", "ref": lid, "urgent": True, "may_carry_on": False,
+                           "text": f"A sealed urgent dispatch from {who} has reached your desk."} if is_unread else
+                          {"kind": "summons", "ref": iid, "may_carry_on": False,
+                           "text": p.get("line") or "A war summons has arrived from your liege."})
+            break
+        if not is_summons and wakes.get("letter", True):
+            who = p.get("from_name") or "another court"
+            found_wake = ({"kind": "letter", "ref": lid, "may_carry_on": True,
+                           "text": f"A sealed letter from {who} has reached your desk."} if is_unread else
+                          {"kind": p.get("kind") or "instrument", "ref": iid, "may_carry_on": True,
+                           "text": p.get("line") or f"A courier from {who} awaits your answer."})
+            break
 
     # 2. Unread letter count up.
-    cur_unread_ids = _unread_letters_for(conn, pid)
     prev_unread_count = int(open_span.get("seen_unread") or 0)
     prev_unread_ids = set(open_span.get("seen_unread_ids") or [])
     open_span["seen_unread"] = len(cur_unread_ids)
@@ -2946,6 +2989,7 @@ def _pass_one_day(conn, cur_date, cur_time, land_time=None):
         _settle_span_walks(conn, cur_date.toordinal() * 1440 + int(cur_time))
         world_clock.jump_to(conn, new_date, new_time, reason="span",
                             events=events, day_passes=False)
+        _resolve_keep_errands_for_span(conn, landing_min, midnight=True)
 
         # (c) Advance journeys by 1440m and check pending trip muster.
         # The lord is not on the road during a span, so every road line is some

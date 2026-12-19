@@ -1,6 +1,7 @@
 import type { TourneyEntrant, TourneyFolioData, TourneyMatch, TourneyState } from '../net/BackendAPI';
 import { fmtLSD } from '../core/money';
 import { FolioWindow, cap, dateText, esc, faceSlot, sentence } from './folioWindow';
+import { openAnswerByLetter } from './orderByLetter';
 
 const STYLE_ID = 'tf-folio-style';
 const PHASE_LABEL: Record<string, string> = {
@@ -346,7 +347,11 @@ export class TournamentFolio extends FolioWindow {
     if (act === 'enter-lists') void run('top', () => api.tourneyEnter(f.tourney_id), 'Your name is entered upon the lists.');
     else if (act === 'rsvp') {
       const accept = d.accept === '1';
-      void run('top', () => api.tourneyInviteAnswer(f.tourney_id, accept), accept ? 'You accept the summons to the lists.' : 'You send your regrets.');
+      void openAnswerByLetter({ source: 'tourney', ref_id: f.tourney_id, choice: accept ? 'accept' : 'decline' },
+        () => run('top', () => api.tourneyInviteAnswer(f.tourney_id, accept), accept ? 'You accept the summons to the lists.' : 'You send your regrets.'),
+        () => { this.notes.set('top', { text: 'Your reply is sealed and rides to the host.', ok: true }); void this.load(); },
+        { base: api.base, line: f.title || 'Tournament invitation', label: accept ? 'Accept Invitation' : 'Decline',
+          onError: (why) => { this.notes.set('top', { text: sentence(why), ok: false }); this.paint(); } });
     } else if (act === 'bestow-favour' && d.cid) {
       void run('favour', () => api.tourneyBestowFavour(d.cid!, f.tourney_id), 'Your favour is tied to their helm.');
     } else if (act === 'place-wager') {

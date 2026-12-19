@@ -333,8 +333,33 @@ def daily_site_pass(conn, day_ord, now_min, events_out=None) -> dict:
                 vic = free[int(_h01("site_injury_who", cid, d_ord) * len(free)) % len(free)]
                 conditions.add(conn, vic["cid"], "wound", 3, now_i, source="construction_accident", detail=f"hurt at the {wname} works")
                 m["injury"], m["injury_day"], injuries = {"cid": vic["cid"], "name": vic["name"], "role": vic["role"], "day": d_ord, "resolved": False}, d_ord, injuries + 1
+                if pid and (str(job.get("owner_cid") or "") == pid or _holds_county(conn, pid, cid)):
+                    try:
+                        from db import foreman, word
+                        fm_c = str((foreman.of_lord(conn, pid) or {}).get("cid") or "")
+                        word.send_word(conn, facts=[f"{word.tok(vic['cid'])} was injured at the {wname} works in {fw._county_name(conn, cid) or cid}."],
+                                       subjects=[x for x in (vic["cid"], fm_c) if x], origin_id=word.seat_of(conn, pid) or station_jobs.base_station_id(qk) or cid,
+                                       scope=word.HOUSEHOLD, kind="work_injury", bearer=fm_c or None, at_minute=now_i)
+                    except Exception: pass
     if changed: station_jobs._save_all(conn, data)
     return {"checked": checked, "injuries": injuries, "petitions": pets}
+
+def pending_injury_matters(conn, pid, day_ord=0) -> list[dict]:
+    """Unresolved work-site injury Matters for counties/works held by `pid` (Wave 2 Matter helper)."""
+    p_s, out, fm_c = str(pid or "").strip(), [], ""
+    if conn is None or not p_s: return []
+    try: from db import foreman; fm_c = str((foreman.of_lord(conn, p_s) or {}).get("cid") or "")
+    except Exception: pass
+    for qk, _st, j in _all_jobs(conn):
+        m = j.get("meta") or {}; inj, cid = m.get("injury"), str(m.get("county_id") or "")
+        if not isinstance(inj, dict) or inj.get("resolved") or not inj.get("cid") or (str(j.get("owner_cid") or "") != p_s and not _holds_county(conn, p_s, cid)): continue
+        sid, wname = station_jobs.base_station_id(qk), str(m.get("work_name") or "works")
+        out.append({"id": f"work_injury:{sid}:{inj['cid']}:{int(inj.get('day') or 0)}", "kind": "work_injury", "category": "finance", "site_id": sid, "county_id": cid,
+                    "victim_cid": str(inj["cid"]), "victim_name": str(inj.get("name") or ""), "work_name": wname, "raised_day": int(inj.get("day") or day_ord or 0),
+                    "about": [fm_c] if fm_c else [], "title": f"Injury at the {wname} works",
+                    "summary": f"{inj.get('name') or 'A worker'} was hurt at the {wname} works; pay {INJURY_CARE_D}d for care or press on.",
+                    "choices": [{"id": "care", "label": f"Pay for care ({INJURY_CARE_D}d)"}, {"id": "press", "label": "Press the work on"}]})
+    return out
 
 def resolve_injury(conn, pid, site_id, choice, *, county_id="") -> dict:
     """Resolve a pending site injury: 'care' (12d purse transfer + virtues) or 'press'."""

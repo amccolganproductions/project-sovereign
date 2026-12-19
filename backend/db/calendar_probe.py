@@ -305,6 +305,24 @@ def run(conn):
         check("today's RESOLVED council reads as risen",
               bool(te) and "risen" in te["title"], str(te))
 
+    # Blocker #7 regression: cancelled council sittings (today & future eve-cancel) never render "The council sits"
+    fut_mon = next_weekday(today, 0)
+    fut_ev = "evc_probe_fut_cancelled"
+    mint_node(conn, fut_ev, "council_sitting", "cancelled",
+              fut_mon.toordinal() * 1440 + 540, 120, {}, room_name="Council Chamber")
+    fm_e = first(cv.month_view(conn, pid, fut_mon.isoformat(), 1)["days"][0]["entries"], "council")
+    fd_e = [r for r in cv.day_view(conn, pid, fut_mon.isoformat())["rows"] if r["kind"] == "council"]
+    check("a future cancelled council sitting never renders 'The council sits'",
+          fm_e is None and not fd_e, f"month={fm_e} day={fd_e}")
+    conn.execute("MATCH (e:EventNode {id: $id}) DETACH DELETE e", {"id": fut_ev})
+    canc_id = tn[0] if tn else "evc_probe_today_council"
+    conn.execute("MATCH (e:EventNode {id: $id}) SET e.state = 'cancelled'", {"id": canc_id})
+    tc_e = first(cv.month_view(conn, pid, iso0, 1)["days"][0]["entries"], "council")
+    td_e = [r for r in cv.day_view(conn, pid, iso0)["rows"] if r["kind"] == "council"]
+    check("today's cancelled council sitting never renders 'The council sits'",
+          tc_e is None and not td_e, f"month={tc_e} day={td_e}")
+    conn.execute("MATCH (e:EventNode {id: $id}) SET e.state = 'resolved'", {"id": canc_id})
+
     # ---- E. fog of war -----------------------------------------------------
     print("\nE. fog of war")
     ctx = cv._Ctx(conn, pid)

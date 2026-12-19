@@ -323,7 +323,7 @@ _MOODS = {
     "angry", "afraid", "fear", "fearful", "anxious", "sad", "sorrowful",
     "happy", "content", "glad", "joyful", "shy", "bashful", "proud",
     "disgust", "disgusted", "flirty", "amorous", "calm", "neutral",
-    "uneasy", "nervous", "jovial", "merry", "jolly", "mirthful",
+    "uneasy", "nervous", "jovial", "merry", "jolly", "mirthful", "ashamed",
 }
 
 # The moods the LLM is OFFERED (dialogue prompt's [mood:...] line) — one word
@@ -331,7 +331,7 @@ _MOODS = {
 # stays the wider accept-set (synonyms the model emits anyway still validate).
 # db/sync_check.py asserts this stays ⊆ _MOODS and mood.ts stays == _MOODS.
 CANONICAL_MOODS = ("angry", "afraid", "sad", "happy", "shy", "proud",
-                   "disgust", "flirty", "calm", "uneasy", "jovial")
+                   "disgust", "flirty", "calm", "uneasy", "jovial", "ashamed")
 assert set(CANONICAL_MOODS) <= _MOODS, "CANONICAL_MOODS must be a subset of _MOODS"
 
 _END_VERBS = {"farewell", "end", "goodbye", "goodnight", "dismiss", "part", "adjourn"}
@@ -1294,7 +1294,7 @@ def resolve_gaze(raw, menu, names=None):
             w = (w or "").strip().lower()
             if w:
                 out.add(w)
-                out.add(re.sub(r"^the\s+", "", w))
+                out.add(re.sub(r"^(?:the|an?)\s+", "", w))
         return {f for f in out if f}
     hits = set()
     for pid, p in people.items():
@@ -1338,6 +1338,52 @@ def resolve_gaze(raw, menu, names=None):
                                                   or ())), ids[0])
         return {"kind": "station", "id": pick, "text": t}
     return {"kind": "words", "id": None, "text": t}
+
+
+def _pick_pool_station(conn, actor_id, speaker, room_id, pool, fallback_tid):
+    """Resolve a collapsed furniture pool to the nearest free concrete slot."""
+    if not pool:
+        return fallback_tid
+    occ, now_min = {}, 0
+    if conn and room_id:
+        try:
+            from db import drama_engine as _de_ps, pose_book as _pb_ps
+            now_min = int(_de_ps.now_abs(conn) or 0)
+            occ = _pb_ps.occupants(conn, room_id, now_min)
+        except Exception:
+            occ = {}
+    free = []
+    for p in pool:
+        pid = p.get("id")
+        if not pid:
+            continue
+        m = re.match(r"^(.*):([a-c])$", str(pid))
+        base, slot = (m.group(1), m.group(2)) if m else (pid, None)
+        rows = occ.get(base, ())
+        if (slot not in {s for c, s in rows if c != actor_id}) if slot else not any(c != actor_id for c, _ in rows):
+            free.append(p)
+    if not free:
+        return fallback_tid
+    sx = speaker.get("x") if isinstance(speaker, dict) else None
+    sz = speaker.get("z") if isinstance(speaker, dict) else None
+    if (sx is None or sz is None) and conn and room_id and actor_id:
+        try:
+            from db import pose_book as _pb_ps
+            rec = _pb_ps.get(conn, actor_id, now_min)
+            if rec and rec.get("room") == room_id and rec.get("asset"):
+                import act_engine as _ae_ps
+                hit = next((a for a in (_ae_ps.affordances_for(conn, room_id).get("assets") or ())
+                            if a.get("id") == rec["asset"]), None)
+                if hit:
+                    sx, sz = hit.get("x"), hit.get("z")
+        except Exception:
+            pass
+    if isinstance(sx, (int, float)) and isinstance(sz, (int, float)):
+        xy = [(i, p) for i, p in enumerate(free)
+              if isinstance(p.get("x"), (int, float)) and isinstance(p.get("z"), (int, float))]
+        if xy:
+            return min(xy, key=lambda ip: ((ip[1]["x"] - sx) ** 2 + (ip[1]["z"] - sz) ** 2, ip[0]))[1]["id"]
+    return free[0]["id"]
 
 
 def execute_structured(conn, speaker, turn, menu, names=None, tag="deeds",
@@ -1777,6 +1823,11 @@ def execute_structured(conn, speaker, turn, menu, names=None, tag="deeds",
                                 "before": tid if tid in people else None})
                 continue
             st = stations.get(tid)
+            _explicit_pool = False
+            if st is None and tid:
+                st = next((s for s in stations.values()
+                           if any(p.get("id") == tid for p in (s.get("pool") or ()))), None)
+                _explicit_pool = st is not None
             if st is None or verb not in (st.get("verbs") or ()):
                 _unknown(verb, tid)
                 continue
@@ -1791,6 +1842,8 @@ def execute_structured(conn, speaker, turn, menu, names=None, tag="deeds",
                                 "slot": None, "ground": st["ground"],
                                 "note": "", "manner": _kdo})
                 continue
+            if not _explicit_pool and len(st.get("pool") or ()) > 1:
+                tid = _pick_pool_station(conn, _me, speaker, _room_now, st["pool"], tid)
             # pose_book.split_slot's rule, restated (no db import here).
             _sm = re.match(r"^(.*):([a-c])$", str(tid))
             base, slot = (_sm.group(1), _sm.group(2)) if _sm else (tid, None)

@@ -142,6 +142,40 @@ def d_rows(conn, owners, states, ids):
                       {"o": owners, "s": list(states), "i": list(ids)})
 
 
+_COUNCILLOR_ROLES = frozenset({"steward", "marshal", "chancellor", "spymaster", "chaplain", "court chaplain", "castle chaplain", "constable", "justiciar", "justice", "seneschal", "chamberlain"})
+_SERVANT_ROLES = frozenset({"page", "handmaid", "servant", "hall servant", "chambermaid", "maid", "nursemaid", "wet-nurse", "laundress", "cook", "under-cook", "kitchen boy", "butler", "pantler", "baker", "brewer", "groom", "stablemaster", "kennelman", "porter", "courier", "scullion", "valet", "footman"})
+
+
+def _primary_owner(conn, owners, minute=None):
+    """Rank co-owners deterministically: adult (>=16) > minor, noble/councillor >
+    commoner > servant/page, oldest first, cid tie-break."""
+    owners = sorted({str(o) for o in (owners or ()) if o})
+    if len(owners) <= 1: return owners[0] if owners else ""
+    import datetime
+    today = datetime.date.fromordinal(max(1, int(minute) // 1440 if minute is not None else _d().today_ord(conn)))
+    info = {}
+    try:
+        for cid, dob, is_noble, roles, council_of, serves_cid in _d()._rows(
+                conn, "MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, c.dob, coalesce(c.is_noble, false), coalesce(c.roles, []), coalesce(c.council_of, ''), coalesce(c.serves_cid, '') ORDER BY c.id", {"ids": owners}):
+            age = dob_ord = None
+            if dob is not None:
+                dob_d = dob.date() if hasattr(dob, "date") else dob
+                try:
+                    age = today.year - dob_d.year - ((today.month, today.day) < (dob_d.month, dob_d.day))
+                    dob_ord = dob_d.toordinal()
+                except Exception: age = dob_ord = None
+            rlow = {str(r).strip().lower() for r in (roles or ()) if r}
+            is_high = bool(is_noble) or bool(str(council_of or "").strip()) or bool(rlow & _COUNCILLOR_ROLES)
+            is_serv = (not is_high) and (bool(str(serves_cid or "").strip()) or bool(rlow & _SERVANT_ROLES))
+            info[str(cid)] = (age, dob_ord, 0 if is_high else (2 if is_serv else 1))
+    except Exception as exc:
+        print(f"[summons] primary owner lookup skipped: {exc}")
+        return owners[0]
+    return min(owners, key=lambda c: (1 if (info.get(c, (None, None, 1))[0] is not None and info[c][0] < 16) else 0,
+                                      info.get(c, (None, None, 1))[2],
+                                      (0, info[c][1]) if info.get(c, (None, None, 1))[1] is not None else (1, 0), c))
+
+
 def on_search(conn, lord, owners, case_id="", tied=False, room="", minute=None, locations=None):
     """After a lord's or an officer's search: an unlawful one is the deed `unlawful_search`, and the
     owner and his close kin lose regard of the lord ONCE (the deed id is per day: a re-search the same
@@ -150,7 +184,7 @@ def on_search(conn, lord, owners, case_id="", tied=False, room="", minute=None, 
         owners = [o for o in (owners or []) if o and o != lord]
         if search_lawful(conn, lord, owners, case_id, tied):
             return ""
-        owner = owners[0]
+        owner = _primary_owner(conn, owners, minute=minute)
         did, fresh = mint_wrong(conn, "unlawful_search", lord, owner, case_id, room, minute, locations)
         if fresh:
             from db.drama_engine import _bump_edge

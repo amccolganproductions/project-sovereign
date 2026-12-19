@@ -326,6 +326,14 @@ def _leg_row(conn, er, cid, src, dst, leg, now):
     return row
 
 
+def timed_hop_row(conn, cid, name, src, dst, trip_id, minutes=MIN_ROAD_MIN, *, kind="npc_visit", visit=None, mission_id="", public=False, county_id=""):
+    """Timed-hop v2 journey row reusing `_timed_row` for short/seat-county officer rides."""
+    row = _timed_row(conn, cid, name, src, dst, trip_id, minutes, tier=1)
+    row.update({"kind": str(kind or "npc_visit"), "public": bool(public), "visit": visit,
+                **({"mission_id": str(mission_id)} if mission_id else {}), **({"county_id": str(county_id)} if county_id else {})})
+    return row
+
+
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------

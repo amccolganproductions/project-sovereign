@@ -421,3 +421,36 @@ def _tell_player_levy(conn, cause, rec, king, lost):
 def _title_is_crown(conn, top):
     rows = _rows(conn, "MATCH (t:TitleNode {id: $t}) RETURN t.tier", {"t": top or ""})
     return bool(rows) and rows[0][0] in KINGS
+
+
+def player_open_cause(conn, pid, day, state=None):
+    """Pure reader: best askable subsidy cause for player King/Emperor `pid`, or None."""
+    if not pid: return None
+    from db import finance_engine as fe, lieges
+    v = can_ask(conn, pid, None, day, dict((fe._load_state(conn) if state is None else state) or {}))
+    if not v.get("ok"): return None
+    return {"cause": v["cause"], "kind": v["kind"], "noun": CAUSE_NOUN.get(v["kind"], "a fifteenth for the realm"), "top": lieges.top_title(conn, pid) or ""}
+
+
+def councillor_resistance(conn, king_cid, seated=()):
+    """Rich or greedy lay councillors naturally resist a King's Fifteenth motion."""
+    if not king_cid: return []
+    from db import merchant_purse, soul_spend, temperament
+    from db.schedule_model import CLERGY_ROLES
+    cids = sorted({str(c) for c in (seated or ()) if c and c != king_cid}) or [
+        r[0] for r in _rows(conn, "MATCH (c:Character) WHERE c.council_of = $p AND coalesce(c.is_dead, false) = false "
+                                  "RETURN c.id ORDER BY c.id", {"p": king_cid}) if r and r[0] != king_cid]
+    if not cids: return []
+    vals_all, out = temperament.values_for(conn, cids) or {}, []
+    for cid, roles, noble, gold in _rows(
+            conn, "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false "
+                  "RETURN c.id, c.roles, coalesce(c.is_noble, false), coalesce(c.gold, 0) ORDER BY c.id", {"ids": cids}):
+        rlist = [str(r) for r in (roles or [])]
+        st = soul_spend.station_of(rlist, bool(noble), True)
+        if (set(rlist) & CLERGY_ROLES) or st == "clergy": continue
+        keep = int(merchant_purse.SPEND_STAKE_D) if st == "merchant" else int(soul_spend.INCOME_D.get(st, 8))
+        if (int(gold or 0) - keep) // SHARE_DEN >= RICH_DUE_D:
+            out.append({"cid": cid, "side": "against", "why": "their own purse stands to pay heavily under the fifteenth"})
+        elif int((vals_all.get(cid) or {}).get("greed", 0) or 0) >= 25:
+            out.append({"cid": cid, "side": "against", "why": "begrudges the crown a fifteenth of the realm's coin"})
+    return out

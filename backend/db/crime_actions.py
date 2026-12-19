@@ -1390,6 +1390,11 @@ def _mark_is_shape(player_id, target_cid):
         return False
 
 
+# Substantial unseen pickpocket lift -> victim discovers missing coin without telepathy
+PICKPOCKET_LOSS_MIN_D = 24
+PICKPOCKET_LOSS_FRAC = 0.25
+
+
 def pickpocket(conn, player_id, target_cid, room_id, locations, now_min,
                events_out):
     """A hand into the mark's scrip. The coin moves on the ATTEMPT (the
@@ -1438,10 +1443,11 @@ def pickpocket(conn, player_id, target_cid, room_id, locations, now_min,
         except Exception as exc:
             print(f"[crime] mark-notice mint skipped: {exc}")
     if not caught_ev:
-        # The mark felt nothing — but eyes around the room still glance.
+        # The mark felt nothing — only other eyes around the room still glance.
         try:
+            _byst = {k: v for k, v in (locations or {}).items() if k != target_cid}
             caught_ev = sneak_state.theft_witness_check(
-                conn, fort_id, locations, player_id, room_id,
+                conn, fort_id, _byst, player_id, room_id,
                 f"purse_{target_cid}", now_min, events_out)
         except Exception as exc:
             print(f"[crime] bystander glance skipped: {exc}")
@@ -1450,6 +1456,30 @@ def pickpocket(conn, player_id, target_cid, room_id, locations, now_min,
         _journal_feed(events_out, f"Your fingers close on {_whose} "
                                   f"purse-strings — and come away heavier. "
                                   f"Nobody stirs.")
+    _pp_did, _noticed_loss = "", False
+    try:
+        from db import deeds as _dd_pp
+        _pp_did = _dd_pp.live_id("theft", [player_id], int(now_min), room_id or "")
+        if not caught_ev:
+            _pp_did = _dd_pp.record(
+                conn, "theft", player_id, victim_id=target_cid, place_id=room_id or "",
+                fort_id=fort_id or "", minute=int(now_min), origin="play",
+                ref_id=f"purse_{target_cid}", facts=[f"pence:{int(take)}"]) or ""
+            if _pp_did:
+                from db import case_trail as _ct_pp
+                _rc = [c for c, r in (locations or {}).items() if r == room_id and c not in (player_id, target_cid)]
+                _ok_c = (not sneaking) and len(_rc) >= 2
+                _ct_pp.lay(conn, _pp_did, "cutpurse", place=fort_id or "", room=room_id or "", minute=int(now_min),
+                           present=(_rc + [player_id, target_cid]) if _ok_c else [], keep=[player_id, target_cid] if _ok_c else [])
+                if take >= PICKPOCKET_LOSS_MIN_D or (take >= 12 and frac >= PICKPOCKET_LOSS_FRAC):
+                    _ts = " ".join(str(x).lower() for x in (mark["traits"] or []))
+                    _pm = min(0.85, 0.40 + (0.25 if take >= 60 else 0.0) + (0.15 if frac >= PICKPOCKET_LOSS_FRAC else 0.0)
+                              + (0.15 if any(k in _ts for k in ("greedy", "shrewd", "paranoi")) else 0.0))
+                    if h01(f"miss|{player_id}|{target_cid}|{_bucket(now_min)}") < _pm:
+                        _dd_pp.learn(conn, target_cid, _pp_did, "pieced_unknown", int(now_min), queue=False)
+                        _noticed_loss = True
+    except Exception as exc:
+        print(f"[crime] unseen pickpocket deed skipped: {exc}")
     esc_fight, masked = False, False
     if felt:
         _asleep = False
@@ -1469,7 +1499,8 @@ def pickpocket(conn, player_id, target_cid, room_id, locations, now_min,
             "felt": bool(felt), "escalate_fight": bool(esc_fight),
             "crime_kind": "theft" if esc_fight else "",
             "stake": "pickpocket" if esc_fight else "",
-            "masked": bool(masked)}
+            "masked": bool(masked), "deed_id": _pp_did or "",
+            "victim_noticed_loss": bool(_noticed_loss)}
 
 
 # ---------------------------------------------------------------------------
@@ -1843,36 +1874,52 @@ def murder(conn, player_id, target_cid, room_id, locations, now_min,
                 _journal_feed(events_out,
                               "MURDER! The cry tears through the walls — "
                               "the hue is raised against you.")
-    elif is_player:
-        _journal_feed(events_out,
-                      f"{mark['name']} folds without a sound. "
-                      f"No eye found your face.")
-        if weapon == "bite":
-            try:
-                from db import case_trail, deeds as _dd_pb, word as _w_pb
-                _pl = (_w_pb.place_of(conn, room_id) if room_id else None) or fort_id or ""
-                case_trail.lay(conn, _dd_pb.death_id(target_cid), "found_slain",
-                               place=_pl, room=room_id, minute=int(now_min),
-                               means={"kind": "bite"})
-            except Exception as exc:
-                print(f"[crime] player bite-slain trail skipped: {exc}")
     else:
-        # CASES C8: a soul's unseen killing is found - the lord is told, an inquiry stands (never
-        # for the lord's own hand: the `is_player` branch above)
+        if is_player:
+            _journal_feed(events_out,
+                          f"{mark['name']} folds without a sound. "
+                          f"No eye found your face.")
+        # Unseen murder (player or NPC alike): open a real found_slain inquiry with
+        # authentic proximity, bloodstain, and quarrel trail clues (zero truth oracle).
+        _fs_case = ""
         try:
             from db import case_trail, deeds as _dd_c8, word as _w_c8
-            # a town, village or estate counts as much as a fort: resolve by CONTAINS
             _pl = (_w_c8.place_of(conn, room_id) if room_id else None) or fort_id or ""
-            case_trail.found_slain(
+            _prox = _murder_proximity(conn, room_id, locations, exclude=(target_cid,))
+            _fs_case = case_trail.found_slain(
                 conn, target_cid, player_id, place=_pl, room=room_id,
                 county=_dd_c8.county_of_place(conn, _pl or room_id), minute=int(now_min),
-                present=[c for c, r in (locations or {}).items() if r == room_id],
-                means="bite" if weapon == "bite" else "")
+                present=_prox, means="bite" if weapon == "bite" else "blade")
+            if not _fs_case and is_player and weapon == "bite":
+                case_trail.lay(conn, _dd_c8.death_id(target_cid), "found_slain",
+                               place=_pl, room=room_id, minute=int(now_min),
+                               means={"kind": "bite"})
+            if _fs_case and not case_id:
+                case_id = _fs_case
         except Exception as exc:
             print(f"[crime] found-slain skipped: {exc}")
     return {"ok": True, "dead": target_cid, "seen": bool(witness_ev),
             "identified": bool(identified), "case_id": case_id,
             "witnesses": [o["cid"] for o in slay_seers]}
+
+
+def _murder_proximity(conn, room_id, locations, exclude=()):
+    """Living souls in `room_id` plus adjacent keep rooms (chamber proximity, zero oracle)."""
+    excl = set(exclude or ())
+    out = [c for c, r in sorted((locations or {}).items()) if r == room_id and c and c not in excl]
+    if room_id and len(out) < 3:
+        try:
+            adj = sorted({r[0] for r in _rows(conn, "MATCH (r:LocationNode {id: $rid})-[:CONNECTS_TO]-(a:LocationNode) WHERE a.type = 'Room' RETURN a.id ORDER BY a.id", {"rid": room_id}) if r[0]})
+            if adj:
+                aset = set(adj)
+                out.extend(c for c, r in sorted((locations or {}).items()) if r in aset and c and c not in excl and c not in out)
+                if len(out) < 3:
+                    out.extend(r[0] for r in _rows(conn, "MATCH (c:Character)-[:LOCATED_IN]->(a:LocationNode) WHERE a.id IN $adj AND coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"adj": adj}) if r[0] and r[0] not in excl and r[0] not in out)
+        except Exception as exc:
+            print(f"[crime] proximity scan skipped: {exc}")
+    if not out: return []
+    dead = {r[0] for r in _rows(conn, "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = true RETURN c.id", {"ids": out})}
+    return [c for c in out if c not in dead]
 
 
 # ---------------------------------------------------------------------------

@@ -1037,7 +1037,7 @@ def _act_consume(conn, M, actor, act, in_parley=False, item=None):
                 _it_s = str(item or "")
                 _iid = _it_s if _it_s.startswith(("btl_", "item_")) else None
                 _dk = "wine" if "wine" in _it_s.lower() else "ale"
-                drawn = _kt_c.draw_drink(conn, pid, _room_now, kind=_dk, item_id=_iid, locations=_locs)
+                drawn = _kt_c.draw_drink(conn, pid, _room_now, kind=_dk, item_id=_iid, locations=_locs, check_fast=False)
                 if not drawn.get("ok"):
                     return _refuse(act, drawn.get("reason") or "There is nothing to drink here.")
     got = consume(conn, pid, act, _now_c, who=who,
@@ -1047,6 +1047,12 @@ def _act_consume(conn, M, actor, act, in_parley=False, item=None):
         if bill:
             _vm_c.refund(conn, pid, bill)
         return _refuse(act, "Nothing comes of it.")
+    try:
+        from db import keep_table as _kt_meal
+        _wits = [c for c, r in (_locs or {}).items() if _room_now and r == _room_now and c != pid]
+        if act == "eat": _kt_meal.record_meal(conn, pid, _room_now, now_min=_now_c, witnesses=_wits)
+        elif act == "drink": _kt_meal._note_fast(conn, pid, got, now_min=_now_c, reason="drank_while_fasting", witnesses=_wits)
+    except Exception as _kmx: print(f"[act] fast check skipped: {_kmx}")
     narration = _CONSUME_LINES[act][0]
     if bill:
         narration = f"{bill['lines'][0]} The house takes {bill['price_text']}."

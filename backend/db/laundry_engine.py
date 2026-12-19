@@ -19,7 +19,7 @@ def _station_jobs():
         return None
     if not _HOOKS_DONE[0] and hasattr(sj, "register_hook"):
         try:
-            sj.register_hook("laundry", on_complete=on_complete, on_intercept=on_intercept)
+            sj.register_hook("laundry", on_complete=on_complete, on_intercept=on_intercept, on_stall=on_stall)
             _HOOKS_DONE[0] = True
         except Exception:
             pass
@@ -273,6 +273,46 @@ def on_intercept(conn, job, taker_cid, now_min, events_out=None):
     iid = (job or {}).get("item_id")
     b, _ = RI._mutate_blob(conn, iid, lambda x: x.pop("in_station", None)) if iid else (None, "")
     return {"ok": b is not None, "item_id": iid}
+
+
+def on_stall(conn, job, now_min, events_out=None):
+    """station_jobs stall hook: notify Steward via `word.send_word` once/day (state in station_queues, never Structure.blob)."""
+    sj = _station_jobs()
+    if sj is None or conn is None or not isinstance(job, dict): return {"ok": False}
+    qkey, _ = sj.find_job(conn, job_id=job.get("id")) if job.get("id") else (None, None)
+    room_id, data = (sj.base_station_id(qkey) if qkey else str(job.get("from_room") or "")), sj._load_all(conn)
+    st = data.get(qkey or room_id); d_ord = max(1, int(now_min or 0) // 1440)
+    if not isinstance(st, dict) or not st.get("stalled") or not st.get("items"): return {"ok": False}
+    if int(st.get("stall_word_day") or 0) >= d_ord: return {"ok": True, "already": True, "station_room": room_id}
+    fort_id = dressing._fort_of_room(conn, room_id) if room_id else ""
+    if not fort_id: return {"ok": True, "skipped": "no_fort"}
+    st["stall_word_day"] = d_ord; sj._save_all(conn, data); ev_id = None
+    try:
+        from db import word
+        steward, n = word.steward_of(conn, fort_id), len(st["items"])
+        ev_id = word.send_word(conn, facts=[f"The keep laundry has stalled with {n} unwashed garment{'s' if n != 1 else ''} and no laundress on duty."], subjects=[steward] if steward else [], origin_id=fort_id, scope=word.HOUSEHOLD, kind="laundry_stall", bearer=steward or None, at_minute=int(now_min or 0), room_id=room_id)
+    except Exception: pass
+    return {"ok": True, "station_room": room_id, "fort_id": fort_id, "word_id": ev_id}
+
+
+def pending_stall_matters(conn, pid, day_ord=0) -> list:
+    """Stalled keep laundry Matters for forts belonging to `pid` (Wave 2 Matter helper; read-only)."""
+    sj, p_s, forts, word, out = _station_jobs(), str(pid or "").strip(), set(), None, []
+    if sj is None or conn is None or not p_s: return []
+    try: from db import word as _w; word = _w; forts.update([str(s)] if (s := _w.seat_of(conn, p_s)) else ())
+    except Exception: pass
+    forts.update(str(r[0]) for r in _rows(conn, "MATCH (c:Character {id: $p})-[:HOLDS_TITLE]->(:TitleNode)-[:CAPITAL_LOCATION]->(:LocationNode)-[:CONTAINS]->(f:LocationNode {type: 'Fortification'}) RETURN DISTINCT f.id ORDER BY f.id", {"p": p_s}) if r and r[0])
+    for qk, st in sorted((sj._load_all(conn) or {}).items()):
+        if not isinstance(st, dict) or st.get("kind") != "laundry" or not st.get("stalled") or not st.get("items"): continue
+        room_id = sj.base_station_id(qk); fort_id = dressing._fort_of_room(conn, room_id) if room_id else ""
+        if not fort_id or fort_id not in forts: continue
+        steward, n = (word.steward_of(conn, fort_id) if word else None), len(st["items"])
+        out.append({"id": f"laundry_stall:{room_id}", "kind": "laundry_stall", "category": "household", "fort_id": fort_id, "station_room": room_id, "queued_count": n,
+                    "stall_reason": str(st.get("stall_reason") or "no_worker"), "raised_day": max(1, int((st["items"][0].get("stalled_min") or 0) // 1440)) or int(day_ord or 0),
+                    "about": [steward] if steward else [], "title": "Keep laundry stalled (no laundress)",
+                    "summary": f"The keep laundry has {n} unwashed garment{'s' if n != 1 else ''} waiting with no laundress able to work.",
+                    "choices": [{"id": "hire_laundress", "label": "Have the Steward hire a laundress"}, {"id": "defer", "label": "Leave it for now"}]})
+    return out
 
 
 def _should_spread_word(conn, worker_cid, owner_cid, stain_kind, fort_id, jeal_res):

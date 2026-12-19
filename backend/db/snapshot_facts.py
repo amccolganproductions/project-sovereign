@@ -116,6 +116,40 @@ def posture_word(activity):
     return {"rest": "lying", "seat": "sitting"}.get(stance, "standing")
 
 
+_LEAD_BEAT_RE = re.compile(r"^(?P<date>\([^)\n]{1,40}\)\s+)?(?:\*[^*\n]{1,240}\*\s*)+")
+_HIS_RE = re.compile(r"\b(His|his|himself)\b")
+
+
+def strip_leading_beats(text):
+    """Strip leading `*stage direction*` beats while keeping spoken/factual text."""
+    s = str(text or "").strip()
+    m = _LEAD_BEAT_RE.match(s) if (s and "*" in s) else None
+    rest = s[m.end():].strip() if m else ""
+    return ((m.group("date") or "") + rest).strip() if rest else s
+
+
+def trim_clean(text, cap):
+    """Truncate `text` to <= `cap` chars on a sentence or word boundary."""
+    s = str(text or "").strip()
+    if len(s) <= cap or cap <= 4:
+        return s[:cap]
+    head, min_sent, best = s[:cap], max(20, int(cap * 0.55)), -1
+    for m in re.finditer(r'[.!?]["\']?(?=\s|$)', head):
+        if m.end() >= min_sent:
+            best = m.end()
+    if best > 0:
+        return head[:best].strip()
+    cut = s[:cap - 3].rsplit(" ", 1)[0].rstrip(",;:- ")
+    return (cut + "...") if cut else head
+
+
+def gender_activity(act, sex):
+    """Adapt male-default schedule activity strings ('At his letters') for female souls."""
+    if not act or not str(sex or "").strip().lower().startswith("f"):
+        return act
+    return _HIS_RE.sub(lambda m: {"His": "Her", "his": "her", "himself": "herself"}[m.group(1)], str(act))
+
+
 # ---------------------------------------------------------------------------
 # The clock's neighbours: the next meal, the end of a shift
 # ---------------------------------------------------------------------------
@@ -125,38 +159,35 @@ def _meal_activities():
     return set(CASTLE_MEAL_HOURS.values()) | set(CASTLE_SECOND_SITTING.values())
 
 
-def next_meal(role_key, cid, now_min):
-    """The next sitting at the board for this soul, by HER rota
-    (schedule_model.castle_activity / family_hour - the very oracle that puts
-    her in the hall), within the coming day; None when she keeps no board
-    (a cook at the spit eats where she stands, a guard on watch).
-
-    {"name": the rota's own word ("Dining in the hall"), "meal": "dinner" |
-    "supper", "hour": 0-23, "room_role": "great_hall", "minutes_away": int,
-    "tomorrow": bool, "now": True when this very hour is her sitting}.
-    Pure: no database."""
-    from db.schedule_model import castle_activity, family_hour
-    meals = _meal_activities()
-    today = de.date_of_abs(now_min)
-    base_hour = now_min // 60
+def next_meal_clock(now_min, *, is_town=False):
+    """ONE shared meal clock for every soul at `now_min` (castle board or town hearth)."""
+    now_i = int(now_min or 0)
+    today, base_hour = de.date_of_abs(now_i), now_i // 60
+    if is_town:
+        from db import needs as _needs_mc
+        hours_map = {h: None for h in _needs_mc.TOWN_MEAL_HOURS}
+    else:
+        from db.schedule_model import CASTLE_MEAL_HOURS as hours_map
     for k in range(0, 25):
         absm = (base_hour + k) * 60
         h = (absm % 1440) // 60
-        day = de.date_of_abs(absm)
-        day_key = day.isoformat()
-        try:
-            if role_key:
-                room_role, act = castle_activity(role_key, cid, day_key, h)
-            else:
-                room_role, act = family_hour(h, day_key)
-        except Exception:
-            return None
-        if act in meals:
-            return {"name": act, "meal": "dinner" if h < 14 else "supper",
-                    "hour": h, "room_role": room_role,
-                    "minutes_away": max(0, absm - now_min),
-                    "tomorrow": day != today, "now": k == 0}
+        if h in hours_map:
+            res = {"name": hours_map[h], "meal": "dinner" if h < 14 else "supper",
+                   "hour": h, "room_role": None if is_town else "great_hall",
+                   "minutes_away": max(0, absm - now_i),
+                   "tomorrow": de.date_of_abs(absm) != today, "now": k == 0}
+            if is_town:
+                res["room_name"] = None
+            return res
     return None
+
+
+def next_meal(role_key, cid, now_min, *, is_town=False):
+    """The next sitting at the board at `now_min`, routed through `next_meal_clock`."""
+    try:
+        return next_meal_clock(now_min, is_town=is_town)
+    except Exception:
+        return None
 
 
 def shift_end(role_key, cid, hour):
@@ -336,6 +367,29 @@ def ailments_of(active_temps):
         nm = (t or {}).get("trait")
         if nm in HEALTH_TEMPS and nm not in out:
             out.append(nm)
+    return out
+
+
+def ailment_details_of(active_temps):
+    """{trait_name: detail} for active health temp traits carrying a detail."""
+    out = {}
+    for t in active_temps or ():
+        if isinstance(t, dict):
+            nm, det = str(t.get("trait") or "").strip(), str(t.get("detail") or "").strip()
+            if nm in HEALTH_TEMPS and det and nm != "Sun-sick":
+                out.setdefault(nm, det)
+    return out
+
+
+def non_health_temps_of(active_temps):
+    """Deduplicated active non-health temp trait dicts (Drunk, Grieving, Pregnant...)."""
+    out, seen = [], set()
+    for t in active_temps or ():
+        if isinstance(t, dict):
+            nm = str(t.get("trait") or "").strip()
+            if nm and nm not in HEALTH_TEMPS and nm not in seen:
+                seen.add(nm)
+                out.append({"trait": nm, "detail": str(t.get("detail") or "").strip()})
     return out
 
 
@@ -583,7 +637,7 @@ def split_memories(records, today, name_parts, listed_cids, goals,
 
     def item(r, count=1):
         d = r.get("date")
-        text = str(r.get("text") or "")[:200]
+        text = trim_clean(strip_leading_beats(r.get("text") or ""), 200)
         return {"id": r.get("id"), "text": text,
                 "dated": _when.dated(text, d), "date": d.isoformat() if d else None,
                 "count": count, "about": list(r.get("about") or ()),
@@ -695,6 +749,45 @@ def _score_map(conn, me, ids, table, outgoing):
     return out
 
 
+def _esteem_map(conn, me, ids):
+    """{other_id: {'score', 'admires', 'reproach'}} from outgoing ESTEEM_OF."""
+    ids = [i for i in dict.fromkeys(ids) if i]
+    if not ids:
+        return {}
+    try:
+        rows = _rows(conn, "MATCH (a:Character {id: $me})-[r:ESTEEM_OF]->(b:Character) "
+                           "WHERE b.id IN $ids RETURN b.id, r.score, "
+                           "coalesce(r.admires, false), coalesce(r.reproach, false)",
+                     {"me": me, "ids": ids})
+    except Exception:
+        try:
+            rows = [(r[0], r[1], False, False) for r in _rows(
+                conn, "MATCH (a:Character {id: $me})-[r:ESTEEM_OF]->(b:Character) "
+                      "WHERE b.id IN $ids RETURN b.id, r.score", {"me": me, "ids": ids})]
+        except Exception as exc:
+            print(f"[snapshot] ESTEEM_OF batch skipped: {exc}")
+            return {}
+    return {o: {"score": int(s or 0), "admires": bool(a), "reproach": bool(p)}
+            for o, s, a, p in rows}
+
+
+def esteem_word(score=0, admires=False, reproach=False):
+    """Word phrase for outgoing ESTEEM_OF (None when neutral with no flags)."""
+    if reproach: return "a living reproach — you envy what they are"
+    if admires: return "you deeply admire them"
+    v = int(score or 0)
+    return ("beneath contempt by your measure" if v <= -40 else
+            "wanting by your measure" if v <= -15 else
+            "all you hold a person should be" if v >= 40 else
+            "creditable by your measure" if v >= 15 else None)
+
+
+def _esteem_rec(b, cid):
+    es = (b.esteem or {}).get(cid)
+    return ({**es, "word": esteem_word(es["score"], es["admires"], es["reproach"])}
+            if es else None)
+
+
 class Bulk:
     """Everything the person lines need, read once for the whole listing.
 
@@ -702,6 +795,7 @@ class Bulk:
               visible}}  (`visible`: their visible traits, for the read)
     `to_me`   {kind: {cid: score}}   her OWN feelings toward each (exact)
     `from_me` {kind: {cid: score}}   each one's feelings toward HER
+    `esteem`  {cid: {score, admires, reproach}}  her outgoing ESTEEM_OF
     `married` {cid: [spouse names]}
     `rivals`  {cid}                  IS_RIVAL, undirected
     `recall`  {cid: one memory text} her most important memory of each
@@ -709,6 +803,7 @@ class Bulk:
 
     def __init__(self):
         self.chars, self.to_me, self.from_me = {}, {}, {}
+        self.esteem = {}
         self.married, self.rivals, self.recall = {}, set(), {}
 
 
@@ -716,7 +811,7 @@ KINDS = (("opinion", "OPINION_OF"), ("trust", "TRUST_OF"),
          ("fear", "FEAR_OF"), ("attraction", "ATTRACTION_TO"))
 
 
-def gather(conn, me, ids):
+def gather(conn, me, ids, *, extra_esteem=()):
     """Read the batch for `ids` (a list of cids, `me` included or not - the
     soul's own row rides along for her serves_cid). 12 queries whatever the
     size of the room: one for the characters, four feelings each way, one
@@ -728,7 +823,7 @@ def gather(conn, me, ids):
             "coalesce(c.is_noble, false), %s, coalesce(c.stress, 0), c.dob, "
             "coalesce(c.is_dead, false), c.name, c.gender, "
             "coalesce(c.visible_traits, []), coalesce(c.hidden_traits, []), "
-            "coalesce(c.outlook, 50), %s")
+            "coalesce(c.outlook, 50), %s, coalesce(c.sexuality, '')")
     try:
         try:
             rows = _rows(conn, base % ("coalesce(c.serves_cid, '')",
@@ -751,7 +846,8 @@ def gather(conn, me, ids):
                          "gender": r[8], "visible": list(r[9] or []),
                          "hidden": list(r[10] or []),
                          "outlook": int(r[11] if r[11] is not None else 50),
-                         "temp_traits": r[12] or "[]"}
+                         "temp_traits": r[12] or "[]",
+                         "sexuality": r[13] or ""}
     for kind, table in KINDS:
         try:
             b.to_me[kind] = _score_map(conn, me, ids, table, True)
@@ -759,6 +855,7 @@ def gather(conn, me, ids):
         except Exception as exc:
             print(f"[snapshot] {table} batch skipped: {exc}")
             b.to_me[kind], b.from_me[kind] = {}, {}
+    b.esteem = _esteem_map(conn, me, list(ids) + [x for x in (extra_esteem or ()) if x])
     if ids:
         try:
             for a, _bid, nm in _rows(
@@ -789,7 +886,7 @@ def gather(conn, me, ids):
                           "m.importance", {"me": me, "ids": ids}):
                 k = (-(imp if imp is not None else 0), str(mid))
                 if xid not in top or k < top[xid][0]:
-                    top[xid] = (k, str(text)[:120])
+                    top[xid] = (k, trim_clean(strip_leading_beats(text), 120))
             b.recall = {k: v[1] for k, v in top.items()}
         except Exception as exc:
             print(f"[snapshot] recollection batch skipped: {exc}")
@@ -813,7 +910,8 @@ def _feelings(b, cid):
             b.to_me["fear"].get(cid, 0), b.to_me["attraction"].get(cid, 0))
 
 
-def _their_regard(b, cid, tier=1, seed="", reader_traits=()):
+def _their_regard(b, cid, tier=1, seed="", reader_traits=(),
+                  nuanced_attraction=False):
     """Their feelings toward this soul as she READS them (feel_words.read_of:
     rolled within a spread by familiarity tier — wide for an acquaintance,
     tight for the inner circle — and weighed by the traits of both: how much
@@ -827,6 +925,9 @@ def _their_regard(b, cid, tier=1, seed="", reader_traits=()):
     # An axis never formed reads None (feel_words: no feeling, no read).
     w = {ax: (feel_words.word(ax, rd[0]) if rd else None)
          for ax, rd in reads.items()}
+    if nuanced_attraction and w["attraction"] is not None:
+        w["attraction"] = feel_words.nuance_attraction_word(
+            w["attraction"], nuanced=True, toward_you=True)
     w["opinion_range"] = ([reads["opinion"][1], reads["opinion"][2]]
                           if reads["opinion"] else None)
     w["tier"] = int(tier or 0)
@@ -834,13 +935,15 @@ def _their_regard(b, cid, tier=1, seed="", reader_traits=()):
 
 
 def elsewhere_order(me, player_id, here_ids, people, lover, spouse, grudge,
-                    flames, friends, kin_all, limit=60):
+                    flames, friends, kin_all, limit=60, pinned=()):
     """The ordered, de-duplicated candidates for ELSEWHERE IN THE KEEP, each
-    {"cid", "name"}: the people she can NAME first (the target resolver reads
-    ctx["people"]), then her lover, spouse, grudge, the drawn-to, her friends
-    and the rest of her kin. Never herself, the lord, or anyone beside her."""
+    {"cid", "name"}: pinned note/plot/pursuit targets first, then the people
+    she can NAME (the target resolver reads ctx["people"]), then her lover,
+    spouse, grudge, the drawn-to, her friends and the rest of her kin. Never
+    herself, the lord, or anyone beside her."""
     seen = {me, player_id} | set(here_ids or ())
-    cands = (list(people or ()) + ([lover] if lover else [])
+    cands = (list(pinned or ()) + list(people or ())
+             + ([lover] if lover else [])
              + ([{"cid": spouse.get("cid"), "name": spouse.get("name")}]
                 if spouse else [])
              + ([grudge] if grudge else []) + list(flames or ())
@@ -863,7 +966,8 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
                        player_beside, player_audience, opinion_of_player,
                        fear_of_player, player_grudge, elsewhere_cap=24,
                        servants_here=False, attraction_to_player=0,
-                       mood_of=None):
+                       mood_of=None, player_gender=None, player_title=None,
+                       player_age=None):
     """{"beside": [...], "elsewhere": [...], "more_beside": int,
     "more_elsewhere": int} - one dict per person, per plan C's PERSON LINE.
 
@@ -880,10 +984,14 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
     (route_news) once both lists exist."""
     my_rank = member.get("rank")
     my_score = rank_score(my_rank, my_noble)
-    my_serves = (b.chars.get(me) or {}).get("serves") or ""
+    my_char = b.chars.get(me) or {}
+    my_serves = my_char.get("serves") or ""
+    my_sex = my_char.get("gender") or member.get("gender") or ""
+    my_sexuality = my_char.get("sexuality") or ""
 
     kin_tie = {k["cid"]: k["tie"] for k in kin_all}
-    flame_ids = {f["cid"] for f in (flames or ())}
+    blood_kin_ids = {cid_k for cid_k, w_k in kin_tie.items() if w_k not in _SPOUSE_WORDS}
+    flame_by_cid = {f["cid"]: f for f in (flames or ()) if isinstance(f, dict) and f.get("cid")}
     friend_ids = {f["cid"] for f in (friends or ())}
     lover_id = (lover or {}).get("cid")
     spouse_id = (spouse or {}).get("cid")
@@ -924,8 +1032,11 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
             if over:
                 t["over"] = over
             ties.append(t)
-        if cid in flame_ids:
-            ties.append({"kind": "flame", "word": "drawn to"})
+        if cid in flame_by_cid:
+            if flame_by_cid[cid].get("conflicted"):
+                ties.append({"kind": "flame", "word": "conflicted pull", "conflicted": True})
+            else:
+                ties.append({"kind": "flame", "word": "drawn to"})
         if ch.get("serves") == me:
             role = station_word(ch.get("roles"))
             ties.append({"kind": "attendant",
@@ -952,6 +1063,7 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
         line = {"cid": cid, "name": None if stranger else name,
                 "shown": shown, "stranger": bool(stranger),
                 "is_guest": bool(is_guest),
+                "age": age_years,
                 "age_word": age_word(age_years, exact=exact),
                 "sex": ch.get("gender") or member_o.get("gender") or None}
         if stranger:
@@ -964,6 +1076,7 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
             w["opinion"] = None
             w["trust"] = None
             line["feel"] = w
+            line["esteem"] = None
             line["their_regard"] = None
             return line
         # ONE rule for "yours to command", shared with the sending-out
@@ -978,6 +1091,13 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
         # Standing against standing is for the household's own ladder: nobody
         # weighs her daughter, her husband or her betrothed that way.
         close = is_kin or cid == spouse_id
+        other_sex = ch.get("gender") or member_o.get("gender") or ""
+        other_sexuality = ch.get("sexuality") or ""
+        is_blood_kin = cid in blood_kin_ids
+        ori_ok = feel_words.orientation_matches(my_sexuality, my_sex, other_sex)
+        own_nuanced = is_blood_kin or (not ori_ok)
+        oth_nuanced = is_blood_kin or (not feel_words.orientation_matches(other_sexuality, other_sex, my_sex))
+        feel_vals = _feelings(b, cid)
         line.update({
             "station": station_word(ch.get("roles") or member_o.get("roles")),
             "rank": rank, "noble": noble,
@@ -987,11 +1107,16 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
             "ties": ties_for(cid, ch),
             "married_to": ((b.married.get(cid) or None)
                            if (tier >= 1 or is_kin) else None),
-            "feel": feel_words.words_of(*_feelings(b, cid)),
+            "feel": feel_words.words_of(*feel_vals, nuanced_attraction=own_nuanced),
+            "esteem": _esteem_rec(b, cid),
             "their_regard": _their_regard(b, cid, tier, f"{me}|{cid}|{today}",
-                                          member.get("traits") or ()),
+                                          member.get("traits") or (),
+                                          nuanced_attraction=oth_nuanced),
             "recollection": b.recall.get(cid),
             "known": []})
+        if own_nuanced and feel_vals[3] >= 60:
+            line["conflicted_pull_cue"] = feel_words.conflicted_pull_cue(
+                immediate_kin=is_blood_kin, orientation_mismatch=not ori_ok)
         return line
 
     beside, here_ids = [], set()
@@ -1011,7 +1136,7 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
             line["recollection"] = p["memory"]
         m = roster_by_cid.get(cid)
         act = None if (cid in overrides or not m) else activity_of(m)
-        line["activity"] = act
+        line["activity"] = gender_activity(act, line.get("sex"))
         line["posture"] = posture_word(act)
         line["asleep"] = bool(m and asleep_of(m))
         line["busy"] = cid in busy
@@ -1036,11 +1161,24 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
         else:
             line["mood"] = None
         beside.append(line)
+    if player_age is None and player_id in b.chars:
+        player_age = years_between((b.chars.get(player_id) or {}).get("dob"), today)
+    _lord_es_d = _esteem_rec(b, player_id)
+    _lord_kin = player_id in blood_kin_ids
+    _lord_ori_ok = feel_words.orientation_matches(my_sexuality, my_sex, player_gender or "")
+    _lord_nuanced = _lord_kin or (not _lord_ori_ok)
+    _lord_cue = (feel_words.conflicted_pull_cue(immediate_kin=_lord_kin, orientation_mismatch=not _lord_ori_ok)
+                 if (_lord_nuanced and int(attraction_to_player or 0) >= 60) else None)
     if player_beside:
         beside.append(_lord_line(player_id, player_name, True,
                                  player_audience, opinion_of_player,
                                  fear_of_player, player_grudge, lord_ties,
-                                 attraction_to_player))
+                                 attraction_to_player, esteem=_lord_es_d,
+                                 player_gender=player_gender,
+                                 player_title=player_title,
+                                 player_age=player_age,
+                                 nuanced_attraction=_lord_nuanced,
+                                 conflicted_pull_cue=_lord_cue))
 
     # ELSEWHERE: `else_order` (elsewhere_order) minus the dead, capped.
     order = [c for c in else_order
@@ -1065,28 +1203,43 @@ def build_people_lines(b, *, me, member, my_noble, my_age, today, kin_all,
         elsewhere.append(_lord_line(player_id, player_name, False,
                                     player_audience, opinion_of_player,
                                     fear_of_player, player_grudge, lord_ties,
-                                    attraction_to_player))
+                                    attraction_to_player, esteem=_lord_es_d,
+                                    player_gender=player_gender,
+                                    player_title=player_title,
+                                    player_age=player_age,
+                                    nuanced_attraction=_lord_nuanced,
+                                    conflicted_pull_cue=_lord_cue))
     return {"beside": beside, "elsewhere": elsewhere,
             "more_beside": 0, "more_elsewhere": more_else}  # caller sets more_beside
 
 
 def _lord_line(player_id, player_name, beside, audience, opinion, fear,
-               grudge, kin_ties=(), attraction=0):
-    """The lord: always known by name, his opinion AND fear always worded.
-    `kin_ties` are the bonds he holds with HER (kin, spouse, betrothed,
-    lover) as the person lines word them; the renderer reads a `kin` tie to
-    keep desire off his line unless it is unusually high."""
-    ties = [{"kind": "lord", "word": "your lord"}] + list(kin_ties or ())
+               grudge, kin_ties=(), attraction=0, esteem=None,
+               player_gender=None, player_title=None, player_age=None,
+               nuanced_attraction=False, conflicted_pull_cue=None):
+    """The ruler: always known by name, opinion AND fear always worded.
+    `kin_ties` are the bonds held with HER (kin, spouse, betrothed, lover)."""
+    fem = str(player_gender or "").strip().lower().startswith("f")
+    pt = str(player_title or "").strip()
+    station = (f"the {pt}" if (fem and pt) else ("the lady" if fem else "the lord"))
+    ties = [{"kind": "lord", "word": "your lady" if fem else "your lord"}] + list(kin_ties or ())
     if grudge:
         ties.append({"kind": "grudge", "word": "grudge"})
-    return {"cid": player_id, "name": player_name, "shown": player_name,
-            "stranger": False, "is_lord": True, "station": "the lord",
-            "rank_rel": "outranks you", "ties": ties,
-            "feel": feel_words.words_of(opinion, 0, fear, attraction,
-                                        always=("opinion", "fear")),
-            "beside_you": bool(beside),
-            "holding_an_audience": bool(audience),
-            "known": []}
+    out = {"cid": player_id, "name": player_name, "shown": player_name,
+           "stranger": False, "is_lord": True, "station": station,
+           "age": player_age,
+           "sex": player_gender or None, "player_title": pt or None,
+           "rank_rel": "outranks you", "ties": ties,
+           "feel": feel_words.words_of(opinion, 0, fear, attraction,
+                                       always=("opinion", "fear"),
+                                       nuanced_attraction=nuanced_attraction),
+           "esteem": esteem,
+           "beside_you": bool(beside),
+           "holding_an_audience": bool(audience),
+           "known": []}
+    if conflicted_pull_cue:
+        out["conflicted_pull_cue"] = conflicted_pull_cue
+    return out
 
 
 def away_far_lines(b, *, me, kin_all, spouse, friends, lover, grudge, away,
@@ -1415,6 +1568,21 @@ def format_your_plot(conn, cid: str, raw_plot: dict | None,
     your_plot = None
     if raw_plot:
         l_cid, t_cid = str(raw_plot.get("leader_id") or ""), str(raw_plot.get("target_id") or "")
+        tdos = None
+        if t_cid:
+            try:
+                trow = _rows(conn, "MATCH (c:Character {id: $t}) RETURN c.roles, coalesce(c.is_noble, false), coalesce(c.home_id, ''), coalesce(c.gender, '')", {"t": t_cid})
+                if trow:
+                    tr, tn, th, tg = trow[0]
+                    role_w = ("the lady" if str(tg).lower().startswith("f") else "the lord") if "Player" in (tr or ()) else (station_word(tr) or ("noble" if tn else "of the household"))
+                    from db import household_roles as _hr_fp
+                    hid = str(th or "") or str(_hr_fp.fort_of(conn, t_cid) or "")
+                    hr_n = _rows(conn, "MATCH (l:LocationNode {id: $i}) RETURN l.name", {"i": hid}) if hid else []
+                    home_w = re.sub(r"\s*#\d+\b", "", str(hr_n[0][0] or "") if hr_n else "").strip()
+                    op_r = _rows(conn, "MATCH (:Character {id: $a})-[r:OPINION_OF]->(:Character {id: $b}) RETURN coalesce(r.score, 0) ORDER BY r.score DESC LIMIT 1", {"a": cid_s, "b": t_cid})
+                    tdos = {"role": role_w, "home": home_w, "opinion": feel_words.word("opinion", int(op_r[0][0] or 0) if op_r else 0)}
+            except Exception:
+                tdos = None
         your_plot = {
             "plot_id": str(raw_plot.get("plot_id") or ""),
             "my_role": str(raw_plot.get("my_role") or ""),
@@ -1424,6 +1592,7 @@ def format_your_plot(conn, cid: str, raw_plot: dict | None,
             "state": str(raw_plot.get("state") or ""),
             "leader_shown": namer(l_cid) if l_cid else "",
             "target_shown": namer(t_cid) if t_cid else "",
+            "target_dossier": tdos,
             "recruits": [{"shown": namer(str(r["cid"])), "job": str(r.get("job") or "")}
                          for r in raw_plot.get("recruits") or () if r.get("cid")],
             "supporter_count_word": str(raw_plot.get("supporter_count_word") or ""),

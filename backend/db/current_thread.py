@@ -14,6 +14,8 @@ _WORK_ACTS = ("at their labours", "in the fields", "tending", "on watch", "on pa
               "at the quarry", "minding", "working", "keeping the", "at their desk", "at the ledgers",
               "at drill", "walking the walls", "at the butts", "seeing to harness and blade", "overseeing")
 _GENERIC_ROLES = frozenset({"Resident", "Household", "Player", "Visiting", "Commoner", "Noble"})
+_STALE_STATE_HINTS = ("i have found ", "now to have my word", "the lord has another at hand",
+                      "the lord is in talk; i wait", "i waited, but the moment never came")
 
 def _try(fn, default=None):
     try:
@@ -166,7 +168,7 @@ def render_thread(data):
 
 
 def _doing_clause(conn, cid, now_i, d_ord, mod, hour, g_date, roles, role, home, sett,
-                  home_fort, estate_fort, live_loc, live_node, live_sett, live_fort, fort_id, is_holy, wp_node=None, fin_st=None):
+                  home_fort, estate_fort, live_loc, live_node, live_sett, live_fort, fort_id, is_holy, wp_node=None, fin_st=None, gender=""):
     home_name, workplace = (home["name"] if home else ""), _workplace_of(home, estate_fort, wp_node)
     commuter = bool(home_name and workplace and workplace != home_name)
     sett_name = sett["name"] if sett else (home_fort["name"] if home_fort else "")
@@ -247,6 +249,10 @@ def _doing_clause(conn, cid, now_i, d_ord, mod, hour, g_date, roles, role, home,
             d_p = (f"You are on pilgrimage to {sn}{f' ({rel})' if rel else ''}{f' for {why}' if why else ''}."
                    if jk == "pilgrimage_run" else f"You are returning from pilgrimage to {sn}{f' ({rel})' if rel else ''}.")
             return "journey", d_p, f"On pilgrimage to {sn}" if jk == "pilgrimage_run" else f"Returning from {sn}", False
+        if jk == "knight_patrol":
+            wps = [str(w) for w in (j.get("waypoint_names") or ()) if w]
+            where = ", ".join(wps[:2]) or to_n
+            return "journey", f"You are riding a knight patrol across {where}.", f"On patrol ({where})", True
         jlbl = {"kin_visit_run": "visiting kin", "kin_visit_return": "returning from a kin visit"}.get(jk, jk.replace("_", " ") or "a journey")
         return "journey", f"You are on the road to {to_n} ({jlbl}).", f"On the road to {to_n}", False
     if 7 <= hour < 17:
@@ -267,10 +273,11 @@ def _doing_clause(conn, cid, now_i, d_ord, mod, hour, g_date, roles, role, home,
     if (home_fort and ((live_fort and live_fort["id"] == home_fort["id"]) or (fort_id == home_fort["id"] and not live_loc))
             and (live_node is None or live_node.get("type") in ("Room", "Structure"))):
         def _castle():
-            from db import idle_engine as ie
+            from db import idle_engine as ie, snapshot_facts as _sf_ct
             rk = _call("db.household_generator", "role_key_of", roles)
-            mem = {"cid": cid, "role_key": rk}
+            mem = {"cid": cid, "role_key": rk, "gender": gender}
             act, _ = ie._duty_parts(mem, hour, g_date.isoformat())
+            act = _sf_ct.gender_activity(act, gender) or act
             sroom = ie._schedule_room(conn, home_fort["id"], cid, mem, now_i)
             sn = (_loc(conn, sroom) or {}).get("name") if sroom else ""
             d = (f"It is the night hour at {home_fort['name']}." if act == "Asleep" else
@@ -318,11 +325,12 @@ def build_thread(conn, cid, now_min, *, live_loc=None, g_date=None, fort_id=None
     now_i, (d_ord, mod) = int(now_min or 0), divmod(int(now_min or 0), 1440)
     g_date = g_date or _call("db.drama_engine", "date_of_abs", now_i) or datetime.date.fromordinal(max(1, d_ord))
     hour = mod // 60
-    crow = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.roles, c.health, c.stress, c.piety, c.home_id", {"c": cid})
+    crow = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.roles, c.health, c.stress, c.piety, c.home_id, coalesce(c.gender, '')", {"c": cid})
     roles = list(roles if roles is not None else (crow[0] if crow and crow[0] else ()))
     health = int(health if health is not None else (crow[1] if crow and crow[1] is not None else 70))
     stress = int(stress if stress is not None else (crow[2] if crow and crow[2] is not None else 0))
     piety = int(piety if piety is not None else (crow[3] if crow and crow[3] is not None else 50))
+    gender = str(crow[5] or "") if (crow and len(crow) > 5) else ""
     if energy is None:
         energy = (_call("db.needs", "read", conn, cid, now_i) or {}).get("energy")
     home, sett, home_fort, estate_fort = _place_chain(conn, _home_id_of(conn, cid, crow[4] if crow else None))
@@ -336,7 +344,7 @@ def build_thread(conn, cid, now_min, *, live_loc=None, g_date=None, fort_id=None
     fin_st = fin_st if isinstance(fin_st, dict) else {}
     kind, doing, duty_label, on_work = _doing_clause(
         conn, cid, now_i, d_ord, mod, hour, g_date, roles, role, home, sett,
-        home_fort, estate_fort, live_loc, live_node, live_sett, live_fort, fort_id, is_holy, wp_node=wp_node, fin_st=fin_st)
+        home_fort, estate_fort, live_loc, live_node, live_sett, live_fort, fort_id, is_holy, wp_node=wp_node, fin_st=fin_st, gender=gender)
     conc, kin = (_call("db.soul_spend", "concerns_of", fin_st, cid) or {}), _kin_summary(conn, cid)
     g_obj, unmet = conc.get("goal") or {}, conc.get("unmet") or []
     p_sn, p_rel, p_why, p_vow = _pilg_info(conn, cid, fin_st)
@@ -348,7 +356,10 @@ def build_thread(conn, cid, now_min, *, live_loc=None, g_date=None, fort_id=None
     elif unmet:
         sbits.append(f"short of {unmet[0].lower()} lately" if sbits else f"Short of {unmet[0].lower()} lately")
     elif state_note or aim:
-        raw_n = (state_note.get("text") if isinstance(state_note, dict) else state_note) or (aim.get("text") if isinstance(aim, dict) else aim) or ""
+        _sn_txt = (state_note.get("text") if isinstance(state_note, dict) else state_note) or ""
+        if _sn_txt and any(h in str(_sn_txt).lower() for h in _STALE_STATE_HINTS):
+            _sn_txt = ""
+        raw_n = _sn_txt or (aim.get("text") if isinstance(aim, dict) else aim) or ""
         t_n = _trim(raw_n, 90).rstrip(".")
         if t_n:
             sbits.append((t_n[0].lower() + t_n[1:]) if sbits else t_n)

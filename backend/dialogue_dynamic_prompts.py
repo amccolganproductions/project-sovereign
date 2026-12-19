@@ -438,6 +438,29 @@ DYN_THREAD_DUTY_AWAY = (
     "Speak from where you stand; if duty pulls, excuse yourself (set "
     "leave_room true).")
 
+_LEAVE_ROOM_CLAUSE_RE = re.compile(
+    r";\s*(?:to leave,\s*excuse yourself\s*(?:and\s+set|\(set)\s+leave_room\s+true\)?|"
+    r"if duty pulls,\s*excuse yourself\s*\(set\s+leave_room\s+true\))\.?",
+    re.IGNORECASE)
+
+
+def thread_sched_line(template, *, formal_council=None, **slots):
+    """Fill a DYN_THREAD_SCHED_* / DYN_THREAD_DUTY_* template, suppressing the
+    `leave_room true` instruction during formal council sittings (where grammar
+    already locks `leave_room: False`)."""
+    if formal_council is None:
+        try:
+            import parley_session as _ps_ts
+            formal_council = bool(_ps_ts.formal_is_council())
+        except Exception:
+            formal_council = False
+    line = fill(template, **slots)
+    if formal_council:
+        line = _LEAVE_ROOM_CLAUSE_RE.sub(".", line).rstrip()
+        if not line.endswith("."):
+            line += "."
+    return line
+
 DYN_THREAD_WORD = (
     "A WORD YOU GAVE YOURSELF — {word}. Leave 'resolve' null to keep it, "
     "name the same place to renew it, or set it down and go back to your "

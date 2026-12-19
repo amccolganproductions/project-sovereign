@@ -162,6 +162,7 @@ OFFICE_PRECEDENCE = (
     ("seneschal", 1), ("constable", 1), ("castellan", 1), ("chamberlain", 1),
     ("captain", 1),
     ("chaplain", 2), ("bishop", 2), ("priest", 2), ("volkhv", 2), ("godi", 2),
+    ("master of works", 2), ("foreman", 2),
     ("physician", 2), ("advisor", 2), ("reeve", 2), ("bailiff", 2),
     ("antiquarian", 4), ("astrologer", 4), ("herald", 4),
     ("hound", 6), ("cupbearer", 6), ("taster", 6), ("falconer", 6),
@@ -2576,6 +2577,8 @@ def on_tick(conn, fort_id, locations=None):
         keep_the_hall_clear(conn, fort_id, de.now_abs(conn), locations)
     except Exception as exc:
         print(f"[council] the hall was not kept clear: {exc}")
+    try: check_empty_agenda(conn, fort_id, now_min=de.now_abs(conn), locations=locations)
+    except Exception as exc: print(f"[council] empty-agenda check skipped: {exc}")
     try:
         return call_the_table(conn, fort_id, de.now_abs(conn), locations)
     except Exception as exc:
@@ -2892,6 +2895,87 @@ def seed_day(conn, fort_id, day, ruler_cid=None):
     except Exception as exc:
         print(f"[council] matter skipped: {exc}")
     return mint_sitting(conn, fort_id, ruler_cid, day, matter_ev=matter)
+
+
+EMPTY_CHECK_LEAD_MIN = 18 * 60
+
+def has_actionable_agenda(conn, fort_id, ruler_cid=None, day=None, ev_id=None):
+    pid = ruler_cid or _player_id(conn)
+    day_ord = (day.toordinal() if hasattr(day, "toordinal") else int(day)) if day is not None else de.date_of_abs(de.now_abs(conn)).toordinal()
+    reasons, agenda_count, fresh_reports, baked_structured, is_report, title_id = [], 0, 0, False, False, ""
+    try:
+        from db import council_briefing as cb
+        if is_report := cb.is_report_sitting(day_ord): reasons.append("report_sitting")
+        if pid and (fresh_reports := len(cb.fresh_trip_reports(conn, pid, day_ord))): reasons.append("fresh_reports")
+    except Exception: pass
+    if pid:
+        try:
+            from db import council_absent as ca, matters
+            if (title_id := matters.council_title_id(conn, pid, fort_id) or "") and ca.has_structured_business(conn, pid, title_id):
+                agenda_count = len(matters.agenda(conn, title_id)); reasons.append("agenda")
+        except Exception: pass
+    if ev_id and (row := _one(conn, "MATCH (e:EventNode {id: $id}) RETURN e.detail", {"id": ev_id})):
+        det = json.loads(row[0] or "{}") if row[0] else {}
+        spec, mev = (det.get("matter_spec") if isinstance(det, dict) else None), str((det or {}).get("matter") or "")
+        baked_structured = bool((isinstance(spec, dict) and spec.get("kind")) or (mev and mev != matter_id(fort_id) and mev.startswith(("ev_council_turn_", "ev_hook_", "ev_fiscal_"))))
+        if baked_structured and pid:
+            try:
+                import parley_session as _ps_ha; from db import matters as _mt_ha
+                if _mt_ha.sitting_matter_skipped(conn, _ps_ha, {"found": True, "spec": spec, "matter_id": str(det.get("matter_id") or "")}, title_id=title_id or None): baked_structured = False
+            except Exception: pass
+        if baked_structured: reasons.append("baked_matter")
+    return {"actionable": bool(reasons), "reasons": reasons, "is_report": is_report, "agenda_count": agenda_count, "fresh_reports": fresh_reports, "baked_structured": baked_structured}
+
+def check_empty_agenda(conn, fort_id, ev_id=None, ruler_cid=None, now_min=None, locations=None):
+    pid = ruler_cid or _player_id(conn)
+    if not (pid and fort_id): return None
+    try:
+        from db import regency
+        if regency.under_regency(conn, pid): return None
+    except Exception: pass
+    now_min = int(de.now_abs(conn) if now_min is None else now_min)
+    q = ("MATCH (e:EventNode {id: $id}) WHERE e.type = 'council_sitting' AND e.state = 'scheduled' RETURN e.id, e.abs_minute, e.room_id, e.room_name, e.detail" if ev_id else
+         "MATCH (e:EventNode) WHERE e.type = 'council_sitting' AND e.fort_id = $f AND e.state = 'scheduled' AND e.abs_minute > $lo AND e.abs_minute <= $hi RETURN e.id, e.abs_minute, e.room_id, e.room_name, e.detail ORDER BY e.abs_minute, e.id LIMIT 1")
+    if not (rows := _rows(conn, q, {"id": ev_id} if ev_id else {"f": fort_id, "lo": now_min + CALL_LEAD_MIN, "hi": now_min + EMPTY_CHECK_LEAD_MIN})): return None
+    eid, abs_min, _rid, rname, raw_det = rows[0]
+    abs_min, det = int(abs_min), (json.loads(raw_det or "{}") if raw_det else {})
+    if not isinstance(det, dict) or det.get("called") or det.get("held_by_lord") or det.get("empty_check") or has_actionable_agenda(conn, fort_id, ruler_cid=pid, day=abs_min // 1440, ev_id=eid)["actionable"]: return None
+    from db import bearer, matters, word as _w
+    if not (ch_cid := (bearer.pick_bearer(conn, pid, "chancellor") or (det.get("chair") or "",))[0]): return None
+    lord_at = ((locations or {}).get(pid) if isinstance(locations, dict) else None) or ((_one(conn, "MATCH (c:Character {id: $p})-[:LOCATED_IN]->(l:LocationNode) RETURN l.id ORDER BY l.id LIMIT 1", {"p": pid}) or [None])[0])
+    at_home, wev, lid = _lord_in_keep(conn, fort_id, lord_at), "", ""
+    if at_home:
+        try: wev = _w.send_word(conn, facts=[f"No business stands on the agenda for the sitting {clock_words(abs_min)} in {'the ' + the(rname) if rname else 'the council hall'}; the chancellor asks whether to stand the sitting down or hold it."], subjects=[], origin_id=fort_id, scope=_w.HERE, kind="council_check", bearer=ch_cid, urgent=False, at_minute=now_min, until=abs_min) or ""
+        except Exception: pass
+    else:
+        lid = bearer.council_check_letter(conn, pid, eid, abs_min, rname or "", sender_cid=ch_cid, now_min=now_min) or ""
+    det["empty_check"] = {"state": "pending", "asked_abs": now_min, "by": ch_cid, "letter_id": lid, "word_ev_id": wev, "route": "walk" if at_home else "letter"}
+    conn.execute("MATCH (e:EventNode {id: $id}) SET e.detail = $d", {"id": eid, "d": json.dumps(det)}); matters.bump_epoch()
+    return {"ev_id": eid, "card_id": f"council_check:{eid}", "letter_id": lid, "word_ev_id": wev, "route": det["empty_check"]["route"], "by": ch_cid}
+
+def _finish_empty_check(conn, ev_id, cancel, by_cid=None, now_min=None):
+    if not (row := _one(conn, "MATCH (e:EventNode {id: $id}) WHERE e.type = 'council_sitting' RETURN e.state, e.room_id, e.fort_id, e.detail", {"id": ev_id})): return {"ok": False, "reason": "No such council sitting."}
+    st, rid, fort_id, raw_det = row
+    if cancel and st == "cancelled": return {"ok": True, "already": True, "ev_id": ev_id, "state": "cancelled", "lines": []}
+    if st != "scheduled": return {"ok": False, "reason": "That sitting is no longer scheduled."}
+    det, now_v = (json.loads(raw_det or "{}") if raw_det else {}), int(de.now_abs(conn) if now_min is None else now_min)
+    det = det if isinstance(det, dict) else {}
+    ec = det.get("empty_check") if isinstance(det.get("empty_check"), dict) else {}
+    if cancel: det.update({"cancelled_abs": now_v, "cancelled_by": str(by_cid or "")})
+    else: det["held_by_lord"] = True
+    if ec: ec["state"] = "cancelled" if cancel else "held"
+    conn.execute(f"MATCH (e:EventNode {{id: $id}}) SET {'e.state = \'cancelled\', ' if cancel else ''}e.detail = $d", {"id": ev_id, "d": json.dumps(det)})
+    try:
+        from db import matters as _m, word as _w
+        if cancel: _w.lapse_council_word(conn, ev_id)
+        if ec.get("word_ev_id"): _w.lapse_council_word(conn, ec["word_ev_id"])
+        if cancel and rid and (not (g := gathering(conn, fort_id, now_v) if fort_id else None) or g.get("room_id") != rid): release_the_hall(conn, rid)
+        _m.bump_epoch()
+    except Exception: pass
+    return {"ok": True, "ev_id": ev_id, "state": "cancelled" if cancel else "scheduled", "lines": ["The council sitting is stood down; word goes round the hall." if cancel else "The sitting stands as called."]}
+
+cancel_sitting = lambda conn, ev_id, by_cid=None, now_min=None: _finish_empty_check(conn, ev_id, True, by_cid=by_cid, now_min=now_min)
+hold_sitting = lambda conn, ev_id, by_cid=None, now_min=None: _finish_empty_check(conn, ev_id, False, by_cid=by_cid, now_min=now_min)
 
 
 def live_sitting(conn, fort_id, now_min):
@@ -3587,18 +3671,19 @@ def sit_without_lord(conn, fort_id, now_min, locations=None):
                     baked_spec = None
             except Exception:
                 pass
-        account_detail = ""
-        _minuted = False
-        doom = dooms_without_you(conn, eid, seated, chair, now_min, pid=pid,
-                                 title_id=title_id, baked_spec=baked_spec)
-        verdict = doom.get("verdict") or "deferred"
-        said = _VERDICT_WORDS.get(verdict, _VERDICT_WORDS["deferred"])
-        outcome = dict(doom)
-        outcome.pop("items", None)
-        outcome.update({"attended": [m["cid"] for m in seated],
-                        "in_absentia": True,
-                        "closed_abs": int(now_min),
-                        "account": f"The table {said} without the lord."})
+        account_detail, _minuted = "", False
+        has_biz = bool(isinstance(baked_spec, dict) and baked_spec.get("kind"))
+        if not has_biz and recent and pid and title_id:
+            try: from db import council_absent as _ca_hb; has_biz = _ca_hb.has_structured_business(conn, pid, title_id, baked_spec=baked_spec)
+            except Exception: has_biz = False
+        if has_biz:
+            doom = dooms_without_you(conn, eid, seated, chair, now_min, pid=pid, title_id=title_id, baked_spec=baked_spec)
+            verdict = doom.get("verdict") or "deferred"
+            said = _VERDICT_WORDS.get(verdict, _VERDICT_WORDS["deferred"])
+            outcome = {**{k: v for k, v in doom.items() if k != "items"}, "attended": [m["cid"] for m in seated], "in_absentia": True, "closed_abs": int(now_min), "account": f"The table {said} without the lord."}
+        else:
+            verdict, said = "no_business", "found no business to weigh"
+            outcome = {"attended": [m["cid"] for m in seated], "in_absentia": True, "empty_sitting": True, "verdict": verdict, "closed_abs": int(now_min), "account": "The council met briefly; no business stood before the table."}
         try:
             close(conn, eid, outcome, now_min)
         except Exception as exc:
@@ -3611,7 +3696,7 @@ def sit_without_lord(conn, fort_id, now_min, locations=None):
         # be approved"). The same driver as a sitting he walked out of, taken
         # mechanically: the register is not live for a sitting he never came
         # to. The account the household is told follows it.
-        if recent and pid and title_id:
+        if has_biz and recent and pid and title_id:
             try:
                 from db import council_absent
                 acct, items, adv = council_absent.headless_sitting(
@@ -3684,7 +3769,7 @@ def sit_without_lord(conn, fort_id, now_min, locations=None):
             _word.lapse_council_word(conn, eid)
         except Exception as exc:
             print(f"[council] the council word was not lapsed: {exc}")
-        if recent:      # the span-widened window (Argon 11-05: this re-tested the raw 720)
+        if recent and has_biz:      # skip absenteeism accusation on empty sittings (0 structured items)
             _tell_absent(conn, fort_id, eid, rname, det, seated, verdict, said,
                          now_min, account_detail)
         else:

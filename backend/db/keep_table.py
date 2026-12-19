@@ -1,5 +1,5 @@
 """Keep table state, cellar wine bottles, drink sources & pouring (Epic S1b-A)."""
-import json, math, uuid
+import json, math, uuid, zlib
 from db import econ, outfit_store, room_items, trade_catalog as tc, wardrobe
 
 BOTTLE_GOODS, BOTTLE_CUPS = tc.BOTTLE_GOODS, tc.BOTTLE_CUPS
@@ -7,6 +7,14 @@ CUP_CASK_DRAIN, STASH_CASK_DRAIN = 0.02, round(1.0 / 12.0, 2)
 DINING_ROLES = frozenset({"great_hall", "servants_hall", "dining", "dining_room", "dining_hall", "banquet_hall", "refectory", "hall"})
 CELLAR_ROLES = frozenset({"wine_cellar", "buttery", "cellar_store", "cellar", "brewhouse"})
 _DINING_WORDS = ("great hall", "servants' hall", "servants hall", "dining", "banquet", "refectory")
+_MEAL_EXTRA_ROLES = frozenset({"tavern", "taproom", "common_room", "inn", "alehouse", "kitchen", "mess", "cottage", "guard_room", "guardhouse", "barracks", "quarters"})
+_MEAL_EXTRA_WORDS = ("tavern", "taproom", "common room", "alehouse", "inn", "kitchen", "mess", "cottage", "guard room", "guardhouse", "barracks", "quarters")
+_SACRED_WORDS = ("chapel", "nave", "church", "sanctuary", "crypt", "oratory", "shrine", "altar")
+_DISHES = {
+    "feast": ("roast venison, white bread", "roast capon, manchet bread", "spiced boar, fine pies", "glazed duck, honeyed bread"),
+    "normal": ("roast venison, dark bread", "mutton stew, dark bread", "salted herring, rye bread", "roast pork, oat bread"),
+    "rations": ("thin pottage, barley bread", "oat gruel, stale bread", "turnip broth, coarse bread"),
+}
 _CELLAR_WORDS = ("wine cellar", "buttery", "cellar", "brewhouse")
 _CELLAR_PREF = ("wine_cellar", "buttery", "cellar_store", "cellar")
 _SEED_KINDS = ("wine_bottle", "spiced_wine", "honey_mead", "strong_cordial")
@@ -38,6 +46,39 @@ def _room_info(conn, room_id):
 def is_dining_room(conn, room_id):
     nm, role, _ = _room_info(conn, room_id)
     return bool(role in DINING_ROLES or any(w in nm for w in _DINING_WORDS))
+
+def room_allows_meal(conn, room_id):
+    """True only in dining halls, kitchens, taverns/common rooms — never chapels, naves, or chambers."""
+    if not conn or not room_id: return True
+    nm, role, _ = _room_info(conn, room_id)
+    if not nm and not role: return True
+    if any(w in nm or w in role for w in _SACRED_WORDS): return False
+    if role in DINING_ROLES or role in _MEAL_EXTRA_ROLES or any(w in nm for w in _DINING_WORDS + _MEAL_EXTRA_WORDS): return True
+    try:
+        from db import venue_menu as vm
+        return bool(vm.venue_here(conn, str(room_id))[0])
+    except Exception: return False
+
+def meal_dish(conn, fort_id=None, room_id=None, now_min=None) -> str:
+    """Concrete ~5-word medieval dish grounded in live table_state_of."""
+    ts = table_state_of(conn, fort_id=fort_id, room_id=room_id, now_min=now_min)
+    st = ts.get("state") or "normal"
+    if st == "empty":
+        return "mutton stew, dark bread, and small ale" if (not fort_id and not _fort_of_room(conn, room_id)) else ""
+    nm = _now_min(conn, now_min)
+    pool = _DISHES.get(st, _DISHES["normal"])
+    food = pool[zlib.crc32(f"{fort_id or room_id or ''}|{nm // 1440}|{(nm % 1440) // 360}|{st}".encode()) % len(pool)]
+    if st == "feast": drink = "spiced wine" if ts.get("has_wine") else ("small ale" if ts.get("has_ale") else "water")
+    elif st == "rations": drink = "small ale" if ts.get("has_ale") else "water"
+    else: drink = "small ale" if ts.get("has_ale") else ("table wine" if ts.get("has_wine") else "water")
+    return f"{food}, and {drink}"
+
+def room_meal_header(conn, room_id, truths=None, *, now_min=None, fort_id=None) -> str:
+    """One compact room-level meal header naming the dish, replacing 8x per-soul repetition."""
+    if not room_id or not room_allows_meal(conn, room_id): return ""
+    if truths is not None and not any((t.get("state") or {}).get("meal") for t in truths.values()): return ""
+    dish = meal_dish(conn, fort_id=fort_id, room_id=room_id, now_min=now_min)
+    return f"THE BOARD — laid with {dish}; the room is midway through a meal." if dish else ""
 
 def is_cellar_room(conn, room_id):
     nm, role, _ = _room_info(conn, room_id)
@@ -174,6 +215,20 @@ def drink_source_in_room(conn, actor_cid, room_id, locations=None):
             if econ.barn_stock(est, fid, cg) > 0.0: return {"source": "cellar_cask", "fort_id": fid, "kind": dk, "good": cg, "label": f"{dk} cask"}
     return None
 
+def _note_fast(conn, cid, res, *, now_min=None, reason="drank_while_fasting", witnesses=None):
+    if conn and cid and isinstance(res, dict) and res.get("ok"):
+        try:
+            from db import confession as _cf_kt
+            d = (int(now_min) // 1440) if (now_min is not None and int(now_min) >= 1440) else None
+            if (brk := _cf_kt.break_fast(conn, cid, day=d, reason=reason, witnesses=witnesses)).get("broke"):
+                res.update(fast_broken=True, broken_vow_deed_ids=list(brk["deed_ids"]))
+        except Exception: pass
+    return res
+
+def record_meal(conn, actor_cid, room_id=None, *, now_min=None, locations=None, witnesses=None) -> dict:
+    """Check active penance fasts when `actor_cid` eats at a keep table."""
+    return _note_fast(conn, actor_cid, {"ok": True, "actor_cid": str(actor_cid or ""), "room_id": str(room_id or ""), "fast_broken": False, "broken_vow_deed_ids": []}, now_min=_now_min(conn, now_min), reason="ate_while_fasting", witnesses=witnesses)
+
 def _draw_bottle(conn, actor_cid, room_id, item_id):
     row = _one(conn, "MATCH (i:ItemNode {id: $i}) OPTIONAL MATCH (o:Character)-[:OWNS_ITEM]->(i) RETURN i.name, i.blob, o.id", {"i": str(item_id)})
     if not row: return {"ok": False, "reason": "That bottle is gone."}
@@ -190,12 +245,12 @@ def _draw_bottle(conn, actor_cid, room_id, item_id):
             "name": iname or gk, "kind": "ale" if gk in ("honey_mead", "ale_jug") else "wine",
             "cups_left": rem, "destroyed": rem <= 0, "cups": 2 if gk == "strong_cordial" else 1}
 
-def draw_drink(conn, actor_cid, room_id, kind="ale", item_id=None, locations=None, source_pref=None) -> dict:
+def draw_drink(conn, actor_cid, room_id, kind="ale", item_id=None, locations=None, source_pref=None, *, check_fast=True) -> dict:
     """Draw 1 cup from a real drink source (bottle, table jug, cellar cask, or venue).
     `source_pref` ('table_jug' | 'cellar_cask') pins explicit prop clicks so they never drain carried/placed bottles."""
     rid = str(room_id or ((locations or {}).get(actor_cid) if actor_cid else "") or "")
     if conn is None or not rid: return {"ok": False, "reason": "There is nothing here to drink."}
-    if item_id: return _draw_bottle(conn, actor_cid, rid, item_id)
+    if item_id: return _note_fast(conn, actor_cid, _draw_bottle(conn, actor_cid, rid, item_id)) if check_fast else _draw_bottle(conn, actor_cid, rid, item_id)
     src = None
     if source_pref == "table_jug":
         _, _, fid = _room_info(conn, rid)
@@ -222,20 +277,21 @@ def draw_drink(conn, actor_cid, room_id, kind="ale", item_id=None, locations=Non
         src = drink_source_in_room(conn, actor_cid, rid, locations=locations)
     if not src:
         return {"ok": False, "reason": "The jugs on the board stand dry." if is_dining_room(conn, rid) else ("The casks stand dry." if is_cellar_room(conn, rid) else "There is nothing to drink here.")}
-    if src["source"] in ("carried_bottle", "placed_bottle"): return _draw_bottle(conn, actor_cid, rid, src["item_id"])
-    if src["source"] == "venue": return {"ok": True, "source": "venue", "venue_id": src["venue_id"], "kind": str(kind or "ale"), "cups": 1}
-    fid, want = src["fort_id"], str(kind or src["kind"]).strip().lower()
-    pref = "wine_cask" if "wine" in want else ("ale_cask" if "ale" in want else src["good"])
-    if src["source"] in ("table_jug", "kitchen_cask") and pref == "wine_cask" and not (src.get("table_state") or {}).get("feast_active"):
-        pref = src["good"]
-    with econ.ECON_LOCK:
-        est = econ.load(conn)
-        good = pref if econ.barn_stock(est, fid, pref) > 0.0 else src["good"]
-        took = econ.barn_take(est, fid, good, CUP_CASK_DRAIN, conn=conn)
-        if took <= 0.0: return {"ok": False, "reason": "The casks stand dry."}
-        econ.save(conn, est)
-    dk = "wine" if good == "wine_cask" else "ale"
-    return {"ok": True, "source": src["source"], "fort_id": fid, "good": good, "kind": dk, "name": dk, "taken": took, "cups": 1}
+    if src["source"] in ("carried_bottle", "placed_bottle"): res = _draw_bottle(conn, actor_cid, rid, src["item_id"])
+    elif src["source"] == "venue": res = {"ok": True, "source": "venue", "venue_id": src["venue_id"], "kind": str(kind or "ale"), "cups": 1}
+    else:
+        fid, want = src["fort_id"], str(kind or src["kind"]).strip().lower()
+        pref = "wine_cask" if "wine" in want else ("ale_cask" if "ale" in want else src["good"])
+        if src["source"] in ("table_jug", "kitchen_cask") and pref == "wine_cask" and not (src.get("table_state") or {}).get("feast_active"): pref = src["good"]
+        with econ.ECON_LOCK:
+            est = econ.load(conn)
+            good = pref if econ.barn_stock(est, fid, pref) > 0.0 else src["good"]
+            took = econ.barn_take(est, fid, good, CUP_CASK_DRAIN, conn=conn)
+            if took <= 0.0: return {"ok": False, "reason": "The casks stand dry."}
+            econ.save(conn, est)
+        dk = "wine" if good == "wine_cask" else "ale"
+        res = {"ok": True, "source": src["source"], "fort_id": fid, "good": good, "kind": dk, "name": dk, "taken": took, "cups": 1}
+    return _note_fast(conn, actor_cid, res) if check_fast else res
 
 def offer_drink_to(conn, giver_cid, receiver_cid, room_id, item_id=None, locations=None, now_min=None) -> dict:
     """Pour 1 cup from giver's real source in room and serve it to receiver_cid (live & present; venues bill Player)."""
@@ -247,7 +303,7 @@ def offer_drink_to(conn, giver_cid, receiver_cid, room_id, item_id=None, locatio
     if not rr or bool(rr[1]): return {"ok": False, "reason": "They cannot take a cup."}
     gr = _one(conn, "MATCH (c:Character {id: $i}) RETURN c.name, c.roles", {"i": str(giver_cid)})
     g_is_player = bool(gr and "Player" in (gr[1] or ()))
-    drawn = draw_drink(conn, giver_cid, rid, item_id=item_id, locations=locations)
+    drawn = draw_drink(conn, giver_cid, rid, item_id=item_id, locations=locations, check_fast=False)
     if not drawn.get("ok"): return {"ok": False, "reason": drawn.get("reason") or "There is nothing at hand to pour."}
     bill = None
     if drawn.get("source") == "venue" and g_is_player:
@@ -267,9 +323,9 @@ def offer_drink_to(conn, giver_cid, receiver_cid, room_id, item_id=None, locatio
     gname, rname, dw = (gr[0] if gr and gr[0] else "Someone"), (rr[0] or "Someone"), ("wine" if drawn.get("kind") == "wine" else "ale")
     narr = (f"You buy a cup of {dw} for {rname}. The house takes {bill['price_text']}." if bill
             else f"You pour a cup of {dw} and hand it to {rname}.")
-    return {"ok": True, "giver_cid": giver_cid, "receiver_cid": receiver_cid, "source": drawn.get("source"), "kind": dw, "item_id": drawn.get("item_id"),
+    return _note_fast(conn, receiver_cid, {"ok": True, "giver_cid": giver_cid, "receiver_cid": receiver_cid, "source": drawn.get("source"), "kind": dw, "item_id": drawn.get("item_id"),
             "paid": int(bill["paid"]) if bill else 0, "cups": got.get("cups"), "trait": got.get("trait"),
-            "narration": narr, "message": narr, "history_line": f"*{gname} pours a cup of {dw} and hands it to {rname}.*"}
+            "narration": narr, "message": narr, "history_line": f"*{gname} pours a cup of {dw} and hands it to {rname}.*"}, now_min=nm, witnesses=[giver_cid])
 
 def stock_solar_stash(conn, lord_cid, room_id, good_key="wine_bottle", now_min=None) -> dict:
     """Draw 1/12 cask from seat barn under ECON_LOCK and mint/place a bottle in room_id."""

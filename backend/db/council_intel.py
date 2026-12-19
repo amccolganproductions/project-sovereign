@@ -62,8 +62,10 @@ SPY_MIN = 6                        # intrigue below this finds nothing at home
 LOW_ERR = 0.25                     # a low steward is a band off, each way (so 1 in 2 in all)
 TREND_DEAD = 2                     # a monthly move under this many points is "steady"
 RUMOUR_SUSPECT, RUMOUR_RIFE = 45, 60   # what the folk say with no steward (realm_facts.py)
-CULPRIT_BASE, CULPRIT_SLOPE = 0.15, 0.035   # monthly chance the spymaster names a skimming steward
-CULPRIT_MIN, CULPRIT_MAX = 0.10, 0.85
+CULPRIT_BASE, CULPRIT_SLOPE = 0.06, 0.025   # slow-burn monthly chance Spymaster names a skimming officer
+CULPRIT_OPP_SLOPE = 0.015                   # opposed by the corrupt officer's Intrigue
+CULPRIT_MIN, CULPRIT_MAX = 0.03, 0.45
+LEAK_WHISPER_MULT = 2.2                     # early zero-oracle leak notice before naming culprit
 CLAIM_BASE, CLAIM_SLOPE = 0.20, 0.03        # monthly chance he finds one claimant of the lord's titles
 CLAIM_MIN, CLAIM_MAX = 0.10, 0.80
 # midpoint of each corruption band: what a steward who plays the graft down reports
@@ -394,49 +396,75 @@ def daily_step(conn, state, day_ord):
     it["mk"] = mk
 
 
+def culprit_chance(spy_intr, officer_intr=8):
+    """Monthly Spymaster chance to unmask a skimming officer, opposed by officer Intrigue."""
+    return _clamp(CULPRIT_BASE + CULPRIT_SLOPE * (int(spy_intr) - 6)
+                  - CULPRIT_OPP_SLOPE * max(0, int(officer_intr) - 6), CULPRIT_MIN, CULPRIT_MAX)
+
+
 def _spy_finds(conn, state, it, pid, held, day_ord, mk):
     om = _om()
-    spy = om.seat_holder(conn, pid, "spymaster")
-    culprit = it.setdefault("culprit", {})
-    claims = it.setdefault("claims", {})
-    seated = om.seat_holder(conn, pid, "steward")
-    for tid in sorted(culprit):                 # a named man who no longer keeps the books
-        if culprit[tid].get("cid") != seated:
-            culprit.pop(tid)
+    spy, seated, seated_mar = (om.seat_holder(conn, pid, r) for r in ("spymaster", "steward", "marshal"))
+    culprit, cul_mar, leaks, claims = (it.setdefault(k, {}) for k in ("culprit", "culprit_marshal", "leaks", "claims"))
+    for tid in sorted(culprit):
+        if culprit[tid].get("cid") != seated: culprit.pop(tid)
+    for tid in sorted(cul_mar):
+        if cul_mar[tid].get("cid") != seated_mar: cul_mar.pop(tid)
     live = {f"{c}|{t}" for c, t, _k in claims_against(conn, pid, day_ord)}
-    for key in sorted(claims):                  # a claim that has lapsed or been put down
-        if key not in live:
-            claims.pop(key)
-    if not spy or not om.on_duty(state, spy, day_ord):
-        return
-    intr = int(om._skill(conn, spy, "intrigue"))
-    if intr < SPY_MIN:
-        return
-    p_cul = _clamp(CULPRIT_BASE + CULPRIT_SLOPE * (intr - 4), CULPRIT_MIN, CULPRIT_MAX)
-    for tid, _cid, _blob in held:
+    for key in sorted(claims):
+        if key not in live: claims.pop(key)
+    targets = []
+    for tid, cid, _b in held:
         snap = (state.get("steward") or {}).get(tid) or {}
         sc = snap.get("cid") or ""
-        if (sc and sc == seated and sc != pid and snap.get("honest") is False
-                and snap.get("honest_cid") == sc and tid not in culprit
-                and h01(f"culprit|{spy}|{sc}|{mk}") < p_cul):
-            culprit[tid] = {"cid": sc, "mk": mk}
-    p_clm = _clamp(CLAIM_BASE + CLAIM_SLOPE * intr, CLAIM_MIN, CLAIM_MAX)
+        if sc and sc == seated and sc != pid and snap.get("honest") is False and snap.get("honest_cid") == sc:
+            targets.append((tid, cid, "steward", sc, "renders", culprit, f"treasury_{tid}"))
+    for tid, msnap in sorted((state.get("marshal") or {}).items()):
+        mc = (msnap or {}).get("cid") or ""
+        if mc and mc == seated_mar and mc != pid and msnap.get("honest") is False and msnap.get("honest_cid") == mc:
+            cid = next((c for t_, c, _b in held if t_ == tid), held[0][1] if held else "")
+            targets.append((tid, cid, "marshal", mc, "garrison_payroll", cul_mar, f"garrison_{tid}"))
+    active_lks = {f"{t[0]}|{t[4]}" for t in targets}
+    for lk in sorted(leaks):
+        if lk not in active_lks: leaks.pop(lk)
+    if not spy or not om.on_duty(state, spy, day_ord): return
+    intr = int(om._skill(conn, spy, "intrigue"))
+    if intr < SPY_MIN: return
     minute = int(day_ord) * 1440 + 600
+    for tid, cid, office, sc, source, bucket, ref_id in targets:
+        lk = f"{tid}|{source}"
+        if tid in bucket:
+            leaks.pop(lk, None); continue
+        p_cul = culprit_chance(intr, int(om._skill(conn, sc, "intrigue")))
+        if h01(f"{'culprit' if office == 'steward' else 'culprit_mar'}|{spy}|{sc}|{mk}") < p_cul:
+            bucket[tid] = {"cid": sc, "mk": mk}; leaks.pop(lk, None); continue
+        if lk not in leaks and h01(f"leak_whisper|{spy}|{tid}|{source}|{mk}") < _clamp(p_cul * LEAK_WHISPER_MULT, 0.08, 0.55):
+            cn_r = _rows(conn, "MATCH (l:LocationNode {id: $c}) RETURN l.name ORDER BY l.id LIMIT 1", {"c": str(cid)}) if cid else []
+            cname = str(cn_r[0][0] or cid) if cn_r else str(tid)
+            leaks[lk] = {"title_id": tid, "county_id": cid, "source": source, "mk": mk, "day": int(day_ord),
+                         "told_unknown": True, "text": f"Coin is leaking from {cname}'s {'renders' if source == 'renders' else 'garrison payroll'}."}
+            try:
+                from db import deeds
+                drows = _rows(conn, "MATCH (d:Deed {kind: 'embezzlement'}) WHERE d.ref_id = $r RETURN d.id ORDER BY d.minute DESC, d.id LIMIT 1", {"r": ref_id})
+                if drows and not deeds.via_of(conn, pid, drows[0][0]):
+                    deeds.learn(conn, pid, drows[0][0], "told_unknown", minute, source=spy, queue=False)
+            except Exception as exc:
+                print(f"[intel] leak whisper deed skipped ({tid}): {exc}")
+    p_clm = _clamp(CLAIM_BASE + CLAIM_SLOPE * intr, CLAIM_MIN, CLAIM_MAX)
     for cl, tid, kind in claims_against(conn, pid, day_ord):
         key = f"{cl}|{tid}"
-        if key in claims or h01(f"claimant|{spy}|{cl}|{tid}|{mk}") >= p_clm:
-            continue
+        if key in claims or h01(f"claimant|{spy}|{cl}|{tid}|{mk}") >= p_clm: continue
         claims[key] = {"cid": cl, "tid": tid, "kind": kind, "mk": mk}
-        try:                                    # he names the man: the ONE door for a name
+        try:
             from db import name_knowledge
             name_knowledge.ensure_knows_name(conn, pid, cl, "spymaster", minute)
         except Exception as exc:
             print(f"[intel] claimant name skipped: {exc}")
 
 
-def culprit_of(state, title_id):
-    """The cid of the steward the spymaster has caught skimming at this title, or ''."""
-    return ((state.get("intel") or {}).get("culprit") or {}).get(title_id, {}).get("cid") or ""
+def culprit_of(state, title_id, office="steward"):
+    """The cid of the skimming officer the spymaster has named at this title, or ''."""
+    return ((state.get("intel") or {}).get("culprit_marshal" if office == "marshal" else "culprit") or {}).get(title_id, {}).get("cid") or ""
 
 
 # ---------------------------------------------------------------------------
@@ -531,7 +559,7 @@ def realm_view(conn, state, pid, held, day_ord):
     spy = om.seat_holder(conn, pid, "spymaster")
     if spy:
         at_home = bool(om.on_duty(state, spy, day_ord))
-        sp = {"cid": spy, "at_home": at_home, "worst": None, "culprit": None, "claims": []}
+        sp = {"cid": spy, "at_home": at_home, "worst": None, "culprit": None, "leaks": [], "claims": []}
         intr = int(om._skill(conn, spy, "intrigue"))
         if at_home and intr >= SPY_MIN and held:
             wc = sorted(trues, key=lambda c: (-trues[c], c))[0]
@@ -545,6 +573,7 @@ def realm_view(conn, state, pid, held, day_ord):
                 sp["culprit"] = {"title_id": tid, "cid": rec.get("cid"),
                                  "name": _known_name(conn, pid, rec.get("cid"))}
                 break
+            sp["leaks"] = [dict(r) for _k, r in sorted((it.get("leaks") or {}).items())]
             sp["claims"] = [{"cid": r["cid"], "title_id": r["tid"], "kind": r["kind"],
                              "name": _known_name(conn, pid, r["cid"])}
                             for _k, r in sorted((it.get("claims") or {}).items())]

@@ -384,9 +384,13 @@ check("P4c ...and the log says `resolve rejected`, not `no resolve`",
       "resolve rejected" in out and "no resolve in" not in out, out[-300:])
 d, out = decide({"intent": "brood", "target": None, "again_min": 10,
                  "resolve": None}, SNAP_S)
-check("P4d no resolve at all: `no resolve in`, and still no again_min",
-      "no resolve in" in out and "resolve rejected" not in out
+check("P4d explicit resolve: null stays quiet (no log spam, no again_min)",
+      "no resolve in" not in out and "resolve rejected" not in out
       and "again_min" not in d, f"{sorted(d)} {out[-200:]}")
+d_miss, out_miss = decide({"intent": "brood", "target": None, "again_min": 10}, SNAP_S)
+check("P4d2 omitted resolve key logs `no resolve in`, still no again_min",
+      "no resolve in" in out_miss and "resolve rejected" not in out_miss
+      and "again_min" not in d_miss, f"{sorted(d_miss)} {out_miss[-200:]}")
 d, out = decide({"intent": "brood", "target": None, "again_min": 10,
                  "resolve": {"place": "The Dragon Vault"}}, SNAP_S)
 check("P4e a rejected resolve with NO minutes carries no again_min either",

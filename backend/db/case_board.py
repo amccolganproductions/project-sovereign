@@ -188,9 +188,10 @@ def finding_true(conn, case, f):
     return bool(doers & set(f["c"]))
 
 
-def _ev_norm(src, kind, by, facts_or_c):
-    """-> the evidence dict contradicts() reads. A testimony: facts list; a finding: its `c` list."""
-    ev = {"src": src, "kind": kind, "by": by, "who": [], "doer": [], "c": []}
+def _ev_norm(src, kind, by, facts_or_c, r="", t=""):
+    """-> the evidence dict contradicts() reads. A testimony: facts list; a finding: its `c` list (+ r, t)."""
+    ev = {"src": src, "kind": kind, "by": by, "who": [], "doer": [], "c": [],
+          "r": str(r or ""), "t": str(t or "")}
     if src == "t":
         for f in facts_or_c:
             k, _s, v = str(f).partition(":")
@@ -201,46 +202,186 @@ def _ev_norm(src, kind, by, facts_or_c):
     return ev
 
 
+_COIN_CRIMES = frozenset({"theft", "embezzlement", "housebreak", "cutpurse", "pickpocket", "robbery", "smuggling", "forestalling"})
+_WITCH_CRIMES = frozenset({"heresy", "poison"})
+_VIOLENT_CRIMES = frozenset({"murder", "slaying", "bite", "vampire_bite", "assault", "violence", "brawl", "duel"})
+
+
+def _item_blob(conn, iid):
+    try:
+        from db import justice_engine as je
+        row = je._one(conn, "MATCH (i:ItemNode {id: $i}) RETURN i.name, coalesce(i.bonus, ''), i.blob", {"i": iid}) if iid else None
+        b = json.loads(row[2] or "{}") if (row and row[2]) else {}
+        return (str(row[0] or ""), str(row[1] or ""), b if isinstance(b, dict) else {}) if row else ("", "", {})
+    except Exception:
+        return "", "", {}
+
+
+def _known_linked(conn, case, d, det, pid=""):
+    """Player-known souls tied to this case (zero-oracle: NEVER raw tr['present'], det['cover'],
+    'unmask', or undelivered officer findings)."""
+    import cases_api
+    from db import justice_engine as je, officer_missions as om
+    kid = case.get("id") or ""
+    viewer = str(pid or ((det.get("inquiry") or {}).get("by") or "") or je._player_cid(conn) or "")
+    linked = {case.get("victim_id") or "", (d or {}).get("victim_id") or ""}
+    if case.get("state") != "inquiry" and not je.face_pending(case):
+        linked.add(case.get("accused_id") or "")
+    found = [f for f in (det.get("found") or ())
+             if isinstance(f, dict) and f.get("k") not in ("", "watch", "unmask")]
+    if found:
+        _dlv, _pend = [], []
+        if viewer and kid:
+            try:
+                _sort = {"search": "search", "watch": "watch", "read_letters": "letters"}
+                for m in om._missions(om._fe()._load_state(conn)):
+                    if (m.get("kind") in ("inquire", "search", "watch", "read_letters")
+                            and m.get("case_id") == kid and m.get("owner_pid") == viewer):
+                        mk = (m.get("officer_cid"), _sort.get(m.get("kind"), "inquire"), int(m.get("started_day") or 0))
+                        if m.get("state") == "done" and cases_api._report_received(conn, m):
+                            _dlv.append(mk)
+                        elif m.get("state") in om.ACTIVE or m.get("state") == "done":
+                            _pend.append(mk)
+            except Exception:
+                pass
+        for f in found:
+            by, fd = str(f.get("by") or ""), int(f.get("d") or 0)
+            sorts = cases_api._FINDING_SORTS.get(f.get("k"), ("inquire",))
+            ok_dlv = (bool(viewer) and by == viewer) or (
+                any(x[0] == by and x[1] in sorts and x[2] <= fd for x in _dlv)
+                and not any(x[0] == by and x[1] in sorts and x[2] <= fd for x in _pend))
+            if ok_dlv:
+                linked.update(str(c) for c in (f.get("c") or ()) if c)
+                if f.get("k") in ("witness", "witness_unknown", "silent") and f.get("r"):
+                    linked.add(str(f["r"]))
+    if viewer and kid:
+        for _did, actor, fs in _testimony_rows(conn, viewer, kid):
+            _t, ck = _decode(fs)
+            if ck in ("saw", "at", "confess") and actor:
+                linked.add(str(actor))
+            for ft in fs:
+                k_, _s, v_ = str(ft).partition(":")
+                if k_ in ("who", "doer") and v_:
+                    linked.add(v_)
+    linked.discard("")
+    return linked
+
+
+def _tied_finding(conn, case, did, d, tr, soul, ev, *, pid=""):
+    """Does physical/watch finding `ev` structurally tie `soul` to this case? -> (ok, crisp_reason)."""
+    from db import justice_engine as je, search as _srch
+    ek, iid, named = ev["kind"], str(ev.get("r") or ""), set(ev.get("c") or ())
+    ck, dk = str(case.get("crime") or (d or {}).get("crime_key") or "").lower(), str((d or {}).get("kind") or "").lower()
+    det = case.get("detail_obj") or {}
+    is_w = ck in _WITCH_CRIMES or dk in _WITCH_CRIMES or dk.startswith("witch_") or bool(det.get("witchcraft") or det.get("maleficia"))
+    is_c = ck in _COIN_CRIMES or dk in _COIN_CRIMES
+    if ek == "item":
+        if not iid: return False, "That finding names no thing to tie to the matter."
+        nm, bon, b = _item_blob(conn, iid)
+        is_tally = b.get("book_type") == "hidden_tally"
+        if soul not in named and not (is_tally and str(b.get("steward_cid") or "") == soul):
+            return False, "That thing was not found in their keeping."
+        tied = (iid in (tr.get("items") or ()) or (did and str(b.get("stolen_deed") or "") == did)
+                or (is_tally and is_c) or (is_w and bool(_srch.witch_evidence_kind(nm, b, bon)))
+                or ((ck in _VIOLENT_CRIMES or dk in _VIOLENT_CRIMES) and isinstance(b.get("stain"), dict) and b["stain"].get("kind") == "blood"))
+        return (True, "") if tied else (False, "Nothing ties that thing to this matter.")
+    if ek == "witchcraft":
+        if soul not in named: return False, "Those witching goods were not found in their keeping."
+        if not is_w: return False, "Witching goods do not speak to this matter."
+        if iid:
+            nm, bon, b = _item_blob(conn, iid)
+            if (nm or bon or b) and not _srch.witch_evidence_kind(nm, b, bon):
+                return False, "That item bears no mark of witchcraft."
+        return True, ""
+    if ek == "hidden_tally":
+        _nm, _bon, b = _item_blob(conn, iid) if iid else ("", "", {})
+        if soul not in named and not (b.get("book_type") == "hidden_tally" and str(b.get("steward_cid") or "") == soul):
+            return False, "That hidden tally was not in their keeping."
+        return (True, "") if (is_c or b.get("book_type") == "hidden_tally") else (False, "A private tally does not speak to this matter.")
+    if ek == "box":
+        if soul not in named: return False, "That strongbox is not theirs."
+        amt = next((int(f[6:]) for f in ((d or {}).get("facts") or ()) if str(f).startswith("pence:") and str(f)[6:].isdigit()),
+                   int((tr.get("record") or {}).get("short") or 0))
+        if not is_c and amt <= 0 and (tr.get("means") or {}).get("kind") not in ("chest", "forced"):
+            return False, "Coin in a strongbox does not speak to this matter."
+        coin = int(iid) if iid.isdigit() else 0
+        if coin <= 0: return False, "An empty strongbox proves nothing against them."
+        return (True, "") if coin >= (min(amt, 24) if amt > 0 else 24) else (False, "Too little coin was found in their box to gainsay them.")
+    if ek == "watch":
+        watched, pl = str(ev.get("t") or ev.get("target") or ""), iid.lower()
+        if soul != watched and soul not in named:
+            return False, "The watch neither followed them nor placed them in that company."
+        if not pl.strip() and not named: return False, "The watch turned up nothing of note."
+        if "after dark" in pl or "at night" in pl: return True, ""
+        for lid in (x for x in (tr.get("room"), tr.get("place"), (d or {}).get("place_id")) if x):
+            row = je._one(conn, "MATCH (l:LocationNode {id: $i}) RETURN l.name", {"i": lid})
+            lnm = str((row[0] if row else "") or "").strip().lower()
+            if lnm and (lnm in pl or (lnm.startswith("the ") and lnm[4:] in pl)):
+                return True, ""
+        others = ({watched} | named) - {soul, ""}
+        linked = _known_linked(conn, case, d, det, pid=pid)
+        return (True, "") if (others & linked) else (False, "The watch saw nothing tying them to this matter.")
+    return False, "That finding does not gainsay their denial."
+
+
+def contradiction_check(conn, case, soul, topic, kind, facts, ev, *, pid=""):
+    """Does `ev` REALLY gainsay (soul, topic, kind)? -> (ok: bool, reason: str). Structural reasons
+    depend only on the cards and public case facts (NEVER on whether `soul` is a doer or a report is bent)."""
+    from db import case_trail, deeds, testimony as ty
+    ek = str((ev or {}).get("kind") or "")
+    if ek in ("dont_know", "refuse", "deny", "told", "silent", "cover", "elsewhere", "confess"):
+        return False, "That word proves nothing against what they said."
+    if ek in ("suspect", "unmask"): return False, "An officer's suspicion is no proof against a denial."
+    if ek in ("witness_unknown", "saw_unknown"): return False, "A glimpse of an unnamed figure does not tie them to it."
+    did = case.get("deed_id") or ""
+    tr = case_trail.trail_of(conn, did) if did else {}
+    named = set(ev.get("who") or ()) | set(ev.get("doer") or ()) | set(ev.get("c") or ()) | ({str(ev["t"])} if ek == "watch" and ev.get("t") else set())
+    if kind == "keys":
+        mine, theirs = {f[4:] for f in facts if f.startswith("who:")}, set(ev.get("who") or ()) | set(ev.get("c") or ())
+        if ek != "keys": return False, "Only another account of the keys gainsays who held them."
+        return (True, "") if (mine and theirs and mine != theirs) else (False, "Both accounts name the same keyholders.")
+    if kind in ("elsewhere", "with", "dont_know") and topic in ("whereabouts", "who_with"):
+        if (ek == "present" and soul in (ev.get("c") or ())) or (ek in ("with", "saw") and soul in named) or (ek == "at" and ev.get("by") == soul and ev.get("src") == "t"):
+            return True, ""
+        if ek == "watch":
+            return _tied_finding(conn, case, did, deeds.get(conn, did) if did else None, tr, soul, ev, pid=pid)
+        if kind == "with":      # C7a: the ACCOMPLICE can be confronted - he was not at the scene, his companion was
+            mates = {f[4:] for f in facts if f.startswith("who:") and f[4:]}
+            if mates and soul not in (tr.get("present") or ()):
+                if ((ek == "present" and bool(mates & set(ev.get("c") or ())))
+                        or (ek == "saw" and bool(mates & (set(ev.get("who") or ()) | set(ev.get("doer") or ()))))
+                        or (ek == "at" and ev.get("src") == "t" and ev.get("by") in mates)):
+                    return True, ""
+        if not (kind == "dont_know" and ek in ("item", "witchcraft", "hidden_tally", "box", "record", "keys", "witness")):
+            return False, "That does not place them where they deny being."
+    if kind == "saw" and topic == "what_saw":
+        if ek != "present" or ev.get("src") != "f":
+            return False, "Only a count of who was at the place gainsays what they claim to have seen."
+        roster = tr.get("present")
+        return (True, "") if (bool(roster) and soul not in roster) else (
+            False, "That finding places them at the scene, not elsewhere." if soul in (ev.get("c") or ()) else "")
+    if kind in ("deny", "dont_know"):
+        d = deeds.get(conn, did) if did else None
+        if ek in ("saw", "witness"):
+            if soul not in named: return False, "That witness did not name them."
+        elif ek == "record":
+            if not tr.get("record"): return False, "The roll shows no entry bearing on this matter."
+        elif ek == "keys":
+            if (tr.get("means") or {}).get("kind") != "chest": return False, "Keys to the chest do not bear on this matter."
+            if soul not in named: return False, "They are not named among the keyholders."
+        elif ek in ("item", "witchcraft", "hidden_tally", "box", "watch"):
+            ok, why = _tied_finding(conn, case, did, d, tr, soul, ev, pid=pid)
+            if not ok: return False, why
+        else:
+            return False, "That finding does not gainsay their denial."
+        return (True, "") if ty._is_doer(conn, soul, did) else (False, "")
+    return False, "Those two lines do not gainsay each other."
+
+
 def contradicts(conn, case, soul, topic, kind, facts, ev):
     """Does `ev` REALLY gainsay the claim (soul, topic, kind)? Structural, never prose; the table is in
     the module docstring. Fail-closed: anything unlisted does not contradict."""
-    from db import case_trail, testimony as ty
-    ek = ev["kind"]
-    if ek in ("dont_know", "refuse", "deny", "told", "silent", "cover", "elsewhere", "confess",
-              "suspect", "unmask", "witness_unknown", "saw_unknown"):
-        return False
-    did = case.get("deed_id") or ""
-    named = set(ev["who"]) | set(ev["doer"]) | set(ev["c"])
-    if kind == "keys":
-        mine = {f[4:] for f in facts if f.startswith("who:")}
-        theirs = set(ev["who"]) | set(ev["c"])
-        return ek == "keys" and bool(mine) and bool(theirs) and mine != theirs
-    if kind in ("elsewhere", "with", "dont_know") and topic in ("whereabouts", "who_with"):
-        if ((ek == "present" and soul in ev["c"]) or (ek in ("with", "saw") and soul in named)
-                or (ek == "at" and ev["by"] == soul and ev["src"] == "t")):
-            return True
-        if kind == "with":      # C7a: the ACCOMPLICE can be confronted - he was not at the scene, his companion was
-            mates = {f[4:] for f in facts if f.startswith("who:") and f[4:]}
-            if mates and soul not in (case_trail.trail_of(conn, did).get("present") or ()):
-                return ((ek == "present" and bool(mates & set(ev["c"])))
-                        or (ek == "saw" and bool(mates & (set(ev["who"]) | set(ev["doer"]))))
-                        or (ek == "at" and ev["src"] == "t" and ev["by"] in mates))
-        return False
-    if kind == "saw" and topic == "what_saw":
-        # a sighting is gainsaid only by the lord's own `present` FINDING whose roster lacks the soul
-        if ek != "present" or ev["src"] != "f":
-            return False
-        roster = case_trail.trail_of(conn, did).get("present")
-        return bool(roster) and soul not in roster
-    if kind in ("deny", "dont_know") and ty._is_doer(conn, soul, did):
-        if ek in ("saw", "witness"):
-            return soul in named
-        if ek == "record":
-            return bool(case_trail.trail_of(conn, did).get("record"))
-        if ek == "keys":
-            chest = (case_trail.trail_of(conn, did).get("means") or {}).get("kind") == "chest"
-            return chest and soul in named
-    return False
+    return contradiction_check(conn, case, soul, topic, kind, facts, ev)[0]
 
 
 def cracked(conn, cid, case_id, topic):
@@ -354,20 +495,27 @@ def _press(conn, pid, present, case_id, item_key, evidence_key, ears):
             if not f:
                 return {"ok": False, "reason": "no such evidence"}
             ev_true = finding_true(conn, case, f)
-            ev_n = _ev_norm("f", f.get("k") or "", f.get("by") or "", f.get("c"))
+            ev_n = _ev_norm("f", f.get("k") or "", f.get("by") or "", f.get("c"),
+                            r=f.get("r") or "", t=f.get("t") or "")
             ev_canon = evidence_key
             ev_words = ddx.fill(ddx.DYN_EVIDENCE_FOUND, who=namer(f.get("by") or "") or "an officer")
     matter = justice_api.matter_of(case.get("crime") or "")
     lie = was_lie(conn, soul, case, topic, kind)
+    c_ok, c_why = contradiction_check(conn, case, soul, topic, kind, facts, ev_n, pid=pid) if (confront and ev_n) else (True, "")
     # KEYED on the soul / topic / evidence, NOT the card (a re-asked topic mints a fresh card each time)
     pkey = _crc(f"{case_id}|{soul}|{topic}|{ev_canon}")
     again = pkey in b["p"] or cracked(conn, soul, case_id, topic)     # a repeat holds: no new roll, no new cost
+    reason = ""
     if again:
         outcome = "hold"
+        reason = "You have already pressed them on that."
     elif not lie:
         outcome = "stung"
-    elif confront and not (ev_true and ev_n and contradicts(conn, case, soul, topic, kind, facts, ev_n)):
+        if confront and not c_ok and c_why:
+            reason = c_why
+    elif confront and not (ev_true and c_ok):
         outcome = "hold"        # the evidence must be TRUE and REALLY gainsay what he said
+        reason = c_why
     else:
         roll = _h01(f"{case_id}|{soul}|{topic}|{ev_canon}|{pid}|press")
         outcome = "crack" if roll < _p_crack(conn, pid, soul, confront) else "hold"
@@ -448,5 +596,7 @@ def _press(conn, pid, present, case_id, item_key, evidence_key, ears):
     keep = {"DYN_PRESS_CRACK": ("matter",), "DYN_PRESS_HOLD": ("matter",), "DYN_PRESS_STUNG": ("matter",),
             "DYN_CONFRONT_CRACK": ("evidence", "matter"), "DYN_CONFRONT_HOLD": ("evidence", "matter"),
             "DYN_CONFRONT_STUNG": ("evidence",)}["DYN_" + name]
-    return {"ok": True, "soul": soul, "topic": topic, "outcome": outcome,
-            "line": ddx.fill(const, **{k: slots[k] for k in keep})}
+    line = ddx.fill(const, **{k: slots[k] for k in keep})
+    if confront and outcome == "hold" and reason and not again:
+        line = f"{line} {reason}"
+    return {"ok": True, "reason": reason, "soul": soul, "topic": topic, "outcome": outcome, "line": line}

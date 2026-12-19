@@ -371,6 +371,7 @@ _DEFAULT_REACTIONS = {
     "calm": "He listens more than he speaks.",
     "uneasy": "He fidgets with whatever is nearest to hand.",
     "jovial": "He laughs more readily than usual, and is quick to set others laughing.",
+    "ashamed": "He drops his eyes and finds something small to adjust with his hands.",
     "pressure": "He gives ground slowly, and only on the small things.",
     "shame": "He becomes very busy, and will not meet your eye.",
     "grief": "He does the day's work exactly as always, which is how you know.",
@@ -1025,17 +1026,18 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-_UNEASY_MOODS = frozenset({"angry", "afraid", "sad", "uneasy", "disgust", "fear",
-                           "fearful", "anxious", "nervous", "sorrowful", "disgusted"})
+_UNEASY_MOODS = frozenset({"angry", "afraid", "sad", "uneasy", "disgust", "ashamed",
+                           "fear", "fearful", "anxious", "nervous", "sorrowful", "disgusted"})
 
 
-def strain_line(sheet, stress, mood=None, heat=None):
+def strain_line(sheet, stress, mood=None, heat=None, suppress_ease=False):
     """VOLATILE: the unravelling tell for the current stress band; below
     EASE_BELOW, the ease line (calm-tide: calm needs words too, or the model
     plays every soul as wary); between, silent."""
     try:
         # at ease: low stress, not wound above the soul's own rest, and not in a dark mood
-        if (int(stress or 0) < EASE_BELOW and (heat is None or heat <= 5)
+        if (not suppress_ease and int(stress or 0) < EASE_BELOW
+                and (heat is None or heat <= 5)
                 and str(mood or "").lower() not in _UNEASY_MOODS):
             return _ease_line()
     except (TypeError, ValueError):

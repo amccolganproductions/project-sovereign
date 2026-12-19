@@ -102,6 +102,8 @@ def get_active_temp_traits(conn, cid, now_min):
                 pass
 
         # Check Drunkard withdrawal threshold (>24 hours = 1440 min)
+        if any(t["trait"] in ("Drunk", "Tipsy") for t in traits):
+            traits = [t for t in traits if t.get("trait") != "Withdrawal"]
         if last_drink > 0 and (now_min - last_drink > 1440):
             has_drunk = any(t["trait"] in ("Drunk", "Tipsy") for t in traits)
             if not has_drunk:
@@ -207,6 +209,8 @@ def get_active_temp_traits_bulk(conn, cids, now_min):
                 except Exception:
                     pass
 
+            if any(t["trait"] in ("Drunk", "Tipsy") for t in traits):
+                traits = [t for t in traits if t.get("trait") != "Withdrawal"]
             if last_drink > 0 and (now_min - last_drink > 1440):
                 has_drunk = any(t["trait"] in ("Drunk", "Tipsy") for t in traits)
                 if not has_drunk:
@@ -296,6 +300,44 @@ def get_active_temp_traits_bulk(conn, cids, now_min):
             print(f"[temp_traits] bulk needs cards skipped: {e}")
 
     return out
+
+
+def _withdrawal_from_row(raw_json, last_drink, vis, hid, now_min):
+    active = []
+    if raw_json:
+        try: active = [t for t in (json.loads(raw_json) or ()) if isinstance(t, dict) and (t.get("until_min", 0) > now_min)]
+        except Exception: pass
+    if any(t.get("trait") in ("Drunk", "Tipsy") for t in active): return False
+    if any(t.get("trait") == "Withdrawal" for t in active): return True
+    return bool((last_drink or 0) > 0 and (now_min - (last_drink or 0) > 1440) and "Drunkard" in (list(vis or ()) + list(hid or ())))
+
+def withdrawal_set(conn, cids, now_min=None):
+    """Return subset of `cids` suffering sober Withdrawal (batched, zero DDL)."""
+    ids = sorted({str(c) for c in (cids or ()) if c})
+    if conn is None or not ids: return set()
+    if now_min is None:
+        try:
+            from db import drama_engine as _de_w
+            now_min = int(_de_w.now_abs(conn) or 0)
+        except Exception: now_min = 0
+    out = set()
+    try:
+        from db import outfit_store as _os_w
+        has_ld, has_tt = _os_w.has_column(conn, "Character", "last_drink_min"), _os_w.has_column(conn, "Character", "temp_traits")
+        if not has_ld and not has_tt: return out
+        res = conn.execute(
+            f"MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, {'c.temp_traits' if has_tt else chr(39)*2}, "
+            f"{'coalesce(c.last_drink_min, 0)' if has_ld else '0'}, coalesce(c.visible_traits, []), coalesce(c.hidden_traits, []) ORDER BY c.id",
+            {"ids": ids})
+        while res.has_next():
+            cid, raw_json, last_drink, vis, hid = res.get_next()
+            if _withdrawal_from_row(raw_json, last_drink, vis, hid, int(now_min)): out.add(cid)
+    except Exception as e: print(f"[temp_traits] withdrawal_set skipped: {e}")
+    return out
+
+def in_withdrawal(conn, cid, now_min=None):
+    """True when `cid` is currently suffering alcohol Withdrawal while sober."""
+    return bool(cid and str(cid) in withdrawal_set(conn, [cid], now_min=now_min))
 
 
 # Temp-trait sources exempt from tick_temp_traits' untreated-fatality roll.
@@ -433,6 +475,7 @@ def add_temp_trait(conn, cid, trait_name, duration_minutes, now_min, source="eve
             if isinstance(t.get("cond"), dict)
             or (
                 t.get("trait") != trait_name
+                and not (trait_name in ("Drunk", "Tipsy") and t.get("trait") == "Withdrawal")
                 and t.get("source") not in ("lifecycle", "needs", "addiction")
             )
         ]

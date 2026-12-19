@@ -1094,8 +1094,10 @@ export class DialoguePanel {
       /** The shop he stands in: the interior's, or the street's open-air market while he stands
        *  at its ring (MKT-b: SettlementTier's /life `shop`); null anywhere else. */
       shop?: { keeper?: { id?: string } | null; shut?: string | null; kind?: string } | null;
+      room_id?: string | null;
     }>) => {
       const d = e.detail ?? {};
+      if (d.room_id !== undefined && (d.room_id ?? null) !== this.presenceRoomId) { this.presenceRoomId = d.room_id ?? null; this.confessHoly = null; if (this.state !== 'closed' && this.chipMenu) this.renderFaithChips(); }
       this.venueMenu = Array.isArray(d.venue_menu) ? d.venue_menu : null;
       if (d.player === null) this.roomDrinkSource = false;
       const openKeeper = (s: { keeperId: string | null; shut: string | null } | null): string | null =>
@@ -1362,7 +1364,7 @@ export class DialoguePanel {
     this.clearTaggedChips(PILGRIM_CHIPS);
     this.clearTaggedChips(FAITH_CHIPS);
     this.clearTaggedChips(GATHERING_CHIPS);
-    this.closeSinPicker();
+    this.closeSinPicker(); this.confessHoly = null; this.confessHolySeq++;
     this.leverage = null;    // C7: what he holds here, and what is asked of him, is this talk's
     this.clearTaggedChips(DEMAND_CHIPS);
     this.matterList = [];    // so are the talk's matters (matters epic P5)
@@ -2339,7 +2341,33 @@ export class DialoguePanel {
 
   /** Pillar 3 faith parley chips (Confession, Religious Vows, Law Amends) + #ui-mounted Sin-Picker Drawer. */
   private sinDrawer: HTMLElement | null = null;
+  private presenceRoomId: string | null = null;
+  private roomHolyHint: { roomId: string | null; inHoly: boolean | null; reason?: string } = { roomId: null, inHoly: null };
+  private confessHoly: { key: string; inHoly: boolean; reason: string } | null = null;
+  private confessHolySeq = 0;
   private closeSinPicker(): void { this.sinDrawer?.remove(); this.sinDrawer = null; }
+
+  private static readonly CONFESS_HOLY_MSG = 'Confession must be heard in a chapel or church.';
+  private static readonly CONFESS_COPY_MAP: Record<string, string> = {
+    not_holy_place: 'Confession must be heard in a chapel or church.', captive_barred: 'You are held captive and cannot freely approach the altar.',
+    faith_no_confession: 'Your faith keeps no rite of confession.', faith_no_atonement: 'Your faith keeps no rite of atonement.',
+    not_same_faith_clergy: 'Confession must be heard by clergy of your own faith.', deed_not_eligible: 'That sin cannot be confessed or is already absolved.',
+    not_doer: 'You may only confess your own sins.', insufficient_coin: 'Your purse cannot cover that penance.',
+    penance_fast: 'a penance fast', public_penance: 'public penance', guard_sergeant: 'Captain of the Guard',
+  };
+  private humanizeConfessCopy(raw: string | null | undefined, fallback = ''): string {
+    const t = (raw ?? '').trim();
+    if (!t) return fallback;
+    const hit = DialoguePanel.CONFESS_COPY_MAP[t.replace(/^\*+\s*/, '').replace(/\s*\*+$/, '').trim().toLowerCase()];
+    return hit ?? t.replace(/\b(not_holy_place|captive_barred|not_same_faith_clergy|faith_no_confession|penance_fast|public_penance|guard_sergeant)\b/gi,
+      (m) => DialoguePanel.CONFESS_COPY_MAP[m.toLowerCase()] ?? m);
+  }
+  setHolyPlaceHint(roomId: string | null, inHoly: boolean | null, reason?: string): void {
+    const changed = roomId !== this.roomHolyHint.roomId || inHoly !== this.roomHolyHint.inHoly;
+    this.roomHolyHint = { roomId, inHoly, reason };
+    if (roomId !== null && roomId !== this.presenceRoomId) { this.presenceRoomId = roomId; this.confessHoly = null; }
+    if (changed && this.state !== 'closed' && this.chipMenu) this.renderFaithChips();
+  }
 
   openConfessionPicker(targetCid: string, targetName: string, mode: 'confess' | 'amends' = 'confess'): void {
     this.closeSinPicker();
@@ -2360,8 +2388,13 @@ export class DialoguePanel {
     this.root.insertBefore(box, this.offerBanner);
     this.sinDrawer = box;
     void fetch(`${this.api.base}/api/confession/sins?priest_id=${encodeURIComponent(targetCid)}`).then((r) => r.json())
-      .then((d: { sins?: { deed_id: string; label: string; severity: number; secret: boolean; knowers_count: number }[]; bystanders?: { id: string; name: string }[] }) => {
+      .then((d: { in_holy_place?: boolean; holy_place_reason?: string; sins?: { deed_id: string; label: string; severity: number; secret: boolean; knowers_count: number }[]; bystanders?: { id: string; name: string }[] }) => {
         if (this.sinDrawer !== box) return;
+        if (mode === 'confess' && d.in_holy_place === false) {
+          const why = this.humanizeConfessCopy(d.holy_place_reason, DialoguePanel.CONFESS_HOLY_MSG);
+          this.confessHoly = { key: `${this.presenceRoomId ?? ''}|${targetCid}`, inHoly: false, reason: why };
+          this.renderFaithChips(); note(why); return;
+        }
         const byst = (d.bystanders ?? []).filter((b) => b?.name);
         if (mode === 'confess' && byst.length && !this.whisperOn) {
           warn.style.display = 'flex';
@@ -2383,13 +2416,28 @@ export class DialoguePanel {
 
   private renderFaithChips(): void {
     const cm = this.chipMenu as {
-      faith_parley?: { confessors?: { cid: string; name: string }[]; vow_targets?: { cid: string; name: string }[]; amends_targets?: { cid: string; name: string }[] };
+      faith_parley?: { in_holy_place?: boolean; holy_place_reason?: string; confessors?: { cid: string; name: string }[]; vow_targets?: { cid: string; name: string }[]; amends_targets?: { cid: string; name: string }[] };
       concubine_pending?: { cid: string; name: string; iid: string }[];
     } | null;
     if (!cm || this.state === 'closed' || this.isCouncilLive()) { this.clearTaggedChips(FAITH_CHIPS); return; }
     const fp = cm.faith_parley;
     const here = new Set(this.memberList.map((m) => m.cid)), chips: TaggedChip[] = [];
-    for (const c of (fp?.confessors ?? []).filter((x) => here.has(x.cid))) { const nm = this.shortName(c.cid) || c.name; chips.push({ label: `Confess to ${nm}…`, hint: 'Choose an unabsolved sin to confess under the seal', onPick: () => this.openConfessionPicker(c.cid, nm, 'confess') }); }
+    const confessors = (fp?.confessors ?? []).filter((x) => here.has(x.cid));
+    const fpHoly = typeof fp?.in_holy_place === 'boolean' ? fp.in_holy_place : null;
+    const probeKey = `${this.presenceRoomId ?? ''}|${confessors[0]?.cid ?? ''}`;
+    if (confessors.length && fpHoly === null && this.api && this.confessHoly?.key !== probeKey) {
+      const seq = ++this.confessHolySeq;
+      void fetch(`${this.api.base}/api/confession/sins?priest_id=${encodeURIComponent(confessors[0].cid)}`).then((r) => r.json())
+        .then((d: { in_holy_place?: boolean; holy_place_reason?: string }) => {
+          if (seq !== this.confessHolySeq || this.state === 'closed') return;
+          this.confessHoly = { key: probeKey, inHoly: d.in_holy_place !== false, reason: this.humanizeConfessCopy(d.holy_place_reason, DialoguePanel.CONFESS_HOLY_MSG) };
+          this.renderFaithChips();
+        }).catch(() => undefined);
+    }
+    const hintMatches = this.roomHolyHint.roomId === this.presenceRoomId;
+    const inHoly = fpHoly ?? (this.confessHoly?.key === probeKey ? this.confessHoly.inHoly : null) ?? (hintMatches ? this.roomHolyHint.inHoly : null) ?? true;
+    const holyReason = this.humanizeConfessCopy(fp?.holy_place_reason || (this.confessHoly?.key === probeKey ? this.confessHoly.reason : '') || (hintMatches ? this.roomHolyHint.reason : ''), DialoguePanel.CONFESS_HOLY_MSG);
+    for (const c of confessors) { const nm = this.shortName(c.cid) || c.name; chips.push({ label: `Confess to ${nm}…`, hint: inHoly ? 'Choose an unabsolved sin to confess under the seal' : holyReason, disabled: !inHoly, onPick: () => this.openConfessionPicker(c.cid, nm, 'confess') }); }
     for (const a of (fp?.amends_targets ?? []).filter((x) => here.has(x.cid))) { const nm = this.shortName(a.cid) || a.name; chips.push({ label: `Make amends › ${nm}…`, hint: 'Atone for a sin by lawful restitution', onPick: () => this.openConfessionPicker(a.cid, nm, 'amends') }); }
     for (const cp of (cm.concubine_pending ?? []).filter((x) => here.has(x.cid))) { const nm = this.shortName(cp.cid) || cp.name; chips.push({ label: `Ask ${nm}'s answer`, hint: 'Ask for her decision on your offer of concubinage', onPick: () => this.armToken({ verb: 'offer_concubine', target_cid: cp.cid, label: `Ask concubine answer › ${nm}` }) }); }
     if (!chips.length) this.clearTaggedChips(FAITH_CHIPS); else this.pushTaggedChips(FAITH_CHIPS, chips);
@@ -3246,13 +3294,19 @@ export class DialoguePanel {
         'council-divide',
       ));
     }
+    let thinNote = '';
     if (c) {
       for (const chip of state.chips ?? []) {
         if (chip.kind === 'adjourn') continue;
         const trial = chip.verb === 'vote_trial';
-        row.appendChild(btn(
+        const thinWarn = chip.thin_proof ? (chip.warning || 'Thin proof: the hall will question a doom here.') : '';
+        if (thinWarn && !thinNote) thinNote = thinWarn;
+        const cls = chip.kind === 'next_week'
+          ? ''
+          : chip.thin_proof ? 'council-decree council-overrule' : 'council-decree';
+        const b = btn(
           chip.label,
-          trial
+          thinWarn || (trial
             ? 'Refuse the doomsmen: you fight your accuser, or their champion, and the field settles the matter'
             : chip.kind === 'next_week'
               ? 'Put the matter off to the next moot'
@@ -3260,10 +3314,12 @@ export class DialoguePanel {
                 ? 'Cast your voice: the doomsmen vote and the sheriff pronounces'
                 : church
                   ? 'Speak before the church court or hear its ecclesiastical doom'
-                  : 'Speak this doom on the accused',
+                  : 'Speak this doom on the accused'),
           () => verbs.onDoom(chip.verb),
-          chip.kind === 'next_week' ? '' : 'council-decree',
-        ));
+          cls,
+        );
+        if (chip.thin_proof) b.dataset.thinProof = '1';
+        row.appendChild(b);
       }
     }
     if (!shire && !church) {
@@ -3276,6 +3332,12 @@ export class DialoguePanel {
     } else if (church && verbs.onLeave) {
       const leave = verbs.onLeave;
       row.appendChild(btn('Leave the court', 'Step out of the ecclesiastical court', () => leave(), 'council-close'));
+    }
+    if (thinNote) {
+      const warn = document.createElement('div');
+      warn.className = 'council-tally court-thin-warn';
+      warn.textContent = thinNote;
+      this.court.appendChild(warn);
     }
     this.court.appendChild(row);
   }
@@ -5230,9 +5292,10 @@ export class DialoguePanel {
       + (opts.beat ? ' dlg-beat' : '')
       + (opts.unprompted ? ' dlg-unprompted' : '');
     // A beat reads as prose, never as raw markdown.
+    const clean = this.humanizeConfessCopy(text, text);
     el.textContent = opts.beat
-      ? text.trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, '')
-      : text;
+      ? clean.trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, '')
+      : clean;
     this.hearing?.hear('', el.textContent ?? '', 'narration'); // the moot hearing's transcript follows (C5i)
     this.log.appendChild(el);
     this.log.scrollTop = this.log.scrollHeight;
@@ -5246,7 +5309,7 @@ export class DialoguePanel {
    *  stale chip) - never silent. Rose is romance's colour, never a
    *  refusal's (user, 2026-11-03). */
   addTurnDeed(d: TurnDeed): void {
-    const text = (d.text ?? '').trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, '');
+    const text = this.humanizeConfessCopy((d.text ?? '').trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, ''));
     if (!text) return;
     if ((d.style === 'declined' && d.limit) || d.offer === 'impossible') {
       this.addLimit(text);
@@ -8735,7 +8798,7 @@ export class DialoguePanel {
       : isBout
         ? `${who} challenges you to arm-wrestle ${stake > 0 ? `for ${stake}d each` : 'for pride'}`
       : isPenance
-        ? `${who} names your penance: ${o.label || o.penance_kind || 'penance'}${stake > 0 ? ` (${stake}d)` : ''}${o.days ? ` (${o.days}d fast)` : ''}`
+        ? `${who} names your penance: ${this.humanizeConfessCopy(o.label || o.penance_kind, 'penance')}${stake > 0 ? ` (${stake}d)` : ''}${o.days ? ` (${o.days}d fast)` : ''}`
       : o.what === 'ask_drink'
         ? `${who} asks to drink from you`
         : `${who} offers you ${offerNoun(o.what, o.from_gender)}`;
@@ -9214,12 +9277,13 @@ export class DialoguePanel {
    *  hands, a stale chip, a moment that passed. Seen, but quiet and
    *  unmarked - no ✗, which is an offer's answer. */
   addLimit(text: string): void {
+    const clean = this.humanizeConfessCopy(text, text);
     const el = document.createElement('div');
     el.className = 'dlg-narration dlg-limit';
-    el.textContent = text;
+    el.textContent = clean;
     this.log.appendChild(el);
     this.log.scrollTop = this.log.scrollHeight;
-    this.chamber?.hear('', text, 'narration'); // the chamber's transcript follows (C5f review)
+    this.chamber?.hear('', clean, 'narration'); // the chamber's transcript follows (C5f review)
     this.noteUnread();
   }
 
@@ -9263,7 +9327,7 @@ export class DialoguePanel {
     // ✓ / ✗ belong to OFFERS alone - the other soul accepted or refused
     // (user, 2026-11-03). A deed that simply happened is a ✦ deed line; one
     // that could not be is a quiet unmarked line.
-    const bare = (v.line ?? '').trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, '');
+    const bare = this.humanizeConfessCopy((v.line ?? '').trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, ''));
     if (v.outcome === 'done') {
       if (bare) this.addDeed(bare);
       return;
@@ -9278,7 +9342,7 @@ export class DialoguePanel {
     const mod = ok ? 'dlg-verdict-ok' : no ? 'dlg-verdict-no' : 'dlg-verdict-wait';
     // The server's beat arrives asterisk-wrapped ("*Aldith holds out a
     // hand…*"); the box shows prose, never raw markdown.
-    const line = (v.line ?? '').trim().replace(/^\*+\s*/, '').replace(/\s*\*+$/, '');
+    const line = bare;
     const el = document.createElement('div');
     el.className = `dlg-narration dlg-verdict ${mod}`;
     const g = document.createElement('span');

@@ -352,26 +352,20 @@ DYN_PREG_SUSPECT = (
     "been carrying it entirely alone.")
 
 DYN_PREG_SUSPECT_CONFIDE = (
-    "You TRUST this person deeply — they are one of the very "
-    "few you could ever say such a thing to, and the not-saying has "
-    "been eating at you. If they ask after your health, or press "
-    "you, or the talk turns tender or private, TELL THEM. Not "
-    "boldly — haltingly, half-ashamed, as a fear you can no longer "
-    "hold by yourself: you have missed your courses, twice now, and "
-    "you do not know, and you dare not hope. If they press you a "
-    "second time, do not keep deflecting: yield, and say it.")
+    "You trust this person deeply, and holding this uncertainty alone weighs "
+    "heavily on you. If they ask after your health, press you, or the talk "
+    "turns private and tender, confide your suspicion haltingly in your own "
+    "voice rather than boldly; if pressed a second time, stop deflecting and "
+    "admit what you fear or hope.")
 
 DYN_PREG_SUSPECT_GUARD = (
-    "You do NOT trust the person you are speaking with enough to "
-    "breathe a word of this. Do not tell them. If they press about "
-    "your health, deflect — you are tired, nothing more.")
+    "You do not trust this person enough to share this suspicion. Keep it "
+    "private; if pressed about your health, brush the question off briefly "
+    "with an ordinary excuse of your own.")
 
 DYN_PREG_UNAWARE = (
-    "* You are with child — barely {span} gone — BUT YOU DO NOT KNOW IT YET. "
-    "You have not missed enough to suspect, and no one has told you. "
-    "DO NOT say it, hint at it, or act as though you suspect it. You "
-    "know only your own body: you tire more easily than you should, "
-    "food sits badly some mornings, and you cannot say why.")
+    "* Mild, unattributed bodily unease lately: you tire sooner than usual and "
+    "food sits uneasily on some mornings, with no clear cause in mind.")
 
 _reg("Pregnancy status", [
     ("preg_known", "Pregnancy - she knows", "DYN_PREG_KNOWN", ("months", "by"),
@@ -386,8 +380,8 @@ _reg("Pregnancy status", [
      "only after the 'she suspects' line, when she trusts the person she is speaking with"),
     ("preg_suspect_guard", "Pregnancy - suspects, guards it", "DYN_PREG_SUSPECT_GUARD", (),
      "only after the 'she suspects' line, when she does not trust the listener enough"),
-    ("preg_unaware", "Pregnancy - she does not know yet", "DYN_PREG_UNAWARE", ("span",),
-     "only for a pregnant woman before she suspects (span is 'under a month' / 'N month(s)')"),
+    ("preg_unaware", "Pregnancy - she does not know yet", "DYN_PREG_UNAWARE", (),
+     "only for a pregnant woman before she suspects (unattributed mild physical cues only)"),
 ])
 
 # ============================================================================
@@ -1343,13 +1337,15 @@ DYN_INFO_HALF = (
 
 DYN_MENU_BLACKMAIL_TARGET = (
     "{from_name} knows {deed_line}, and demands {demand_line} for their silence.{repeat_words}{cannot_words} Whether "
-    "you yield or defy them is yours to decide, as the person you are.")
+    "you yield or defy them is yours to decide, as the person you are. "
+    "Paying buys silence for now rather than permanent erasure; refusing risks them pressing or exposing it.")
 
 # WP-TRUTH (user 11-29): pressed with a tale she knows is false - her own truth, never the lord's.
 DYN_MENU_BLACKMAIL_TARGET_FALSE = (
     "{from_name} threatens to spread it about that {deed_line}, and demands {demand_line} for their "
     "silence. It is false: you did no such thing, and you know it - but others may believe "
-    "it.{repeat_words}{cannot_words} Whether you yield or defy them is yours to decide, as the person you are.")
+    "it.{repeat_words}{cannot_words} Whether you yield or defy them is yours to decide, as the person you are. "
+    "Paying buys silence for now rather than permanent erasure; refusing risks them pressing or spreading the tale.")
 
 DYN_MENU_BLACKMAIL_REPEAT_NTH = (
     "They have asked a price of you before; this is the {nth} time.")
@@ -1362,8 +1358,9 @@ DYN_MENU_BLACKMAIL_CANNOT = (
     "Refusing is the only road open to you.")
 
 DYN_MENU_BLACKMAIL_HOLDER = (
-    "You have put a demand to the lord in this talk: {demand_line}, for your silence on {deed_line}. He has not "
-    "answered it yet. Hold to it as your nature would - press, wait, or warn - until he does.")
+    "You have put a demand to {target_name} in this talk: {demand_line}, for your silence on {deed_line}. "
+    "{pronoun} gave no answer yet. Hold to it as your nature would - press, wait, or warn - until an answer "
+    "comes; pressing aloud with third parties present records a formal extorted crime.")
 
 _reg("The deed menu's lists", [
     ("menu_stations", "Deed menu - furnishings you can use", "DYN_MENU_STATIONS", ("stations",),
@@ -1413,8 +1410,8 @@ _reg("The deed menu's lists", [
     ("menu_blackmail_cannot", "Blackmail - you could not pay it", "DYN_MENU_BLACKMAIL_CANNOT", ("why",),
      "inside the demand note, when the soul cannot meet the price"),
     ("menu_blackmail_holder", "Blackmail - you have put a demand", "DYN_MENU_BLACKMAIL_HOLDER",
-     ("demand_line", "deed_line"),
-     "only for the soul pressing a demand on the lord, until he answers"),
+     ("target_name", "pronoun", "demand_line", "deed_line"),
+     "only for the soul pressing a demand on someone in this talk, until they answer"),
 ])
 
 # ============================================================================
@@ -1511,6 +1508,18 @@ _reg("Wave 3 gatherings", [
     ("gathering_plot_clue", "Gathering - noticed foul-play clue", "DYN_GATHERING_PLOT_CLUE",
      ("detail", "target"),
      "only when the speaker notices a lethal foul-play clue during a hunt or tournament"),
+])
+
+DYN_RECENT_BREAK = (
+    "You shattered under strain within the last two days and your composure "
+    "is still visibly thin, leaving you guarded, brittle, or quick to falter."
+)
+DYN_PENANCE_FAST = "You are bound by a penance fast ({rem} {unit} left) and must abstain from rich fare, drink, and feasting."
+DYN_PILGRIM_BADGE = "You notice the pilgrim badge worn by {name} and hold them in quiet pious regard for keeping a holy road."
+_reg("Living world cues", [
+    ("recent_break", "Breaking point - recently shattered cue", "DYN_RECENT_BREAK", (), "volatile parley cue while a soul is within 2 days of last_break_day (affect.recently_broken)"),
+    ("penance_fast", "Confession - active penance fast cue", "DYN_PENANCE_FAST", ("rem", "unit"), "volatile parley cue while a soul keeps an active penance fast (confession.fasting_prompt_cue)"),
+    ("pilgrim_badge", "Pilgrimage - pilgrim badge regard cue", "DYN_PILGRIM_BADGE", ("name",), "volatile parley cue for clergy or Zealous NPCs facing a pilgrim-badge wearer (pilgrimage_vows.pilgrim_badge_cue)"),
 ])
 
 # --- END OF TEMPLATES (append new sections above this line) ---

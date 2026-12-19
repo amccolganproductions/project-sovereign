@@ -4045,6 +4045,12 @@ button.lw-row:hover {
   padding: 0 7px;
   font-size: 11px;
 }
+.cw-awaybadge {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0 7px;
+  font-size: 11px;
+}
 .cw-candnote {
   font: italic 13.5px/1.25 var(--fo-serif);
   color: var(--fo-gilt);

@@ -1,8 +1,8 @@
 """Playable Tournaments Engine (OI-2615, OI-4677): lists venue, archery, joust, melee, favours, wagers & parity."""
 from __future__ import annotations
 import datetime, json, math, zlib
-from db import challenge as CH, conditions, death_engine, diplomacy as DP, feasts, fight as FIGHT
-from db import guests as G, herald, life_deeds, plots as PLOTS, purse as P, skills, stables, war_engine as WE, war_field as WF
+from db import case_trail, challenge as CH, conditions, death_engine, diplomacy as DP, feasts, fight as FIGHT
+from db import guests as G, herald, jealousy_heat as JH, life_deeds, plots as PLOTS, purse as P, skills, stables, war_engine as WE, war_field as WF
 TIERS = {"local": {"prize_d": 240, "fee_d": 120, "slots": 4, "title": "Local Tourney"},
          "grand": {"prize_d": 720, "fee_d": 360, "slots": 8, "title": "Grand Tournament"},
          "royal": {"prize_d": 1800, "fee_d": 960, "slots": 8, "title": "Royal Tournament"}}
@@ -216,9 +216,9 @@ def _build_bracket(rec: dict) -> None:
         if a in ent and b in ent and a not in used and b not in used and a != b:
             pre.append({"a": a, "b": b, "outrance": bool(ch.get("outrance")), "winner": "", "line": ""}); used.update((a, b))
     rec["bracket"], rec["round_idx"], rec["bout_idx"] = [_pair_bouts([c for c in ent if c not in used], pre)], 0, 0
-def _hurt(conn, cid: str, sev: int, now_min: int, detail: str, *, lethal: bool = False, killer: str = "") -> bool:
+def _hurt(conn, cid: str, sev: int, now_min: int, detail: str, *, lethal: bool = False, killer: str = "", cause: str = "tourney") -> bool:
     if not _alive(conn, cid): return False
-    if lethal: death_engine.kill(conn, cid, "tourney", at_minute=int(now_min), killer_cid=killer or ""); return True
+    if lethal: death_engine.kill(conn, cid, cause, at_minute=int(now_min), killer_cid=killer or ""); return True
     if int(sev) >= 3 or conditions.worst_sev(conditions.conditions_of(conn, cid)) < 3:
         conditions.add(conn, cid, "wound", min(3, max(1, int(sev))), int(now_min), source="tourney", detail=detail)
     conditions.note_exertion(conn, cid, int(now_min) // 1440); return False
@@ -232,8 +232,12 @@ def _resolve_tilt(conn, rec: dict, bout: dict, ridx: int, bidx: int, p_st: str, 
     for tgt, foe in ((b, a), (a, b)):
         info = (rec.get("active_plots") or {}).get(tgt)
         if info and info["plot_id"] not in (rec.get("thwarted_plots") or []):
-            killed = _hurt(conn, tgt, 3, now_min, "a sharp lance point", lethal=(h01(f"plot_lance|{rec['id']}|{rec['day_ord']}|{info['plot_id']}") < 0.65), killer=foe)
+            secret_killer = str(info.get("leader_id") or "")
+            killed = _hurt(conn, tgt, 3, now_min, "a sharp lance point", lethal=(h01(f"plot_lance|{rec['id']}|{rec['day_ord']}|{info['plot_id']}") < 0.65), killer=secret_killer, cause="slain")
             PLOTS.set_state(conn, info["plot_id"], "succeeded" if killed else "failed", now_min=now_min); rec["thwarted_plots"].append(info["plot_id"])
+            crowd = [c for c in dict.fromkeys([rec.get("host_cid", "")] + list(rec.get("entrants") or []) + list(rec.get("spectators") or [])) if c and _alive(conn, c)]
+            amb = case_trail.record_gathering_ambush(conn, tgt, secret_killer, killed=killed, means="filed_lance", gathering_id=rec["id"], plot_id=info["plot_id"], place=rec.get("fort_id") or "", room=rec.get("room_id") or "", county=rec.get("county_id") or "", minute=now_min, present=crowd, origin="tournaments")
+            if amb.get("case_id") or amb.get("deed_id"): rec.setdefault("ambush_cases", []).append(amb)
             bout["winner"], bout["line"] = foe, f"An unblunted lance pierces {_name(conn, tgt)}'s guard — {_name(conn, tgt)} {'lies dead in the sand' if killed else 'is carried bleeding from the tilt'}!"
             return bout["line"]
     if outr:
@@ -297,15 +301,53 @@ def _open_rec(conn, tid: str = "", cid: str = "", *, allow_crowned: bool = False
     st = _load(conn)
     rec = st["tourneys"].get(str(tid)) if tid else next((st["tourneys"][k] for k in sorted(st["tourneys"]) if not st["tourneys"][k].get("done") and (not cid or cid in (st["tourneys"][k].get("entrants") or []) or cid in (st["tourneys"][k].get("accepted") or []) or cid == st["tourneys"][k].get("host_cid"))), None)
     return (st, rec) if (rec and not rec.get("done") and (allow_crowned or not rec.get("crowned"))) else (st, None)
+def _lists_present(conn, rec: dict) -> list[str]:
+    here = {c for c in ([rec.get("host_cid", "")] + list(rec.get("entrants") or []) + list(rec.get("spectators") or [])) if c and _alive(conn, c)}
+    if rid := str(rec.get("room_id") or ""):
+        here |= {str(r[0]) for r in _rows(conn, "MATCH (c:Character)-[:LOCATED_IN]->(l:LocationNode {id: $r}) WHERE coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"r": rid}) if r and r[0]}
+    return sorted(here)
+def _write_favour_sight(conn, wit: str, giver_cid: str, contender_cid: str, gn: str, cn: str, rec: dict, did: str, now_m: int) -> str:
+    mid = f"mem_ev_sight_tourney_favour_{rec['id']}_{giver_cid[:8]}_{contender_cid[:8]}_{wit}"
+    if _one(conn, "MATCH (m:MemoryNode {id: $id}) RETURN m.id", {"id": mid}): return mid
+    day_d = datetime.date.fromordinal(max(1, int(now_m) // 1440))
+    conn.execute("CREATE (m:MemoryNode {id: $id, subjective_summary: $s, memory_type: 'long_term', current_date: $d, current_time: $t, importance: 7, emotional_resonance: 7, moments: '', deed_id: $did})",
+                 {"id": mid, "s": f"Saw {gn} tie a silken favour to {cn}'s sleeve at the lists.".replace('"', "'"), "d": day_d, "t": int(now_m) % 1440, "did": str(did or "")})
+    conn.execute("MATCH (c:Character {id: $c}), (m:MemoryNode {id: $m}) CREATE (c)-[:HAS_MEMORY]->(m)", {"c": wit, "m": mid})
+    for about in (giver_cid, contender_cid):
+        conn.execute("MATCH (m:MemoryNode {id: $m}), (a:Character {id: $a}) CREATE (m)-[:ABOUT_CHARACTER]->(a)", {"m": mid, "a": about})
+    if (rid := str(rec.get("room_id") or "")) and _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.id", {"id": rid}):
+        conn.execute("MATCH (m:MemoryNode {id: $m}), (l:LocationNode {id: $l}) CREATE (m)-[:OCCURRED_AT]->(l)", {"m": mid, "l": rid})
+    return mid
 def bestow_favour(conn, giver_cid: str, contender_cid: str, tourney_id: str = "") -> dict:
     if not giver_cid or not contender_cid or giver_cid == contender_cid or not (_elig(conn, giver_cid) and _alive(conn, contender_cid)): return _err("invalid", narration="")
     st, rec = _open_rec(conn, tourney_id, contender_cid)
     if not rec: return _err("no_tourney", narration="")
-    gn, cn = _name(conn, giver_cid), _name(conn, contender_cid)
-    rec.setdefault("favours", {})[contender_cid] = {"giver_cid": giver_cid, "giver_name": gn}; _save(conn, st)
+    gn, cn, pid, now_m = _name(conn, giver_cid), _name(conn, contender_cid), _pid(conn), _now_min(conn, rec.get("day_ord"))
+    present = _lists_present(conn, rec)
+    did = life_deeds.mint(conn, "favour", giver_cid, minute=now_m, deed_id=f"deed_favour_{rec['id']}_{zlib.crc32(f'{giver_cid}|{contender_cid}'.encode()) & 0xFFFFFFFF:08x}",
+                          roles={contender_cid: "receiver"}, parties=[giver_cid, contender_cid],
+                          knowers=[c for c in present if c not in (giver_cid, contender_cid)],
+                          place_id=rec.get("room_id") or lists_room_id(rec["fort_id"]), fort_id=rec["fort_id"],
+                          facts=("tournament_favour", f"tourney:{rec['id']}"), via=life_deeds.SIGHTED_VIA,
+                          allow_player=(pid,) if (pid and pid in present) else (), feel=True) or ""
+    rec.setdefault("favours", {})[contender_cid] = {"giver_cid": giver_cid, "giver_name": gn, "deed_id": did}; _save(conn, st)
     try: from db import drama_engine as de; de._bump_edge(conn, contender_cid, giver_cid, "OPINION_OF", 5)
     except Exception: pass
-    return {"ok": True, "folio": _folio(conn, rec, _pid(conn)), "narration": f"{gn} ties a silken favour to {cn}'s sleeve."}
+    outr_made, extra_lines, ent_set, t_day = [], [], set(rec.get("entrants") or ()), max(int(G._today_ord(conn)), int(rec.get("day_ord") or 0))
+    for wit in (c for c in present if c not in (giver_cid, contender_cid) and c != pid):
+        bel = {b for b, _k in JH.beloveds(conn, wit)}
+        if not (hit := bel & {giver_cid, contender_cid}): continue
+        try: _write_favour_sight(conn, wit, giver_cid, contender_cid, gn, cn, rec, did, now_m)
+        except Exception as exc: print(f"[tourney] favour sight skipped for {wit}: {exc}")
+        rh = JH.rival_heats(conn, wit, beloved_ids=sorted(hit), today=t_day)
+        JH.sync_rivals(conn, wit, beloved_ids=sorted(hit), today=t_day, is_player=False)
+        for rival in sorted(r for r, hv in rh.items() if hv >= JH.RIVAL_HEAT and r in (giver_cid, contender_cid) and r not in bel):
+            if wit in ent_set and rival in ent_set and _elig(conn, wit) and _elig(conn, rival) and not any(ch.get("challenger") == wit and ch.get("target") == rival and ch.get("outrance") for ch in (_load(conn)["tourneys"].get(rec["id"], {}).get("challenges") or [])):
+                cr = challenge_tilt(conn, wit, rival, rec["id"], outrance=True)
+                if cr.get("ok"): outr_made.append({"challenger": wit, "target": rival, "heat": rh[rival]}); extra_lines.append(cr["narration"])
+    fresh_rec = _load(conn)["tourneys"].get(rec["id"]) or rec
+    narr = " ".join([f"{gn} ties a silken favour to {cn}'s sleeve."] + extra_lines)
+    return {"ok": True, "deed_id": did, "outrance_challenges": outr_made, "folio": _folio(conn, fresh_rec, pid), "narration": narr}
 def place_wager(conn, bettor_cid: str, opponent_cid: str, pick_cid: str, stake_d: int, tourney_id: str = "") -> dict:
     stake = int(stake_d or 0)
     if stake <= 0 or not bettor_cid or not opponent_cid or bettor_cid == opponent_cid or not (_elig(conn, bettor_cid) and _elig(conn, opponent_cid)): return _err("invalid", narration="")

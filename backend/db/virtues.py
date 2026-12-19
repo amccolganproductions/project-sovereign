@@ -299,9 +299,18 @@ def deed_virtues_for(kind, facts=None):
             return (("Compassionate",), ())
         return shows, betrays
     if kind == "judgement":
-        f = facts or ()
+        f = set(facts or ())
         if "mercy" in f:
             return (("Compassionate", "Forgiving"), ())
+        if "cleared" in f:
+            return shows, betrays
+        if "thin_proof" in f:
+            if "severe" in f or any(
+                x in f for x in ("doom:hang", "doom:flog", "doom:stocks",
+                                 "doom:brand", "doom:gaol", "doom:banish", "doom:outlaw")
+            ):
+                return ((), ("Just", "Compassionate"))
+            return ((), ("Just",))
         if "severe" in f:
             return (("Just",), ("Compassionate",))
         return shows, betrays        # cleared / plain: a judge who judges shows Just
@@ -484,11 +493,12 @@ def _roll(seed, lean):
 def orientation_ok(sexuality, gender, other_gender):
     """Does this soul's orientation run toward the other's gender? The same
     reading as generator.calculate_attraction's mismatch test."""
-    if sexuality == "Asexual":
+    sx = str(sexuality or "").strip()
+    if sx.lower().startswith("asexual"):
         return False
-    if sexuality == "Heterosexual" and gender == other_gender:
+    if sx == "Heterosexual" and gender == other_gender:
         return False
-    if sexuality == "Homosexual" and gender != other_gender:
+    if sx == "Homosexual" and gender != other_gender:
         return False
     return True
 
@@ -832,6 +842,78 @@ def _judge(conn, knower, actor, shows, betrays, weight, why, deed_id, graced,
         from db import affect
         affect.feel(conn, knower, stress=stress_d, why=why or "envy deepens",
                     tag="esteem/envy")
+    _record_esteem_flip(conn, knower, actor, events, deed_id, day)
     return {"events": events, "esteem": new_score - score, "score": new_score,
             "reproach": reproach, "admires": admires, "opinion": opinion_d,
             "attraction": attraction_d, "stress": stress_d}
+
+
+def _schema_caps(conn):
+    """Cached (tables, mem_cols, char_cols) via catalogue reads (zero DDL, txn-safe)."""
+    cd = getattr(conn, "__dict__", None)
+    if cd is not None and "_sov_virtues_caps" in cd: return cd["_sov_virtues_caps"]
+    tables, mcols, ccols = set(), set(), set()
+    try:
+        tr = conn.execute("CALL show_tables() RETURN name, type")
+        while tr.has_next(): tables.add(str(tr.get_next()[0]))
+        for tbl, dst in (("MemoryNode", mcols), ("Character", ccols)):
+            if tbl in tables:
+                r = conn.execute(f"CALL table_info('{tbl}') RETURN *")
+                while r.has_next(): dst.add(str(r.get_next()[1]))
+    except Exception: pass
+    caps = (tables, mcols, ccols)
+    if cd is not None and {"MemoryNode", "EventNode"} <= tables and {"moments", "deed_id"} <= mcols:
+        cd["_sov_virtues_caps"] = caps
+    return caps
+
+def _in_player_circle(conn, knower, pid, tables, ccols):
+    cols = [x for x in ("council_of", "serves_cid") if x in ccols]
+    if cols:
+        r = conn.execute("MATCH (c:Character {id: $k}) RETURN " + ", ".join("coalesce(c." + x + ", '')" for x in cols), {"k": knower})
+        if r.has_next() and pid in r.get_next(): return True
+    if _kin(conn, knower, pid): return True
+    for rel in ("MARRIED_TO", "IS_FRIEND", "IS_LOVER"):
+        if rel in tables and (r := conn.execute(f"MATCH (a:Character {{id: $k}})-[:{rel}]-(b:Character {{id: $p}}) RETURN count(*)", {"k": knower, "p": pid})).has_next() and int(r.get_next()[0] or 0) > 0:
+            return True
+    if "LocationNode" in tables:
+        try:
+            from db import life_deeds, word
+            seat = word.seat_of(conn, pid)
+            if seat and knower in life_deeds.household(conn, seat): return True
+        except Exception: pass
+    return False
+
+def _record_esteem_flip(conn, knower, actor, events, deed_id, day):
+    """On 'grace' or 'disillusion:*', write a 1-sentence importance=8 MemoryNode and nudge player-circle word."""
+    is_grace, dis_ev = ("grace" in events), next((e for e in events if e.startswith("disillusion:")), "")
+    if not is_grace and not dis_ev: return
+    try:
+        tables, mcols, ccols = _schema_caps(conn)
+        ar = conn.execute("MATCH (c:Character {id: $a}) RETURN c.name, c.roles", {"a": actor})
+        aname, aroles = ar.get_next() if ar.has_next() else ("someone", [])
+        aname = str(aname or "someone")
+        if {"MemoryNode", "HAS_MEMORY", "ABOUT_CHARACTER"} <= tables and {"moments", "deed_id"} <= mcols:
+            import datetime as _dt_v
+            from db import drama_engine as de
+            try: today, now_t = de.game_clock(conn)
+            except Exception: today, now_t = _dt_v.date.fromordinal(max(1, int(day) if day > 0 else 1)), 0
+            _vn_map = {"Honest": "honesty", "Deceitful": "cunning", "Just": "justice", "Arbitrary": "ruthlessness",
+                       "Brave": "courage", "Craven": "caution", "Generous": "generosity", "Greedy": "thrift",
+                       "Compassionate": "mercy", "Callous": "hardness", "Forgiving": "forgiveness", "Vengeful": "vengeance",
+                       "Loyal": "loyalty", "Selfish": "self-interest", "Chaste": "chastity", "Lustful": "passion",
+                       "Temperate": "temperance", "Gluttonous": "appetite", "Humble": "humility", "Proud": "pride",
+                       "Zealous": "faith", "Cynical": "skepticism", "Content": "contentment", "Ambitious": "ambition"}
+            _vp = dis_ev.split(":", 1)[1] if dis_ev else ""
+            mid, summ = ((f"mem_virtue_grace_{knower}_{actor}_{day}", f"After my bitter envy of {aname}, their grace toward me undid my spite and turned it into admiration.") if is_grace
+                         else (f"mem_virtue_disill_{knower}_{actor}_{day}", f"I once admired {aname}, but seeing them betray {_vn_map.get(_vp, _vp.lower())} shattered my regard for them."))
+            if not conn.execute("MATCH (m:MemoryNode {id: $id}) RETURN m.id", {"id": mid}).has_next():
+                conn.execute("CREATE (m:MemoryNode {id: $id, subjective_summary: $s, memory_type: 'long_term', current_date: $d, current_time: $t, importance: 8, emotional_resonance: 8, moments: '', deed_id: $did})",
+                             {"id": mid, "s": summ, "d": today, "t": int(now_t or 0), "did": str(deed_id or "")})
+                conn.execute("MATCH (k:Character {id: $k}), (m:MemoryNode {id: $m}) CREATE (k)-[:HAS_MEMORY]->(m)", {"k": knower, "m": mid})
+                conn.execute("MATCH (m:MemoryNode {id: $m}), (a:Character {id: $a}) CREATE (m)-[:ABOUT_CHARACTER]->(a)", {"m": mid, "a": actor})
+        if "Player" in (aroles or ()) and "EventNode" in tables and _in_player_circle(conn, knower, actor, tables, ccols):
+            from db import word
+            fact = (f"{word.tok(knower)}'s old envy of you has turned to admiration after your grace toward them." if is_grace
+                    else f"{word.tok(knower)} has grown disillusioned with you and no longer looks up to you.")
+            word.send_word(conn, facts=[fact], subjects=[knower], origin_id=word.seat_of(conn, actor) or "", scope=word.HOUSEHOLD, kind="esteem_flip", bearer=knower)
+    except Exception as exc: print(f"[esteem] flip follow-up skipped ({knower} -> {actor}): {exc}")

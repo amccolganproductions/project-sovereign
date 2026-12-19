@@ -30,6 +30,7 @@ ONE DOOR / ONE STORE (nothing here is a second system):
 Catch-up: daily_step replays EVERY day crossed (monotonic cursor), discovery
 runs once per call; N daily steps == one jump on a static world.
 """
+import datetime
 import json
 import zlib
 
@@ -47,6 +48,9 @@ MODES = ("letters_home", "envoy_task", "spy_work", "silent")
 NPC_TASK_P = 0.20                    # a month: an NPC ruler sets an at-ease kin a task
 NPC_SPY_P = 0.10                     # ... or asks a disloyal one in a rival / player court to spy
 _RULER_RANK = {"Emperor": 4, "King": 3, "Duke": 2, "Count": 1}
+FOSTER_QUARTER_DAYS, FOSTER_ANNUAL_DAYS, FOSTER_SKILL_CAP = 90, 360, 6
+FOSTER_BOND_CAP, FOSTER_FRIEND_OP, FOSTER_FRIEND_TR = 65, 40, 25
+_CRUEL_TRAITS = frozenset({"Cruel", "Sadistic", "Callous"})
 
 
 # ------------------------------------------------------------------ plumbing
@@ -123,10 +127,10 @@ def _kin_state(st):
         ka["meta"] = {}
     if not isinstance(ka.get("recs"), dict):
         ka["recs"] = {}
-    ka["meta"].setdefault("cursor", 0)
-    ka["meta"].setdefault("disc_day", 0)
-    ka["meta"].setdefault("month", 0)
-    ka["meta"].setdefault("offers_month", 0)
+    ka.setdefault("wards", {})
+    ka.setdefault("ward_matters", {})
+    for k in ("cursor", "disc_day", "month", "offers_month", "foster_q"):
+        ka["meta"].setdefault(k, 0)
     return ka
 
 
@@ -174,7 +178,7 @@ def _birth_head(kg, rulers, cid):
     return ""
 
 
-def discover_kin_abroad(conn, day_ord):
+def discover_kin_abroad(conn, day_ord, st=None):
     """-> [{"cid", "kind": spouse|ward|squire, "home_ruler", "host_ruler",
     "spouse"}] - batched: the kin graph (one pass), the political graph (one
     pass), a handful of queries; never one query per soul."""
@@ -202,50 +206,32 @@ def discover_kin_abroad(conn, day_ord):
                 seen.add(x)
                 out[x] = {"cid": x, "kind": "spouse", "home_ruler": home,
                           "host_ruler": host, "spouse": y}
-    # 2. wards abroad: a living minor, a fosterage deed, the foster parent's house
-    ward_ids = {}
-    deed_rows = _rows(conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) "
-                            "WHERE ((d.kind = 'fosterage' AND r.role = 'actor') "
-                            "OR (d.kind = 'squire_service' AND r.role = 'actor')) "
-                            "AND coalesce(c.is_dead, false) = false "
-                            "RETURN c.id, d.id, d.kind ORDER BY d.id LIMIT 4000")
-    for cid, did, dkind in deed_rows:
-        ward_ids[did] = (cid, dkind)
-    if ward_ids:
-        masters = {}
-        for cid, did, role in _rows(
-                conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) WHERE d.id IN $ids "
-                      "AND (r.role = 'foster_parent' OR r.role = 'knight') "
-                      "RETURN c.id, d.id, r.role ORDER BY d.id, c.id", {"ids": sorted(ward_ids)}):
-            masters.setdefault(did, cid)
-        # one read each for every ward's service / council seat and every master's
-        # council seat (no per-deed Kuzu queries inside the loop)
+    # 2. wards & squires abroad (fosterage shares live_fosterages)
+    for f in live_fosterages(conn, day_ord, st=st):
+        w, home, host = f["ward"], f["home_ruler"], f["host_ruler"]
+        if w not in out and home in rulers and host in rulers and home != host:
+            out[w] = {"cid": w, "kind": "ward", "home_ruler": home, "host_ruler": host, "spouse": ""}
+    sq_ids = {did: cid for cid, did in _rows(
+        conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) WHERE d.kind = 'squire_service' "
+              "AND r.role = 'actor' AND coalesce(c.is_dead, false) = false RETURN c.id, d.id ORDER BY d.id LIMIT 4000")}
+    if sq_ids:
+        kn = {}
+        for cid, did in _rows(conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) WHERE d.id IN $ids "
+                                    "AND r.role = 'knight' RETURN c.id, d.id ORDER BY d.id, c.id", {"ids": sorted(sq_ids)}):
+            kn.setdefault(did, cid)
         _wrow = {c: (a or "", b or "") for c, a, b in _rows(
-            conn, "MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, "
-                  "coalesce(c.serves_cid, ''), coalesce(c.council_of, '')",
-            {"ids": sorted({w for w, _k in ward_ids.values()} | set(masters.values()))})}
-        for did in sorted(ward_ids):
-            ward, dkind = ward_ids[did]
-            master = masters.get(did)
+            conn, "MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, coalesce(c.serves_cid, ''), coalesce(c.council_of, '')",
+            {"ids": sorted(set(sq_ids.values()) | set(kn.values()))})}
+        for did in sorted(sq_ids):
+            ward, master = sq_ids[did], kn.get(did)
             if not master or ward in kg.dead or ward in out or ward in rulers or master in kg.dead:
                 continue
-            row = _wrow.get(ward)
-            if dkind == "squire_service" and row and row[0] != master:
-                continue                       # the service ended
-            host = _head_of(kg, rulers, master)
-            if not host:
-                co = (_wrow.get(master) or ("", ""))[1]
-                host = co if co in rulers else ""
-            home = _birth_head(kg, rulers, ward)
-            if not (host and home) or host == home:
+            if (_wrow.get(ward) or ("", ""))[0] != master:
                 continue
-            if dkind == "fosterage":
-                from db import dungeon
-                age = dungeon._age(conn, ward)
-                if age is None or not (7 <= age < 16):
-                    continue
-            out[ward] = {"cid": ward, "kind": "ward" if dkind == "fosterage" else "squire",
-                         "home_ruler": home, "host_ruler": host, "spouse": ""}
+            host = _head_of(kg, rulers, master) or ((_wrow.get(master) or ("", ""))[1] if (_wrow.get(master) or ("", ""))[1] in rulers else "")
+            home = _birth_head(kg, rulers, ward)
+            if host and home and host != home:
+                out[ward] = {"cid": ward, "kind": "squire", "home_ruler": home, "host_ruler": host, "spouse": ""}
     return [out[k] for k in sorted(out)]
 
 
@@ -269,7 +255,7 @@ def refresh(conn, st, day_ord, force=False):
     if not force and int(meta.get("disc_day") or 0) and \
             day_ord - int(meta["disc_day"]) < DISCOVER_EVERY:
         return ka["recs"]
-    found = discover_kin_abroad(conn, day_ord)
+    found = discover_kin_abroad(conn, day_ord, st=st)
     om = _om()
     g = om._graph(conn)
     seat = _seat_cache(conn)
@@ -843,25 +829,25 @@ def _hold(conn, st, r, d, war_id):
 
 def _weigh_war(conn, st, g, d, war_id="", only_pair=None):
     """Every kin abroad whose two houses stand on opposite sides of a war: held
-    unless a ruling consort in good standing."""
-    om = _om()
-    held = 0
-    for cid, r in sorted(_kin_state(st)["recs"].items()):
-        if r.get("held_war"):
-            continue
-        at_war = om._at_war(conn, g, r["home_top"], r["host_top"])
-        if not at_war:
-            r.pop("war_weighed", None)
-            continue
-        if r.get("war_weighed"):
-            continue
+    unless a ruling consort in good standing (player's enemy child ward opens a dilemma)."""
+    om, dp = _om(), _dp()
+    ka, pid, pair, held = _kin_state(st), dp.player_id(conn), (set(only_pair) if only_pair else None), 0
+    for cid, r in sorted(ka["recs"].items()):
+        if r.get("held_war") or (ka["wards"].get(cid) or {}).get("ended"): continue
+        if not (om._at_war(conn, g, r["home_top"], r["host_top"]) or (pair and {r["home_top"], r["host_top"]} == pair)):
+            r.pop("war_weighed", None); continue
+        if r.get("war_weighed"): continue
         r["war_weighed"] = int(d)
-        if consort_exempt(conn, r):
+        if consort_exempt(conn, r): continue
+        wid = war_id or dp.war_between(conn, g, r["home_top"], r["host_top"]) or "war"
+        if r.get("kind") == "ward" and r.get("host_ruler") == pid and r.get("home_ruler") != pid:
+            mid = f"ward_hostage:{cid}:{wid}"
+            if mid not in ka["ward_matters"]:
+                ka["ward_matters"][mid] = {"id": mid, "kind": "ward_hostage", "ward_cid": cid, "home_ruler": r["home_ruler"],
+                                           "host_ruler": pid, "host_top": r["host_top"], "war_id": wid, "raised_day": int(d), "due_day": int(d) + 14, "resolved": ""}
+                _tell_court(conn, r, d, [f"{_tok(cid)}, child ward of {_tok(r['home_ruler'])}, is in your keep as war breaks out; choose whether to send them honourably home or commit them to the cells."])
             continue
-        # a war joined or met mid-way (an ally, a kin arriving) still has its id:
-        # the hostage is freed with that war's peace
-        if _hold(conn, st, r, d, war_id or _dp().war_between(conn, g, r["home_top"], r["host_top"])):
-            held += 1
+        if _hold(conn, st, r, d, wid): held += 1
     return held
 
 
@@ -873,7 +859,7 @@ def on_war_declared(conn, attacker_top, defender_top, day_ord, war_id=""):
     st = dp.load_state(conn)
     refresh(conn, st, day_ord, force=True)
     g = om._graph(conn)
-    n = _weigh_war(conn, st, g, int(day_ord), war_id)
+    n = _weigh_war(conn, st, g, int(day_ord), war_id, only_pair=(attacker_top, defender_top))
     dp.save_state(conn, st)
     return n
 
@@ -1086,3 +1072,254 @@ def kin_abroad_list(conn, by_cid, day_ord=None):
     out["spy_tasks"] = [{"key": "spy_watch", "label": "Watch that court", "days": SPY_DAYS},
                         {"key": "spy_plots", "label": "Listen for plots", "days": SPY_DAYS}]
     return out
+
+
+# ------------------------------------------- Loop 3: living fosterage & wards
+def _age_on_day(dob, day_ord):
+    d = datetime.date.fromordinal(int(day_ord)) if (dob is not None and day_ord) else None
+    return (d.year - dob.year - ((d.month, d.day) < (dob.month, dob.day))) if d else None
+
+def _all_traits(conn, cid):
+    r = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.visible_traits, c.hidden_traits", {"c": cid})
+    return (set(r[0] or ()) | set(r[1] or ())) if r else set()
+
+def _capped_bump(conn, a, b, table, delta, cap):
+    from db.drama_engine import _bump_edge
+    cur = int(_om().rel(conn, a, b, "opinion" if table == "OPINION_OF" else "trust"))
+    d = min(delta, max(0, cap - cur)) if delta > 0 else max(delta, min(0, cap - cur))
+    if d: _bump_edge(conn, a, b, table, int(d))
+    return cur + d
+
+def live_fosterages(conn, day_ord=None, *, include_adult=False, st=None):
+    """Live fosterages from `fosterage` deeds (actor=ward, foster_parent=guardian)."""
+    from db import ages, dungeon, kin
+    day = _dp()._today(conn) if day_ord is None else int(day_ord)
+    wards_st = _kin_state(st if st is not None else _dp().load_state(conn))["wards"]
+    dw = _rows(conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) WHERE d.kind = 'fosterage' AND r.role = 'actor' "
+                     "AND coalesce(c.is_dead, false) = false RETURN c.id, d.id, coalesce(d.minute, 0) ORDER BY d.minute, d.id LIMIT 4000")
+    if not dw: return []
+    by_w, fps = {w: (did, int(mn or 0)) for w, did, mn in dw}, {}
+    for cid, did in _rows(conn, "MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed) WHERE d.id IN $ids AND r.role = 'foster_parent' "
+                                "RETURN c.id, d.id ORDER BY d.id, c.id", {"ids": sorted({d for d, _ in by_w.values()})}):
+        fps.setdefault(did, cid)
+    kg, rulers = _kg(conn), _rulers(_om()._graph(conn))
+    cd = {c: (dob, co or "", gen or "") for c, dob, co, gen in _rows(
+        conn, "MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, c.dob, coalesce(c.council_of, ''), coalesce(c.gender, '')",
+        {"ids": sorted(set(by_w) | set(fps.values()))})}
+    out = []
+    for ward in sorted(by_w):
+        did, mn = by_w[ward]; fp = fps.get(did)
+        if not fp or ward in kg.dead or fp in kg.dead or ward in rulers or (wards_st.get(ward) or {}).get("ended"): continue
+        dob, _, gen = cd.get(ward, (None, "", ""))
+        age = _age_on_day(dob, day) if dob is not None else dungeon._age(conn, ward)
+        if age is None or age < 7 or (not include_adult and age >= ages.ADULT_AGE): continue
+        parents = sorted(kin.g_parents(kg, ward))
+        co = (cd.get(fp) or (None, "", ""))[1]
+        out.append({"ward": ward, "foster_parent": fp, "host_ruler": _head_of(kg, rulers, fp) or (co if co in rulers else fp),
+                    "home_ruler": _birth_head(kg, rulers, ward) or (parents[0] if parents else ""), "parents": parents,
+                    "foster_kin": [fp] + sorted(c for c in kin.g_children(kg, fp) if c != ward)[:3],
+                    "age": int(age), "since_day": (mn // 1440) if mn > 0 else day, "deed_id": did, "gender": gen})
+    return out
+
+def ward_hostage_pairs(conn, day_ord=None):
+    """{(parent, host_or_fp): [ward_cids]} for live minor wards (war deterrence)."""
+    pairs = {}
+    for f in live_fosterages(conn, day_ord, include_adult=False):
+        for p in f["parents"]:
+            for h in {f["host_ruler"], f["foster_parent"]}:
+                if p and h and p != h: pairs.setdefault((p, h), []).append(f["ward"])
+    return pairs
+
+def _send_ward_letter(conn, sender, recipient, day_ord, intent, gist, ward, flags):
+    from db import post_engine as pe
+    lid = pe.create_letter(conn, sender, recipient, gist, intent=intent, signed=True, origin="instrument", sent_minute=_minute(day_ord), gist=gist)
+    if lid and (ltr := pe.load_letter(conn, lid)) is not None:
+        ltr.update({"foster_ward": ward, "foster_flags": list(flags)}); pe.save_letter(conn, {**ltr, "id": lid})
+    return lid or ""
+
+def _send_ward_home(conn, ward, home_ruler, from_ruler, day_ord):
+    from db import contracts, dungeon, errand_journey as ej, noble_travel as nt
+    om = _om()
+    from_fort = om._fort_of(conn, ward) or om._seat_fort(conn, from_ruler) or ""
+    home_keep = contracts._move_to_household(conn, home_ruler, ward)
+    home_fort, journey = om._seat_fort(conn, home_ruler) or om._fort_of(conn, home_ruler) or "", False
+    if from_fort and home_fort and from_fort != home_fort:
+        nt.configure(conn, nt._engine)
+        if not nt._crosses_siege(conn, from_fort, home_fort, day_ord):
+            wname, mid = _name(conn, ward) or "Ward", f"ward_return_{ward}"
+            vis = {"leader": ward, "name": wname, "tier": 1, "reason": "ward_return", "home": home_fort, "dest": from_fort,
+                   "home_locs": {ward: home_keep or home_fort}, "beds": {ward: dungeon._bed_of(conn, ward)}, "guards": [], "companions": [], "mission_id": mid}
+            row = (nt._build_trip(ward, wname, 1, from_fort, home_fort, "npc_return", f"trip_{mid}",
+                                  {"leader": ward, "companions": [], "guards": []}, vis) if nt._engine is not None else None) or ej.timed_hop_row(
+                conn, ward, wname, from_fort, home_fort, f"trip_{mid}", ej.MIN_ROAD_MIN, kind="npc_return", visit=vis, mission_id=mid)
+            if row is not None:
+                row["mission_id"] = mid; import tick_engine as te
+                (te.register_journey(row) if te._conn is not None
+                 else ej._save_journeys_conn(conn, [x for x in ej._journeys(conn) if nt._mission_of(x) != mid] + [row]))
+                if isinstance(live := dungeon._live_locations(), dict): live.pop(ward, None)
+                journey = True
+    return {"moved": bool(home_keep), "journey": journey, "home_fort": home_fort, "home_keep": home_keep}
+
+def _pick_foster_sibling(conn, ward, parents_cids):
+    from db import kin, matches, religion_mechanics as rm
+    kg, taken, seen = _kg(conn), matches.souls_in_flight(conn), set()
+    for p in parents_cids:
+        for ch in sorted(kin.g_children(kg, p)):
+            if ch != ward and ch not in taken and ch not in seen:
+                seen.add(ch)
+                if not rm.spouses_of(conn, ch) and not rm.betrothed_of(conn, ch) and rm.can_betroth(conn, ward, ch)[0]: return ch
+    return ""
+
+def fosterage_step(conn, day_ord):
+    """Quarterly living-fosterage pass + age-16 graduation (cursor-guarded, idempotent)."""
+    from db import ages, drama_engine as de, dungeon, religion, religion_catalog as rc, skills
+    dp, day = _dp(), int(day_ord); st = dp.load_state(conn); ka = _kin_state(st); meta, wards = ka["meta"], ka["wards"]
+    q_now, cur_q = day // FOSTER_QUARTER_DAYS, int(meta.get("foster_q") or 0)
+    q_run = 1 if cur_q == 0 else max(0, min(16, q_now - cur_q))
+    fosters, res = live_fosterages(conn, day, include_adult=True, st=st), {"quarters": 0, "grown": 0, "letters": 0, "graduated": 0}
+    if not fosters and q_run == 0: return res
+    pid, changed = dp.player_id(conn), False
+    for f in fosters:
+        ward, fp = f["ward"], f["foster_parent"]
+        if dungeon.edge_of(conn, ward): continue
+        wrec = wards.setdefault(ward, {"quarters": 0, "skill_gains": 0, "last_annual_day": f["since_day"]})
+        fp_sk = skills.skills_of(conn, [fp]).get(fp) or {}
+        best = max(skills.SKILLS, key=lambda s: (int(fp_sk.get(s, 0)), -skills.SKILLS.index(s)))
+        is_home_p = bool(pid and (pid in f["parents"] or pid == f["home_ruler"]) and pid not in (fp, f["host_ruler"]))
+        is_host_p = bool(pid and pid in (fp, f["host_ruler"]) and pid != f["home_ruler"])
+        if f["age"] < ages.ADULT_AGE:
+            if q_run <= 0: continue
+            cruel = bool(_all_traits(conn, fp) & _CRUEL_TRAITS); wrec["best_skill"] = best
+            for _ in range(q_run):
+                wrec["quarters"] = int(wrec.get("quarters") or 0) + 1
+                if wrec["quarters"] % 2 == 1 and int(wrec.get("skill_gains") or 0) < FOSTER_SKILL_CAP and skills.skill_of(conn, ward, best) < min(skills.SKILL_MAX, max(int(fp_sk.get(best, 0)), 10)):
+                    skills.add_skill(conn, ward, best, 1, why="fosterage"); wrec["skill_gains"] = int(wrec.get("skill_gains") or 0) + 1; res["grown"] += 1
+                for fk in f["foster_kin"]:
+                    if fk == fp and cruel:
+                        _capped_bump(conn, ward, fp, "OPINION_OF", -3, -40); _capped_bump(conn, ward, fp, "TRUST_OF", -3, -40)
+                    else:
+                        op = _capped_bump(conn, ward, fk, "OPINION_OF", 4, FOSTER_BOND_CAP); _capped_bump(conn, fk, ward, "OPINION_OF", 4, FOSTER_BOND_CAP)
+                        tr = _capped_bump(conn, ward, fk, "TRUST_OF", 3, FOSTER_BOND_CAP); _capped_bump(conn, fk, ward, "TRUST_OF", 3, FOSTER_BOND_CAP)
+                        if op >= FOSTER_FRIEND_OP and tr >= FOSTER_FRIEND_TR: de._ensure_flag_edge(conn, ward, fk, "IS_FRIEND")
+            if is_home_p and day - int(wrec.get("last_annual_day") or 0) >= FOSTER_ANNUAL_DAYS:
+                flags, notes = [], []
+                if cruel: flags.append("cruel_guardian"); notes.append(f"Concern: {_name(conn, fp)} rules with a cruel hand shaping {_name(conn, ward)}.")
+                pf, fpf = religion.religion_of(conn, pid), religion.religion_of(conn, fp)
+                if pf[0] and fpf[0] and rc.resolve_id(pf[0]) != rc.resolve_id(fpf[0]):
+                    flags.append("different_faith"); notes.append(f"Concern: {_name(conn, fp)} keeps {fpf[1] or fpf[0]} rather than your faith, shaping the child's observance.")
+                gist = f"Annual word on {_name(conn, ward)} under {_name(conn, fp)}: growing in {best} ({skills.skill_word(best, skills.skill_of(conn, ward, best))})." + (" " + " ".join(notes) if notes else "")
+                _send_ward_letter(conn, fp, pid, day, "fosterage_report", gist, ward, flags); wrec["last_annual_day"] = day; res["letters"] += 1
+            changed = True
+        elif not wrec.get("graduated"):
+            wrec["graduated"], changed = day, True; res["graduated"] += 1
+            if is_home_p or is_host_p:
+                bk = wrec.get("best_skill") or best
+                gist = f"{_name(conn, ward)} has come of age at sixteen, trained in {bk}. Choose whether to recall the ward home, take them into service, or propose a foster-sibling match."
+                lid = _send_ward_letter(conn, fp if is_home_p else (f["home_ruler"] or ward), pid, day, "fosterage_coming_of_age", gist, ward, ["coming_of_age"])
+                res["letters"] += 1; mid = f"ward_grad:{ward}"
+                ka["ward_matters"][mid] = {"id": mid, "kind": "ward_graduation", "owner": pid, "ward_cid": ward, "foster_parent": fp,
+                                           "home_ruler": f["home_ruler"], "host_ruler": f["host_ruler"], "player_side": "home" if is_home_p else "host",
+                                           "best_skill": bk, "raised_day": day, "due_day": day + 30, "letter_id": lid, "resolved": ""}
+            else:
+                _send_ward_home(conn, ward, f["home_ruler"], f["host_ruler"], day); wrec["ended"] = day
+    if q_run > 0: meta["foster_q"], res["quarters"], changed = q_now, q_run, True
+    if changed: dp.save_state(conn, st)
+    return res
+
+def _ward_live_info(conn, ward, day):
+    r = _one(conn, "MATCH (c:Character {id: $c}) WHERE NOT coalesce(c.is_dead, false) RETURN c.dob", {"c": ward})
+    return (False, None) if not r else (True, _age_on_day(r[0], day))
+
+def _war_is_active(conn, wid):
+    if not wid or wid == "war": return False
+    return bool(_one(conn, "MATCH (w:WarNode {id: $w}) WHERE w.status IN ['herald', 'raging'] RETURN w.id", {"w": str(wid)}))
+
+def pending_ward_matters(conn, pid, day_ord=None):
+    """Structured graduation & wartime ward-hostage Matters for `pid` (Wave 2 matters.py hook)."""
+    from db import ages, dungeon
+    dp, day = _dp(), (_dp()._today(conn) if day_ord is None else int(day_ord))
+    ka, out = _kin_state(dp.load_state(conn)), []
+    def _card(mid, m, glyph, line, lede, about, ref, choices):
+        return {"id": mid, "kind": m["kind"], "source": "wards", "source_label": "Wards & fosterage", "glyph": glyph,
+                "line": line, "lede": lede, "ward_cid": m["ward_cid"], "raised_day": int(m.get("raised_day") or day),
+                "due_day": int(m.get("due_day") or 0), "about": [x for x in about if x and x != pid], "ref": ref, "choices": choices}
+    for mid, m in sorted(ka["ward_matters"].items()):
+        ward = m.get("ward_cid") or ""
+        wrec = ka["wards"].get(ward) or {}
+        if m.get("resolved") or not ward or wrec.get("ended"): continue
+        alive, age = _ward_live_info(conn, ward, day)
+        if not alive: continue
+        wname = _name(conn, ward) or "your ward"
+        if m.get("kind") == "ward_graduation" and (m.get("owner") or m.get("home_ruler")) == pid:
+            sib = _pick_foster_sibling(conn, ward, [x for x in ([m["foster_parent"], m["host_ruler"]] if m.get("player_side") == "home" else [pid]) if x])
+            rec_lbl = "Recall ward home" if m.get("player_side") == "home" else "Send ward home"
+            out.append(_card(mid, m, "seal", f"{wname} has come of age at sixteen", f"{wname} has finished fostering (trained in {m.get('best_skill') or 'courtly arts'}).",
+                             (ward, m.get("foster_parent"), m.get("home_ruler")), {**m, "foster_sibling": sib},
+                             [{"id": "recall", "label": rec_lbl, "enabled": True, "why_not": ""},
+                              {"id": "service", "label": "Take ward into service", "enabled": True, "why_not": ""},
+                              {"id": "match", "label": "Propose foster-sibling match", "enabled": bool(sib), "why_not": "" if sib else "No unmarried foster-sibling is eligible."}]))
+        elif m.get("kind") == "ward_hostage" and m.get("host_ruler") == pid and not dungeon.edge_of(conn, ward):
+            if (age is not None and age >= ages.ADULT_AGE) or not _war_is_active(conn, m.get("war_id")): continue
+            hname = _name(conn, m.get("home_ruler") or "") or "the enemy lord"
+            out.append(_card(mid, m, "keys", f"War breaks out with {hname}: fate of ward {wname}", f"{wname}, child of {hname}, sits in your keep as war begins.",
+                             (ward, m.get("home_ruler")), dict(m),
+                             [{"id": "release", "label": "Honourably send the ward home", "enabled": True, "why_not": ""},
+                              {"id": "imprison", "label": "Commit them to the cells as hostage", "enabled": True, "why_not": ""}]))
+    return out
+
+def resolve_ward_matter(conn, pid, matter_id, choice, day_ord=None):
+    """Resolve ward graduation (`recall`/`service`/`match`) or wartime hostage (`release`/`imprison`)."""
+    from db import ages, contracts, deeds, dungeon, household_roles as hr, kin, matches, virtues
+    dp = _dp(); day = dp._today(conn) if day_ord is None else int(day_ord)
+    st = dp.load_state(conn); ka = _kin_state(st); m = ka["ward_matters"].get(matter_id)
+    if not m or m.get("resolved"): return {"ok": False, "reason": "That ward matter is already settled.", "lines": []}
+    ward, wrec = m["ward_cid"], ka["wards"].setdefault(m["ward_cid"], {})
+    alive, age = _ward_live_info(conn, ward, day)
+    if not alive or wrec.get("ended"):
+        return {"ok": False, "reason": "That ward is no longer in fosterage.", "lines": []}
+    ch = {"honourable_return": "release", "cells": "imprison"}.get(str(choice or "").strip(), str(choice or "").strip())
+    if m["kind"] == "ward_graduation" and (m.get("owner") or m.get("home_ruler")) == pid:
+        if ch == "recall":
+            tr = _send_ward_home(conn, ward, m["home_ruler"], m["host_ruler"], day)
+            m["resolved"], wrec["ended"] = "recall", day; ka["recs"].pop(ward, None); dp.save_state(conn, st)
+            return {"ok": True, "choice": "recall", **tr, "lines": [f"{_name(conn, ward)} rides home."]}
+        if ch == "service":
+            grow = _one(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.gender, '')", {"c": ward})
+            role = "Lady-in-waiting" if (grow and str(grow[0]).lower().startswith("f")) else "Squire"
+            if not hr.take_into_service(conn, pid, ward, role, day=day).get("ok"): contracts._take_into_service_fallback(conn, pid, ward, role, day)
+            m["resolved"], wrec["ended"] = "service", day; ka["recs"].pop(ward, None); dp.save_state(conn, st)
+            return {"ok": True, "choice": "service", "role": role, "lines": [f"{_name(conn, ward)} enters your service as {role}."]}
+        if ch == "match":
+            sib = _pick_foster_sibling(conn, ward, [x for x in ([m["foster_parent"], m["host_ruler"]] if m.get("player_side") == "home" else [pid]) if x])
+            if not sib: return {"ok": False, "reason": "No eligible unmarried foster-sibling is available.", "lines": []}
+            cp = m["host_ruler"] if m.get("player_side") == "home" else m["home_ruler"]
+            ours, theirs = (ward, sib) if m.get("player_side") == "home" else (sib, ward)
+            res = matches.offer(conn, pid, cp, {"ours": ours, "theirs": theirs}, day, "letter")
+            if not res.get("ok"):
+                return {"ok": False, "reason": str(res.get("reason_text") or res.get("reason") or "That match cannot be proposed."), "lines": []}
+            st2 = dp.load_state(conn); ka2 = _kin_state(st2)
+            ka2["ward_matters"][matter_id]["resolved"], ka2["wards"].setdefault(ward, {})["ended"] = "match", day
+            ka2["recs"].pop(ward, None); dp.save_state(conn, st2)
+            return {"ok": True, "choice": "match", "inst_id": res.get("inst_id") or "", "sibling_cid": sib, "lines": [f"A match between {_name(conn, ward)} and {_name(conn, sib)} has been proposed."]}
+    elif m["kind"] == "ward_hostage" and m.get("host_ruler") == pid:
+        if dungeon.edge_of(conn, ward) or (age is not None and age >= ages.ADULT_AGE) or not _war_is_active(conn, m.get("war_id")):
+            return {"ok": False, "reason": "That wartime hostage dilemma is no longer active.", "lines": []}
+        if ch == "release":
+            tr = _send_ward_home(conn, ward, m["home_ruler"], pid, day)
+            did = deeds.record(conn, "prisoner_released", pid, victim_id=ward, beneficiary_ids=[m["home_ruler"]] if m.get("home_ruler") else None,
+                               minute=_minute(day), deed_id=f"deed_ward_return_{ward}_{day}", ref_id=m.get("war_id") or "", teach_doers=True) or ""
+            kg = _kg(conn); dead_set = getattr(kg, "dead", set()) or set()
+            for k in sorted((set(kin.g_parents(kg, ward)) | {ward, m.get("home_ruler") or ""}) - dead_set - {pid, ""}):
+                if not _one(conn, "MATCH (c:Character {id: $c}) WHERE NOT coalesce(c.is_dead, false) RETURN c.id", {"c": k}): continue
+                virtues.judge(conn, k, pid, shows=("Honest", "Compassionate"), betrays=(), weight=virtues.W_FIRSTHAND,
+                              why="ward_honourably_returned", deed_id=did, graced=(k in (ward, m.get("home_ruler"))))
+            m["resolved"], wrec["ended"] = "release", day; ka["recs"].pop(ward, None); dp.save_state(conn, st)
+            return {"ok": True, "choice": "release", "deed_id": did, **tr, "lines": [f"You send {_name(conn, ward)} honourably home under safe conduct."]}
+        if ch == "imprison":
+            hfort = _om()._seat_fort(conn, m["home_ruler"]) or _om()._fort_of(conn, m["home_ruler"]) or ""
+            if not dungeon.capture(conn, ward, m["host_top"], day, "war_hostage", m.get("war_id") or "", home_fort=hfort):
+                return {"ok": False, "reason": "Could not commit the ward to the cells.", "lines": []}
+            if ward in ka["recs"]: ka["recs"][ward].update({"held_war": m.get("war_id") or "war", "mode": "silent"})
+            m["resolved"] = "imprison"; dp.save_state(conn, st)
+            return {"ok": True, "choice": "imprison", "lines": [f"{_name(conn, ward)} is committed to the cells as a war hostage."]}
+    return {"ok": False, "reason": "Invalid choice or ward matter.", "lines": []}

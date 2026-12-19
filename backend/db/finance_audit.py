@@ -67,7 +67,18 @@ SKIM_MIN, SKIM_SPAN = 0.10, 0.10    # 10-20% of the coin render (review: 3-8%
 # later is seen, and the seneschal's workroom IS the counting room.
 WITNESS_ROLES = frozenset(("clerk", "chamberlain", "pantler", "butler",
                            "seneschal"))
-P_EYE = 0.25                        # each such soul, by keyed die
+LEAK_BASE, LEAK_MIN, LEAK_MAX, P_RED_HANDED = 0.14, 0.06, 0.16, 0.20
+P_EYE = LEAK_BASE
+COMMODITY_SKIM_GOODS = ("grain_sack", "flour_sack", "ale_cask", "fish_barrel")
+COMMODITY_SKIM_P, PURSE_SKIM_MIN, PURSE_SKIM_SPAN = 0.55, 0.10, 0.08
+STEWARD_ALIBIS = {"bandits": "Bandits struck the render cart on the road.",
+                  "reeve_short": "A thin harvest left the reeves short of their tale.",
+                  "spoilage": "Damp and weevil spoiled grain in the county store.",
+                  "market_price": "Soft prices cut the return on surplus stores.",
+                  "repair_overrun": "Urgent mill and barn repairs ate into the render."}
+MARSHAL_ALIBIS = {"extra_watch": "Extra watchmen were hired against road bandits.",
+                  "lost_mounts": "Lost mounts and broken harness raised the retinue bill.",
+                  "sick_pay": "Garrison sick-pay and winter quarters swelled the payroll."}
 
 AUDIT_DAYS = 7                      # an audit costs a week
 AUDIT_WINDOW_DAYS = 180             # "the last two quarters"
@@ -102,6 +113,52 @@ def _rows(conn, query, params=None):
 
 def _month_key(ctx):
     return f"{int(ctx['year']):04d}-{int(ctx['month']):02d}"
+
+
+def _intrigue_of(conn, cid):
+    if not conn or not cid: return 8
+    try:
+        from db import skills
+        return int(skills.skill_of(conn, cid, "intrigue") or 8)
+    except Exception: return 8
+
+
+def leak_chance(conn, officer_cid=""):
+    """Single keep-wide monthly leak chance (~0.10-0.14), damped by Intrigue/Stewardship."""
+    if not officer_cid: return LEAK_BASE
+    stw = int(_fe().stewardship_of(conn, officer_cid)) if conn is not None else 8
+    return max(LEAK_MIN, min(LEAK_MAX, LEAK_BASE - 0.003 * (_intrigue_of(conn, officer_cid) - 8) - 0.002 * (stw - 8)))
+
+
+def pick_alibi(office, title_id, month_key, *, kind="render_skim", county_name="", h01=_h01):
+    """Deterministic plausible cover story (alibi_key, alibi_text) for a skimming officer."""
+    table = MARSHAL_ALIBIS if office == "marshal" else STEWARD_ALIBIS
+    pool = (tuple(MARSHAL_ALIBIS) if office == "marshal"
+            else ("spoilage", "market_price") if kind == "commodity_skim"
+            else ("repair_overrun", "market_price") if kind == "purse_skim" else tuple(STEWARD_ALIBIS))
+    key = pool[int(h01(f"alibi|{office}|{kind}|{title_id}|{month_key}") * len(pool)) % len(pool)]
+    cname = str(county_name or "").replace("County of ", "").strip()
+    return key, (f"Bandits struck the {cname} render cart on the road." if key == "bandits" and cname else table[key])
+
+
+def _stamp_alibi(state, title_id, office, kind, mkey, day_ord, alibi, alibi_text, county_id=""):
+    if not isinstance(state, dict) or not title_id or not alibi: return
+    lst = state.setdefault("shortfall_alibis", {}).setdefault(str(title_id), [])
+    rec = {"mkey": str(mkey), "day": int(day_ord or 0), "office": str(office), "kind": str(kind),
+           "alibi": str(alibi), "alibi_text": str(alibi_text), "county_id": str(county_id or ""), "cracked": False}
+    lst[:] = [e for e in lst if not (isinstance(e, dict) and e.get("mkey") == rec["mkey"]
+                                     and e.get("office") == rec["office"] and e.get("kind") == rec["kind"])]
+    lst.append(rec); del lst[:-6]
+
+
+def marshal_honest_of(conn, state, title_id, marshal_cid, h01, lord_cid=""):
+    if not marshal_cid: return True
+    snap = state.setdefault("marshal", {}).get(title_id)
+    if snap is None or snap.get("cid") != marshal_cid:
+        snap = state["marshal"][title_id] = {"cid": marshal_cid}
+    if "honest" not in snap or snap.get("honest_cid") != marshal_cid or lord_cid:
+        snap["honest"], snap["honest_cid"] = bool(honest_of(conn, marshal_cid, h01, lord_cid)), marshal_cid
+    return bool(snap["honest"])
 
 
 def _traits_of(conn, cid):
@@ -297,12 +354,14 @@ def month_step(conn, state, title, ctx):
         skim = skim_for(state, title["id"], total, month_key, h01)
     if skim <= 0:
         return out
+    alibi_k, alibi_t = pick_alibi("steward", title["id"], month_key, kind="render_skim",
+                                  county_name=title.get("name") or "", h01=h01)
     out["gold_delta"] = -skim
     out["stmts"] = [("MATCH (c:Character {id: $cid}) "
                      "SET c.gold = coalesce(c.gold, 0) + $d",
                      {"cid": cid, "d": skim})]
-    out["flags"] = {"skim": {"cid": cid, "pence": skim,
-                             "month_key": month_key}}
+    out["flags"] = {"skim": {"cid": cid, "pence": skim, "month_key": month_key,
+                             "alibi": alibi_k, "alibi_text": alibi_t}}
     out["reported_render"] = total - skim
     return out
 
@@ -363,33 +422,31 @@ def _is_counting_soul(roles):
     return bool(toks & WITNESS_ROLES) or hg.role_key_of(roles) in WITNESS_ROLES
 
 
-def witnesses_for(conn, deed_id, fort_id, exclude=()):
-    """Counting-room souls of the fort who had an eye on the book, by keyed die
-    (25% each, id order). Position is read, which is fine here: this runs
-    after the month commits, in the daily pass, not in a sweep."""
-    if not fort_id:
-        return []
+def witnesses_for(conn, deed_id, fort_id, exclude=(), officer_cid=""):
+    """Single keep-wide monthly leak roll (damped by Intrigue/Stewardship, size-independent), max 1 witness."""
+    if not fort_id: return []
     from db import deed_witness
     seen = {}
-    for q in ("MATCH (c:Character)-[:LOCATED_IN]->(f:LocationNode {id: $f}) "
-              "RETURN DISTINCT c.id, c.roles",
-              "MATCH (f:LocationNode {id: $f})-[:CONTAINS*1..4]->"
-              "(n:LocationNode)<-[:LOCATED_IN]-(c:Character) "
-              "RETURN DISTINCT c.id, c.roles"):
+    for q in ("MATCH (c:Character)-[:LOCATED_IN]->(f:LocationNode {id: $f}) RETURN DISTINCT c.id, c.roles",
+              "MATCH (f:LocationNode {id: $f})-[:CONTAINS*1..4]->(n:LocationNode)<-[:LOCATED_IN]-(c:Character) RETURN DISTINCT c.id, c.roles"):
         try:
-            for r in _rows(conn, q, {"f": fort_id}):
-                seen[r[0]] = r[1]
-        except Exception:
-            continue
-    out = []
-    for cid in sorted(seen):
-        if cid in exclude or not _is_counting_soul(seen[cid]):
-            continue
-        if not deed_witness.is_alive(conn, cid):
-            continue
-        if _h01(f"skimwit|{deed_id}|{cid}") < P_EYE:
-            out.append(cid)
-    return out
+            for r in _rows(conn, q, {"f": fort_id}): seen[r[0]] = r[1]
+        except Exception: continue
+    elig = [c for c in sorted(seen) if c not in exclude and _is_counting_soul(seen[c]) and deed_witness.is_alive(conn, c)]
+    if not elig or _h01(f"skim_leak|{deed_id}") >= leak_chance(conn, officer_cid): return []
+    return [elig[int(_h01(f"skim_pick|{deed_id}") * len(elig)) % len(elig)]]
+
+
+def _surface_unknown_shortfall(conn, did, witness_cid, lord_cid, day_ord, minute, alibi_k, alibi_t):
+    from db import deeds
+    deeds.learn(conn, lord_cid, did, "told_unknown", minute, source=witness_cid, queue=False)
+    try:
+        from db import justice_engine as je
+        je.configure(conn)
+        cid_case = (je.open_inquiry(conn, did, opened_by=witness_cid or "", minute=minute) or {}).get("case_id") or ""
+        if cid_case and alibi_k:
+            je.add_findings(conn, cid_case, [{"k": "alibi", "c": [], "r": str(alibi_k), "by": str(witness_cid or ""), "d": int(day_ord), "t": str(alibi_t or "")[:40]}])
+    except Exception as exc: print(f"[audit] unknown shortfall inquiry skipped ({did}): {exc}")
 
 
 def chest_means(conn, title_id, ruler_cid=""):
@@ -458,56 +515,163 @@ def _lay_month_trail(conn, state, title_id, flag, day_ord, lord_cid, steward, di
                    minute=minute, means=chest_means(conn, title_id, lord_cid), record=record)
 
 
-def record_skim_deed(conn, state, title_id, flag, day_ord, lord_cid, fort_id,
-                     county_id, is_player=False):
-    """Record the month's skim as an `embezzlement` deed — AFTER the month's
-    commit. Idempotent: the id is deterministic, so a replay finds the deed and
-    adds nothing. The witnesses are learned with queue=False and resolved
-    here, the off-screen engine's own pattern (off_screen_engine._act_on):
-    deeds.record(witnesses=...) would learn them with the player-bubble queue,
-    which resolves nobody overnight. A witness who has already learned it (a
-    replay) is not asked again. Returns the deed id (None if the record door
-    declined)."""
+def record_skim_deed(conn, state, title_id, flag, day_ord, lord_cid, fort_id, county_id, is_player=False):
+    """Record a Steward/Marshal skim deed post-commit (idempotent), alibi, hidden tally, and single-roll leak."""
     from db import deeds, deed_witness
-    steward = flag["cid"]
-    month_key = flag["month_key"]
+    steward, month_key = flag["cid"], flag["month_key"]
+    office, kind = str(flag.get("office") or "steward"), str(flag.get("kind") or "render_skim")
     minute = int(day_ord) * 1440 + 600
-    # The title rides in the id: one steward may keep two treasuries in a
-    # month, and each skim is its own deed.
-    deed_id = f"deed_embezzlement_{steward}_{title_id}_{month_key}"
-    did = deeds.record(
-        conn, "embezzlement", steward, victim_id=lord_cid,
-        ref_id=f"treasury_{title_id}", facts=[f"pence:{int(flag['pence'])}"],
-        origin="overnight", place_id=_counting_room(conn, fort_id),
-        fort_id=fort_id or "", county_id=county_id or "", minute=minute,
-        deed_id=deed_id)
-    if not did:
-        return None
+    alibi_k, alibi_t = (flag.get("alibi") or "", flag.get("alibi_text") or "")
+    if not alibi_k: alibi_k, alibi_t = pick_alibi(office, title_id, month_key, kind=kind)
+    _stamp_alibi(state, title_id, office, kind, month_key, day_ord, alibi_k, alibi_t, county_id=county_id)
+    if office == "marshal" and kind in ("wage_skim", "purse_skim") and isinstance(state, dict):
+        disc = state.setdefault("muster_discrepancy", {}).setdefault(str(title_id), [])
+        real_w, skim_w = int(flag.get("real_d") or flag.get("real_coin") or 0), int(flag["pence"])
+        prev = next((e for e in disc if isinstance(e, dict) and e.get("mkey") == month_key), None)
+        merged = ({"mkey": month_key, "real_d": int(prev.get("real_d") or 0) + real_w,
+                   "billed_d": int(prev.get("billed_d") or 0) + real_w + skim_w,
+                   "ghost_d": int(prev.get("ghost_d") or 0) + skim_w, "alibi": prev.get("alibi") or alibi_k}
+                  if (prev and kind == "purse_skim")
+                  else {"mkey": month_key, "real_d": real_w, "billed_d": real_w + skim_w, "ghost_d": skim_w, "alibi": alibi_k})
+        disc[:] = [e for e in disc if not (isinstance(e, dict) and e.get("mkey") == month_key)] + [merged]
+        del disc[:-6]
+    ref_id = str(flag.get("ref_id") or (f"garrison_{title_id}" if office == "marshal" else f"treasury_{title_id}"))
+    deed_id = str(flag.get("deed_id") or f"deed_embezzlement_{steward}_{title_id}_{month_key}{'' if kind == 'render_skim' else '_' + kind.split('_')[0]}")
+    facts = [f"pence:{int(flag['pence'])}", f"alibi:{alibi_k}"] + ([f"good:{flag['good']}"] if flag.get("good") else [])
+    did = deeds.record(conn, "embezzlement", steward, victim_id=lord_cid, ref_id=ref_id, facts=facts, origin="overnight",
+                       place_id=_counting_room(conn, fort_id), fort_id=fort_id or "", county_id=county_id or "", minute=minute, deed_id=deed_id)
+    if not did: return None
     try:
         from db import cooked_books
         skim_d = int(flag["pence"])
-        real_d = (int(flag["real_coin"]) if flag.get("real_coin") is not None
-                  else int(flag["real_d"]) if flag.get("real_d") is not None
-                  else skim_d)
-        cooked_books.record_hidden_tally(
-            conn, title_id, steward, month_key, real_d,
-            max(0, real_d - skim_d), skim_d, day_ord, fort_id=fort_id or "")
-    except Exception as exc:
-        print(f"[audit] hidden tally skipped ({title_id}): {exc}")
-    if is_player:
-        try:
-            _lay_month_trail(conn, state, title_id, flag, day_ord, lord_cid, steward, did,
-                             fort_id, county_id, minute)
-        except Exception as exc:
-            print(f"[audit] skim trail skipped ({title_id}): {exc}")
-    for w in witnesses_for(conn, did, fort_id, exclude={steward, lord_cid}):
-        if not deeds.learn(conn, w, did, "saw", minute, queue=False):
-            continue
-        try:
-            deed_witness.resolve(conn, w, did, minute)
-        except Exception as exc:
-            print(f"[audit] witness {w} of {did} skipped: {exc}")
+        real_d = int(flag["real_coin"]) if flag.get("real_coin") is not None else int(flag.get("real_d") if flag.get("real_d") is not None else skim_d)
+        rep_d = int(flag["reported_d"]) if flag.get("reported_d") is not None else max(0, real_d - skim_d)
+        cooked_books.record_hidden_tally(conn, title_id, steward, month_key, real_d, rep_d, skim_d, day_ord,
+                                         fort_id=fort_id or "", alibi=alibi_k, alibi_text=alibi_t, kind=kind,
+                                         office=office, entry_key=str(flag.get("seq") or "") if kind == "purse_skim" else "")
+    except Exception as exc: print(f"[audit] hidden tally skipped ({title_id}): {exc}")
+    if is_player and kind == "render_skim":
+        try: _lay_month_trail(conn, state, title_id, flag, day_ord, lord_cid, steward, did, fort_id, county_id, minute)
+        except Exception as exc: print(f"[audit] skim trail skipped ({title_id}): {exc}")
+    for w in witnesses_for(conn, did, fort_id, exclude={steward, lord_cid}, officer_cid=steward):
+        red = _h01(f"skim_redhanded|{did}|{w}") < P_RED_HANDED
+        if not deeds.learn(conn, w, did, "saw" if red else "saw_unknown", minute, queue=False): continue
+        if red:
+            try: deed_witness.resolve(conn, w, did, minute)
+            except Exception as exc: print(f"[audit] witness {w} of {did} skipped: {exc}")
+        elif is_player and lord_cid: _surface_unknown_shortfall(conn, did, w, lord_cid, day_ord, minute, alibi_k, alibi_t)
     return did
+
+
+def plan_commodity_skim(conn, state, econ, title, fort_id, county_id, mkey, d_ord, h01, folk_taken=None, *, force=False):
+    """Dishonest Steward diverts surplus store/barn food/ale and pockets conserved market proceeds."""
+    tid, snap = title.get("id") or "", (state.get("steward") or {}).get(title.get("id") or "") or {}
+    cid, lord = snap.get("cid") or "", title.get("holder") or title.get("holder_cid") or ""
+    if not (cid and tid and county_id and isinstance(econ, dict)) or cid == lord or snap.get("honest", True) or snap.get("honest_cid") != cid: return None
+    if not force and ((title.get("is_player") and in_quiet_week(d_ord) and quiet_seat(conn, d_ord)[0] == tid) or h01(f"comm_skim|{tid}|{mkey}") >= COMMODITY_SKIM_P): return None
+    from db import econ as _ec, econ_catalog as _ecat
+    c_rec = (econ.get("counties") or {}).get(county_id)
+    if not isinstance(c_rec, dict) or _ec.is_siege_cut(econ, county_id) or c_rec.get("comm_skim_mk") == mkey: return None
+    avail_folk = max(0, int(c_rec.get("folk_d") or 0) - int((folk_taken or {}).get(county_id, 0)) - _ec.folk_reserve(econ, county_id))
+    if avail_folk <= 0: return None
+    stock, cands = c_rec.get("stock") or {}, []
+    if _ec.band_of(econ, county_id) in (_ecat.BAND_PLENTY, _ecat.BAND_ENOUGH):
+        cands = [(g, min(6.0, round(float(stock.get(g, 0.0) or 0.0) * 0.12, 2)), False) for g in COMMODITY_SKIM_GOODS if float(stock.get(g, 0.0) or 0.0) >= 6.0]
+    if not cands and fort_id and not _ec.is_fort_besieged(econ, fort_id) and _ec.barn_food_pd(econ, fort_id) >= 400:
+        barn = _ec.barn(econ, fort_id)
+        cands = [(g, min(4.0, round(float(barn.get(g, 0.0) or 0.0) * 0.12, 2)), True) for g in COMMODITY_SKIM_GOODS if float(barn.get(g, 0.0) or 0.0) >= 4.0]
+    if not cands: return None
+    good, want_u, from_barn = cands[int(h01(f"comm_good|{tid}|{mkey}") * len(cands)) % len(cands)]
+    price = max(1, int(_ec.price_d(econ, county_id, good)))
+    max_u = round(min(want_u, avail_folk // price), 2)
+    taken = (_ec.barn_take(econ, fort_id, good, max_u) if from_barn else _ec.take(econ, county_id, good, max_u)) if max_u >= 1.0 else 0.0
+    if taken < 1.0: return None
+    sale_d = min(avail_folk, max(1, int(round(taken * price))))
+    alibi_k, alibi_t = pick_alibi("steward", tid, mkey, kind="commodity_skim", county_name=title.get("name") or "", h01=h01)
+    return {"cid": cid, "pence": sale_d, "month_key": mkey, "good": good, "units": round(taken, 2), "from_barn": from_barn,
+            "county_id": county_id, "alibi": alibi_k, "alibi_text": alibi_t, "kind": "commodity_skim", "office": "steward", "real_coin": sale_d, "reported_d": 0}
+
+
+def record_discretionary_skim(conn, state, title_id, officer_cid, office, outlay_d, skim_d, day_ord, *,
+                              fort_id="", county_id="", lord_cid="", seq=0, h01=_h01):
+    """Post-transfer deed, alibi & hidden-tally recording for a discretionary purse skim."""
+    outlay_i, skim_i = max(0, int(outlay_d or 0)), max(0, int(skim_d or 0))
+    if not (title_id and officer_cid) or skim_i <= 0 or officer_cid == lord_cid:
+        return {"alibi": "", "alibi_text": "", "deed_id": None}
+    import datetime as _dt
+    d = _dt.date.fromordinal(max(1, int(day_ord or 1)))
+    mkey = f"{d.year:04d}-{d.month:02d}"
+    alibi_k, alibi_t = pick_alibi(office, title_id, mkey, kind="purse_skim", h01=h01)
+    did_sfx = f"_{int(seq)}" if seq else ""
+    flag = {"cid": officer_cid, "pence": skim_i, "month_key": mkey, "alibi": alibi_k, "alibi_text": alibi_t,
+            "kind": "purse_skim", "office": office, "real_coin": outlay_i, "reported_d": max(0, outlay_i - skim_i),
+            "seq": int(seq or 0),
+            "deed_id": f"deed_embezzlement_{officer_cid}_{title_id}_{mkey}_{int(day_ord)}_purse{did_sfx}"}
+    did = record_skim_deed(conn, state, title_id, flag, day_ord, lord_cid or "", fort_id, county_id,
+                           is_player=bool(lord_cid and _is_player_cid(conn, lord_cid)))
+    return {"alibi": alibi_k, "alibi_text": alibi_t, "deed_id": did}
+
+
+def skim_discretionary_purse(conn, state, title_id, officer_cid, office, outlay_d, day_ord, *,
+                             fort_id="", county_id="", lord_cid="", execute=False, seq=0, record=True, h01=_h01):
+    """Dishonest officer skims 10-18% of a discretionary outlay (coin-conserved: net + skim == outlay)."""
+    outlay_i = max(0, int(outlay_d or 0))
+    res = {"skimmed_d": 0, "net_outlay_d": outlay_i, "alibi": "", "alibi_text": "", "deed_id": None}
+    if not (title_id and officer_cid) or outlay_i < 10 or officer_cid == lord_cid: return res
+    hon = (marshal_honest_of(conn, state, title_id, officer_cid, h01, lord_cid=lord_cid) if office == "marshal"
+           else snapshot_honesty(conn, state, title_id, officer_cid, h01, lord_cid=lord_cid) if office == "steward" else honest_of(conn, officer_cid, h01, lord_cid))
+    if hon: return res
+    key_sfx = f"|{int(seq)}" if seq else ""
+    skim_d = max(1, min(outlay_i - 1, int(outlay_i * (PURSE_SKIM_MIN + PURSE_SKIM_SPAN * h01(f"purse_skim|{title_id}|{officer_cid}|{day_ord}{key_sfx}")))))
+    if execute:
+        from db import purse
+        skim_d = int(purse.transfer(conn, (purse.TITLE, title_id), (purse.CHAR, officer_cid), skim_d, "Office purse disbursement",
+                                    key=f"purse_skim|{title_id}|{officer_cid}|{day_ord}{key_sfx}", day_ord=day_ord) or 0)
+        if skim_d <= 0: return res
+    rec = (record_discretionary_skim(conn, state, title_id, officer_cid, office, outlay_i, skim_d, day_ord,
+                                     fort_id=fort_id, county_id=county_id, lord_cid=lord_cid, seq=seq, h01=h01)
+           if record else {"alibi": "", "alibi_text": "", "deed_id": None})
+    return {"skimmed_d": skim_d, "net_outlay_d": outlay_i - skim_d, "alibi": rec["alibi"],
+            "alibi_text": rec["alibi_text"], "deed_id": rec["deed_id"]}
+
+
+def cross_check_alibi(conn, state, title_id, checker_cid, day_ord, *, method="circuit_eyre", county_id="", econ_st=None):
+    """Cross-check uncracked officer alibis via Reeve receipts, bandit memories, or Muster Roll."""
+    from db import deeds, render_ride as rr, carts as _carts, justice_engine as je
+    receipts, minute, checked, cracked = rr.reeve_receipts(state, county_id), int(day_ord) * 1440 + 600, 0, []
+    for ent in (state.get("shortfall_alibis") or {}).get(str(title_id)) or []:
+        if not isinstance(ent, dict) or ent.get("cracked") or (county_id and ent.get("county_id") and ent["county_id"] != county_id): continue
+        mkey, alibi, office = ent.get("mkey") or "", ent.get("alibi") or "", ent.get("office") or "steward"
+        checked += 1
+        if alibi == "bandits" and method in ("circuit_eyre", "reeve_receipts", "carter_word"):
+            any_rob = any(h.get("mkey") == mkey and int(h.get("robbed_d") or 0) > 0 for r in receipts.values() for h in (r.get("history") or ()))
+            contra = not any_rob and not any(rr.has_bandit_memory(conn, r.get("by") or "", mkey) for r in receipts.values()) and not _carts.has_cart_bandit_memory(conn, econ_st, ent.get("county_id") or county_id, mkey)
+        elif alibi == "reeve_short" and method in ("circuit_eyre", "reeve_receipts"):
+            contra = sum(int(h.get("delivered_d") or 0) for r in receipts.values() for h in (r.get("history") or ()) if h.get("mkey") == mkey) > 0
+        elif alibi in ("spoilage", "market_price", "repair_overrun") and method in ("circuit_eyre", "carter_word", "market_warden"): contra = True
+        elif office == "marshal" and method in ("muster_roll", "circuit_eyre"):
+            contra = (ent.get("kind") == "purse_skim"
+                      or any(d.get("mkey") == mkey and int(d.get("ghost_d") or 0) > 0
+                             for d in ((state.get("muster_discrepancy") or {}).get(str(title_id)) or [])))
+        else: contra = False
+        if not contra: continue
+        refs = [f"garrison_{title_id}"] if office == "marshal" else [f"treasury_{title_id}"]
+        found_dids = [(d, a) for d, a in _rows(conn, "MATCH (s:Character)-[:INVOLVED_IN {role: 'actor'}]->(d:Deed {kind: 'embezzlement'}) WHERE d.ref_id IN $refs AND d.id CONTAINS $mk RETURN d.id, s.id ORDER BY d.id", {"refs": refs, "mk": mkey})]
+        if not found_dids: continue
+        ent.update({"cracked": True, "cracked_by": str(checker_cid or ""), "cracked_day": int(day_ord)})
+        for did, actor in found_dids:
+            if checker_cid and checker_cid != actor:
+                had = deeds.via_of(conn, checker_cid, did)
+                if not had: deeds.learn(conn, checker_cid, did, "evidence", minute, queue=False)
+                elif had not in ("saw", "did", "evidence"): deeds.set_via(conn, checker_cid, did, "evidence")
+            try:
+                je.configure(conn)
+                inq = je.open_inquiry(conn, did, investigator_cid=checker_cid or "", opened_by=checker_cid or "", minute=minute)
+                if (inq or {}).get("case_id"):
+                    je.add_findings(conn, inq["case_id"], [{"k": "record", "c": [actor], "r": f"alibi_cracked:{alibi}:{mkey}", "by": str(checker_cid or ""), "d": int(day_ord)}])
+            except Exception as exc: print(f"[audit] alibi crack case link skipped ({did}): {exc}")
+        cracked.append({"mkey": mkey, "alibi": alibi, "office": office, "deed_ids": [d for d, _ in found_dids], "method": method})
+    return {"ok": True, "checked": checked, "cracked": cracked}
 
 
 # ---------------------------------------------------------------------------
@@ -562,18 +726,18 @@ def audit_odds(auditor_stw, steward_stw, fond, support_mod=0, suspect=False):
     return margin, p
 
 
-def skim_deeds_of(conn, steward_cid, title_id, cutoff_minute):
-    """The steward's embezzlement deeds of this treasury since `cutoff` —
-    [(deed_id, pence)], oldest first. A DEDICATED query: deeds.deeds_of is
-    LIMIT 12 and unfiltered, and would silently drop the old skims."""
+def skim_deeds_of(conn, steward_cid, title_id, cutoff_minute, *, ref_prefix="treasury_"):
+    """The officer's embezzlement deeds of this title since `cutoff` — [(deed_id, pence)].
+    `ref_prefix=None` matches both treasury_ and garrison_ ref_ids."""
+    refs = ([f"treasury_{title_id}", f"garrison_{title_id}"]
+            if ref_prefix is None else [f"{ref_prefix}{title_id}"])
     out = []
     for did, facts in _rows(
             conn, "MATCH (s:Character {id: $s})-[:INVOLVED_IN {role: 'actor'}]"
                   "->(d:Deed {kind: 'embezzlement'}) "
-                  "WHERE d.minute >= $cutoff AND d.ref_id = $ref "
+                  "WHERE d.minute >= $cutoff AND d.ref_id IN $refs "
                   "RETURN d.id, d.facts ORDER BY d.minute, d.id",
-            {"s": steward_cid, "cutoff": int(cutoff_minute),
-             "ref": f"treasury_{title_id}"}):
+            {"s": steward_cid, "cutoff": int(cutoff_minute), "refs": refs}):
         out.append((did, _pence_of(facts)))
     return out
 
@@ -840,8 +1004,9 @@ def view(conn, state, title):
     lord = title.get("holder_cid") or ""
     if lord:
         for (facts,) in _rows(
-                conn, "MATCH (c:Character {id: $l})-[:KNOWS_DEED]->"
+                conn, "MATCH (c:Character {id: $l})-[k:KNOWS_DEED]->"
                       "(d:Deed {kind: 'embezzlement'}) WHERE d.ref_id = $ref "
+                      "AND NOT k.via IN ['saw_unknown', 'told_unknown', 'pieced_unknown'] "
                       "RETURN d.facts ORDER BY d.id",
                 {"l": lord, "ref": f"treasury_{tid}"}):
             found_pence += _pence_of(facts)

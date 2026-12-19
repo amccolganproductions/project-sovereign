@@ -6,6 +6,7 @@ import { fmtLSD } from '../core/money';
 import { DEMAND_STATE, blackmailPrices, type BlackmailRecord } from '../net/intrigue';
 import { FolioWindow, cap, cleanStyle, dateText, days, esc, faceSlot, ico, sentence, type InfoCard } from './folioWindow';
 import { deedRowHtml, type DeedRowView } from './deedRow';
+import { openAnswerByLetter } from './orderByLetter';
 
 /**
  * THE INTRIGUE BOOK (Epic C phase C5) — the lord's own plots, and every plot
@@ -1762,8 +1763,12 @@ export class IntriguePanel extends FolioWindow {
         if (d.id) this.links.rulers?.(d.id);
         break;
       case 'spy-recall':
-        if (!this.armed(el, 'Again to call the agent home')) break;
-        void this.spyAct(`spy:${d.id}`, { action: 'stand_down_spy', agent_id: d.id ?? '' }, 'Word to come home rides to the agent; until it arrives, the agent stays.');
+        if (!d.id) break;
+        void openAnswerByLetter({ source: 'spy_stand_down', ref_id: d.id, choice: 'stand_down' },
+          () => this.spyAct(`spy:${d.id}`, { action: 'stand_down_spy', agent_id: d.id ?? '' }, 'Word to come home rides to the agent; until it arrives, the agent stays.'),
+          () => { void this.loadSpies(); },
+          { base: this.api?.base, line: 'Standing down your agent', label: 'Call the agent home',
+            onError: (why) => { this.notes.set(`spy:${d.id}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         break;
       case 'inf-dismiss':
         if (!this.armed(el, 'Again to let the informer go')) break;
@@ -1785,18 +1790,24 @@ export class IntriguePanel extends FolioWindow {
       case 'kin-send': {
         const a = this.kinAsk;
         if (!a || a.cid !== d.cid || !a.task) break;
-        if (a.mode === 'spy_work' && !this.armed(el, 'Again: ask them to spy')) break;
         const body = a.answer
           ? { action: 'continue_kin_task', kin_cid: a.cid, continue_task: false, task: a.task }
           : { action: 'ask_kin_abroad', kin_cid: a.cid, mode: a.mode, task: a.task };
-        void this.spyAct(`kin:${a.cid}`, body, 'Your request rides to them.').then(() => {
-          if (this.notes.get(`kin:${a.cid}`)?.ok) this.kinAsk = null;
-          this.paintRight();
-        });
+        void openAnswerByLetter({ source: a.answer ? 'kin_continue' : 'kin_ask', ref_id: a.cid, choice: a.task, target_cid: a.cid,
+            args: a.answer ? { continue_task: false, task: a.task } : { mode: a.mode, task: a.task } },
+          () => this.spyAct(`kin:${a.cid}`, body, 'Your request rides to them.').then(() => { if (this.notes.get(`kin:${a.cid}`)?.ok) this.kinAsk = null; this.paintRight(); }),
+          () => { this.kinAsk = null; void this.loadSpies(); },
+          { base: this.api?.base, label: a.task.replace(/_/g, ' '),
+            onError: (why) => { this.notes.set(`kin:${a.cid}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         break;
       }
       case 'kin-continue':
-        void this.spyAct(`kin:${d.cid}`, { action: 'continue_kin_task', kin_cid: d.cid ?? '', continue_task: true }, 'Your answer rides to them.');
+        if (!d.cid) break;
+        void openAnswerByLetter({ source: 'kin_continue', ref_id: d.cid, choice: 'continue', target_cid: d.cid, args: { continue_task: true } },
+          () => this.spyAct(`kin:${d.cid}`, { action: 'continue_kin_task', kin_cid: d.cid ?? '', continue_task: true }, 'Your answer rides to them.'),
+          () => { void this.loadSpies(); },
+          { base: this.api?.base, label: 'Go on with it',
+            onError: (why) => { this.notes.set(`kin:${d.cid}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         break;
       case 'fold': {
         const k = d.key ?? '';
@@ -1861,8 +1872,11 @@ export class IntriguePanel extends FolioWindow {
               : 'You are out of it.').then(() => this.load());
         break;
       case 'answer':
-        if (!this.armed(el, d.choice === 'report' ? 'Again: inform on them' : 'Again to answer')) break;
-        void this.answer(d.id ?? '', d.choice ?? '');
+        if (!d.id || !d.choice) break;
+        void openAnswerByLetter({ source: 'intrigue', ref_id: d.id, choice: d.choice },
+          () => this.answer(d.id!, d.choice!), () => { void this.load(d.id || null); },
+          { base: this.api?.base, line: 'The scheme they sound you out on', label: el.textContent?.trim() || d.choice,
+            onError: (why) => { this.notes.set(`inv:${d.id}`, { text: sentence(why), ok: false }); this.paintRight(); } });
         break;
       case 'start':
         if (!this.armed(el, 'Again to begin it')) break;

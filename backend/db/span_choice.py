@@ -296,6 +296,7 @@ def _kin_sets(conn, cid):
         "MATCH (b:Character)-[:IS_CHILD_OF]->(a:Character {id: $id}) RETURN b.id ORDER BY b.id",
         "MATCH (a:Character {id: $id})-[:IS_PARENT_OF]->(b:Character) RETURN b.id ORDER BY b.id",
         "MATCH (a:Character {id: $id})-[:IS_CHILD_OF]->(p:Character)<-[:IS_CHILD_OF]-(b:Character) RETURN b.id ORDER BY b.id",
+        "MATCH (p:Character)-[:IS_PARENT_OF]->(a:Character {id: $id}) MATCH (p)-[:IS_PARENT_OF]->(b:Character) RETURN b.id ORDER BY b.id",
     )
     for q in blood_queries:
         try:
@@ -731,10 +732,12 @@ def menu_for(conn, cid, span=None, *, league_cids=None, lord_id=None):
             "RETURN c.id, c.name, c.roles, c.gender, c.dob, "
             "coalesce(c.is_noble, false), coalesce(c.is_dead, false), "
             "coalesce(c.is_placeholder, false), "
-            "coalesce(c.council_of, ''), coalesce(c.serves_cid, '') ORDER BY c.id",
+            "coalesce(c.council_of, ''), coalesce(c.serves_cid, ''), "
+            "coalesce(c.visible_traits, []), coalesce(c.hidden_traits, []) ORDER BY c.id",
             {"ids": sorted(cand_ids)},
         ):
-            c_id, c_name, c_roles, c_gender, c_dob, c_noble, c_dead, c_ph, c_council, c_serves = r
+            (c_id, c_name, c_roles, c_gender, c_dob, c_noble, c_dead,
+             c_ph, c_council, c_serves, c_vis, c_hid) = r
             roles_list = list(c_roles or [])
             r_m = roster_by_cid.get(c_id) or {}
             rk = r_m.get("role_key") or _role_key_of(roles_list)
@@ -761,6 +764,8 @@ def menu_for(conn, cid, span=None, *, league_cids=None, lord_id=None):
                 "is_placeholder": bool(c_ph),
                 "council_of": c_council or "",
                 "serves_cid": c_serves or "",
+                "visible_traits": list(c_vis or []),
+                "hidden_traits": list(c_hid or []),
             }
 
     me_info = char_info.get(cid) or {
@@ -768,6 +773,7 @@ def menu_for(conn, cid, span=None, *, league_cids=None, lord_id=None):
         "gender": "", "dob": None, "true_age": None, "age": None,
         "is_noble": False, "is_dead": False, "is_placeholder": False,
         "council_of": "", "serves_cid": "",
+        "visible_traits": [], "hidden_traits": [],
     }
     my_role_key = me_info.get("role_key")
     my_is_minor = (me_info.get("true_age") is None or ages.is_romance_minor(me_info.get("true_age")))
@@ -892,15 +898,27 @@ def menu_for(conn, cid, span=None, *, league_cids=None, lord_id=None):
     )
     win_favour_people = [_PersonTuple((tid, known_names[tid])) for tid in win_favour_cands[:6]]
 
-    # 3. flirt: adults the soul's ATTRACTION_TO is >= 20 for (the lord included, when >= 20).
+    # 3. flirt: non-kin adults at attraction >= 20; adult blood kin (never minors)
+    #    at attraction > 60 normally, or >= 20 when actor is Lustful or Deviant.
+    _my_traits = {
+        str(t or "").split("(", 1)[0].strip().lower()
+        for t in (list(me_info.get("visible_traits") or ())
+                  + list(me_info.get("hidden_traits") or ()))
+        if t
+    }
+    _kin_flirt_relaxed = bool(_my_traits & {"lustful", "deviant"})
     flirt_cands = []
     if not my_is_minor:
         for tid in known_ids:
-            if tid in barred_romance or tid in blood_kin_ids:
+            if tid in barred_romance:
                 continue
             if (char_info[tid].get("true_age") is None or ages.is_romance_minor(char_info[tid].get("true_age"))):
                 continue
-            if int(attraction_by_cid.get(tid, 0)) >= 20:
+            _att_f = int(attraction_by_cid.get(tid, 0))
+            if tid in blood_kin_ids:
+                if (_att_f >= 20) if _kin_flirt_relaxed else (_att_f > 60):
+                    flirt_cands.append(tid)
+            elif _att_f >= 20:
                 flirt_cands.append(tid)
         flirt_cands.sort(
             key=lambda tid: (

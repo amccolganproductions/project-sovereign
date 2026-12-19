@@ -1055,12 +1055,15 @@ def scene_prompt_block(scene, player, npc=None, include_time=True):
     res_names = [r["name"] for r in scene["residents"]]
     slp_names = [f"infant {s['name']}" if s.get("infant") else s["name"]
                  for s in scene["room_sleepers"]]
+    from db import prompt_hygiene as _ph_sc
+    _is_hall_room = _ph_sc.is_public_hall_room(
+        scene.get("room_role"), scene.get("room_name"))
     if scene["is_public_building"]:
         lines.append(ddx.DYN_SCENE_PUBLIC)
     elif res_names and not _masked:
         lines.append(ddx.fill(ddx.DYN_SCENE_PRIVATE_HOME,
                               names=', '.join(res_names[:6])))
-        if slp_names and scene.get("room_role") == "hall":
+        if slp_names and _is_hall_room:
             lines.append(ddx.fill(ddx.DYN_SCENE_SLEEP_HALL,
                                   names=', '.join(slp_names[:4])))
         elif slp_names:
@@ -1071,7 +1074,7 @@ def scene_prompt_block(scene, player, npc=None, include_time=True):
 
     if npc is not None:
         if any(r["id"] == npc["id"] for r in scene["residents"]):
-            if any(s["id"] == npc["id"] for s in scene["room_sleepers"]) and scene.get("room_role") == "hall":
+            if any(s["id"] == npc["id"] for s in scene["room_sleepers"]) and _is_hall_room:
                 lines.append(ddx.fill(ddx.DYN_SCENE_YOU_HALL, npc=npc['name']))
             elif any(s["id"] == npc["id"] for s in scene["room_sleepers"]):
                 lines.append(ddx.fill(ddx.DYN_SCENE_YOU_BEDCHAMBER, npc=npc['name']))

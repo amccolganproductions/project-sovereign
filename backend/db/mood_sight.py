@@ -18,6 +18,7 @@ SIGHTS = {
     "disgust": "looking disgusted",
     "flirty": "lingering warmly",
     "uneasy": "looking uneasy",
+    "ashamed": "looking ashamed",
 }
 
 _FAMILY = {

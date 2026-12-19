@@ -204,6 +204,11 @@ LETTER_PURPOSES = {
     "smuggled_plea": "a secret plea smuggled out of captivity by a prisoner: written in haste and "
                      "urgency to kin, a liege, or an ally, conveying what the facts below state "
                      "about their plight and captor, and appealing for ransom, rescue, or word",
+    # Living Council: Chancellor eve/morning check when no business stands on the agenda
+    "council_check": "the chancellor's brief letter to the lord before a scheduled council sitting "
+                     "when no business or fresh reports stand on the agenda: stating plainly that "
+                     "nothing waits for the table and asking whether to stand the sitting down or "
+                     "hold it anyway",
 }
 
 _NEWS_LETTER_SYS = (
@@ -323,20 +328,78 @@ def _is_female_lord(conn, cid):
         return False
 
 
-def polish_lord_text(conn, text, viewer=None):
-    """Normalize player-facing wording: replace literal "the player's service"
-    and fix male-only lord pronouns ("in his absence", "waiting for him") for
-    a female ruler."""
+_GENERIC_PLACE_WORDS = frozenset({
+    "keep", "castle", "town", "village", "city", "hall", "manor", "fort", "hamlet",
+    "market", "church", "cathedral", "abbey", "priory", "mill", "inn", "mine", "gate", "port", "harbour",
+})
+_PLACE_FOLLOW_WORDS = (
+    "in|at|on|of|to|from|for|by|with|near|under|over|between|and|or|but|as|than|that|which|who|where|when|"
+    "while|until|before|after|since|was|were|is|are|has|have|had|will|would|may|might|can|could|must|shall|"
+    "should|stands|lies|sits|holds|keeps|fell|rose|burned"
+)
+_DBL_THE_RE = re.compile(r"\b([Tt]he)\s+the\b")
+_INFORMANT_KINDS = frozenset({"spymaster_find", "plot_report", "carrier_report", "inquire", "look_into", "cell_whisper"})
+_INFORMANT_JOURNAL_TMPLS = (
+    "{who} brought me word: {body}",
+    "{who} brought me word in private: {body}",
+    "{who} brought me word of what was uncovered: {body}",
+)
+_INFORMANT_SPAN_TMPLS = (
+    "{who} brings you word: {body}",
+    "{who} brings you word in confidence: {body}",
+    "{who} brings you word of what was found: {body}",
+)
+
+
+def _format_report_line(who, body, kind, key, *, span=False):
+    who_s = f"{who[:1].upper()}{who[1:]}" if who else "Someone"
+    if kind in _INFORMANT_KINDS:
+        tmpls = _INFORMANT_SPAN_TMPLS if span else _INFORMANT_JOURNAL_TMPLS
+        return tmpls[_crc(f"report|{kind}|{key}") % len(tmpls)].format(who=who_s, body=body)
+    return f"{who_s} {'brings you' if span else 'brought me'} word: {body}"
+
+
+def _proper_place_re(conn):
+    if conn is None: return None
+    gen = None
+    try:
+        import kuzu_stmt_cache as _ksc
+        if _ksc._installed[0] and not _ksc.in_transaction(conn):
+            gen = _ksc.loc_topo_gen()
+            hit = conn.__dict__.get("_sov_proper_place_re")
+            if hit is not None and hit[0] == gen: return hit[1]
+    except Exception: gen = None
+    try:
+        names = sorted({str(r[0]).strip() for r in _rows(
+            conn, "MATCH (l:LocationNode) WHERE l.type IN ['Settlement', 'Village', 'Fortification', 'Hamlet'] RETURN l.name") if r and r[0]}, key=len, reverse=True)
+    except Exception: return None
+    proper = [n for n in names if len(n) >= 3 and n[0].isupper() and not n.lower().startswith("the ") and n.lower() not in _GENERIC_PLACE_WORDS]
+    pat = re.compile(r"(?<![A-Za-z])(?i:the)\s+(" + "|".join(re.escape(n) for n in proper) + r")(?=$|[^A-Za-z\s]|\s+(?:" + _PLACE_FOLLOW_WORDS + r")\b)") if proper else None
+    if gen is not None:
+        try: conn.__dict__["_sov_proper_place_re"] = (gen, pat)
+        except Exception: pass
+    return pat
+
+
+def strip_place_article(conn, text):
+    """Strip duplicated 'the ' before proper settlement/castle names while keeping legitimate 'the ' phrases."""
     s = str(text or "")
-    if not s:
-        return s
+    if not s or "the " not in s.lower(): return s
+    s = _DBL_THE_RE.sub(r"\1", s)
+    pat = _proper_place_re(conn)
+    return pat.sub(r"\1", s) if pat is not None else s
+
+
+def polish_lord_text(conn, text, viewer=None):
+    """Normalize player-facing wording, female lord pronouns, and duplicated 'the ' before place names."""
+    s = str(text or "")
+    if not s: return s
     if "the player's service" in s:
         s = s.replace("the player's service", "your service" if viewer is not None else "the lord's service")
-    if viewer is not None and ("in his absence" in s.lower() or "waiting for him" in s.lower()):
-        if _is_female_lord(conn, viewer):
-            s = s.replace("in his absence", "in her absence").replace("In his absence", "In her absence")
-            s = s.replace("waiting for him", "waiting for her").replace("Waiting for him", "Waiting for her")
-    return s
+    if viewer is not None and ("in his absence" in s.lower() or "waiting for him" in s.lower()) and _is_female_lord(conn, viewer):
+        s = s.replace("in his absence", "in her absence").replace("In his absence", "In her absence")
+        s = s.replace("waiting for him", "waiting for her").replace("Waiting for him", "Waiting for her")
+    return strip_place_article(conn, s)
 
 
 def render(conn, text, viewer=None):
@@ -417,7 +480,7 @@ def loc_tree(conn):
     return _loc_tree_pm(conn)
 
 
-def place_of(conn, loc_id):
+def place_of(conn, loc_id, *, keep_hamlet=False):
     """The fort / settlement / village at or above a location (CONTAINS
     walked up, since LOCATED_IN does not nest)."""
     tree = loc_tree(conn) if loc_id else None
@@ -435,7 +498,7 @@ def place_of(conn, loc_id):
             if not row:
                 return None
             lt = row[0]
-        if lt in _PLACE_TYPES:
+        if lt in _PLACE_TYPES or (keep_hamlet and lt == "Hamlet"):
             return cur
         if lt == "Hamlet":
             brow = _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.blob", {"id": cur})
@@ -452,6 +515,23 @@ def place_of(conn, loc_id):
                             "LIMIT 1", {"id": cur})
             cur = up[0] if up else None
     return None
+
+
+def _origin_place_of(conn, sender, fallback=None):
+    """Sender's actual origin settlement/village/fort (reuses place_of CONTAINS climb)."""
+    if conn and sender:
+        try:
+            from db import post_engine as _pe_op
+            p = _pe_op.place_of_char(conn, sender)
+            if p: return p
+        except Exception: pass
+        for rel in ("SLEEPS_AT", "LOCATED_IN", "HEADS"):
+            try: row = _one(conn, f"MATCH (c:Character {{id: $id}})-[:{rel}]->(l:LocationNode) RETURN l.id ORDER BY l.id LIMIT 1", {"id": sender})
+            except Exception: row = None
+            if row and row[0]:
+                found = place_of(conn, row[0], keep_hamlet=True)
+                if found: return found
+    return (place_of(conn, fallback, keep_hamlet=True) or str(fallback)) if fallback else None
 
 
 def seat_of(conn, pid):
@@ -1757,8 +1837,7 @@ def _spoken(conn, cid, rec):
         _plot_invites_reached(conn, pid, w, now_min)
         lines = [render(conn, f, viewer=pid) for f in (w.get("facts") or [])]
         _journal(conn, pid,
-                 f"{bearer_label[:1].upper()}{bearer_label[1:]} brought me "
-                 f"word: {' '.join(lines)}",
+                 _format_report_line(bearer_label, " ".join(lines), w.get("kind") or "", f"{ev_id}|{cid}"),
                  (w.get("subjects") or [None])[0], f"word_{ev_id}")
         det["text"] = " ".join(lines)
         det["word"]["state"] = "delivered"
@@ -2247,7 +2326,9 @@ def span_tell_due(conn, now_min=None):
                 ids.append(ev_id)
                 out.append({
                     # 160 = span_engine._clean_headlines' cap: the client matches the line by text
-                    "text": _clip_line(f"{label[:1].upper()}{label[1:]} brings you word: {' '.join(facts)}", 160),
+                    "text": _clip_line(
+                        _format_report_line(label, " ".join(facts), str(w.get("kind") or ""), f"{ev_id}|{bearer}", span=True),
+                        160),
                     "teller": label, "teller_cid": bearer,
                     "kind": str(w.get("kind") or ""), "ev_id": ev_id,
                     "deed_id": str(w.get("deed_id") or ""),
@@ -2376,7 +2457,7 @@ def lapse_council_word(conn, ev_id):
         return False
     det = _load(conn, ev_id)
     w = (det or {}).get("word")
-    if not isinstance(w, dict) or w.get("kind") != "council" \
+    if not isinstance(w, dict) or w.get("kind") not in ("council", "council_check") \
             or w.get("state") not in _OPEN_STATES:
         return False
     # The pass is the other writer of this record: take its lock if it can be
@@ -2549,10 +2630,10 @@ def _letter_payload(conn, sender, pid, facts, place, frame="", purpose="",
     except Exception:
         pass
     where = None
-    if place:
-        prow = _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name",
-                    {"id": place})
-        where = prow[0] if prow else None
+    orig = (place_of(conn, place, keep_hamlet=True) or place) if place else _origin_place_of(conn, sender)
+    if orig:
+        prow = _one(conn, "MATCH (l:LocationNode {id: $id}) RETURN l.name", {"id": orig})
+        where = strip_place_article(conn, prow[0]) if (prow and prow[0]) else None
     thread = ""
     dossier = ""
     try:
@@ -2672,11 +2753,8 @@ def _far_scan(conn, pid, now_min):
         facts = []
         for _e, _d, w in batch:
             facts.extend(render(conn, f) for f in (w.get("facts") or []))
-        try:
-            from db import post_engine
-            place = post_engine.place_of_char(conn, snd)
-        except Exception:
-            place = None
+        origin_hint = next((w.get("origin") for _e, _d, w in batch if w.get("origin")), None)
+        place = _origin_place_of(conn, snd, fallback=origin_hint)
         # The payload is read HERE, on the request thread; the background
         # job only ever talks to the model.
         frame = " ".join(dict.fromkeys(
@@ -2766,9 +2844,10 @@ def _post_letter(conn, sender, pid, body, ev_ids, now_min):
     from db import post_engine
     parts = body if isinstance(body, dict) else {"body": body}
     body = parts.get("body") or ""
-    lid = post_engine.create_letter(conn, sender, pid, body, intent="news",
-                                    signed=True, origin="instrument",
-                                    gist=parts.get("gist") or "")
+    origin_hint = next((ow for e in (ev_ids or ()) if (ow := ((_load(conn, e) or {}).get("word") or {}).get("origin"))), None)
+    lid = post_engine.create_letter(conn, sender, pid, body, intent="news", signed=True,
+                                    origin="instrument", gist=parts.get("gist") or "",
+                                    from_place=_origin_place_of(conn, sender, fallback=origin_hint))
     if not lid:
         print(f"[word] the post would not take {sender}'s letter")
         return None
@@ -2883,12 +2962,11 @@ def _draft_payload(conn, pid, letter):
     draft = letter.get("draft") or {}
     if not draft:
         return None
-    return _letter_payload(
-        conn, letter.get("sender_cid") or "", letter.get("recipient_cid") or pid,
-        [str(f) for f in (draft.get("facts") or [])],
-        pe.place_of_char(conn, letter.get("sender_cid") or ""),
-        purpose=str(draft.get("purpose") or ""),
-        exclude=(letter["id"],), office=str(draft.get("office") or ""))
+    fp = letter.get("from_place")
+    origin = (place_of(conn, fp, keep_hamlet=True) or fp) if fp else _origin_place_of(conn, letter.get("sender_cid") or "")
+    return _letter_payload(conn, letter.get("sender_cid") or "", letter.get("recipient_cid") or pid,
+                           [str(f) for f in (draft.get("facts") or [])], origin,
+                           purpose=str(draft.get("purpose") or ""), exclude=(letter["id"],), office=str(draft.get("office") or ""))
 
 
 def _clip_line(text, cap):
@@ -3031,9 +3109,9 @@ def _plot_letter_pass(conn, pid, now_min, scan):
                 payload = _draft_payload(conn, pid, letter)
             else:
                 facts = [render(conn, f) for f in _plot_letter_facts(conn, letter)]
-                payload = _letter_payload(conn, sender, pid, facts,
-                                          pe.place_of_char(conn, sender),
-                                          exclude=(lid,))
+                fp = letter.get("from_place")
+                origin = (place_of(conn, fp, keep_hamlet=True) or fp) if fp else _origin_place_of(conn, sender)
+                payload = _letter_payload(conn, sender, pid, facts, origin, exclude=(lid,))
             if not facts and not draft:
                 continue
             with _LOCK:

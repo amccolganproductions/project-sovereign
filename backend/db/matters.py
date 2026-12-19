@@ -162,7 +162,16 @@ VERB_LABELS = {
     "crush_rising": "Crush the rising", "concede_rising": "Concede to their demands",
     "war_warn_rival": "Send formal warning", "war_prep_defence": "Prepare defences",
     "dismiss_threat": "Dismiss the report",
+    # Living Council: empty-sitting check
+    "cancel_sitting": "Stand the sitting down", "hold_sitting": "Hold the sitting",
+    # Loop 2: Feudal statecraft (relief & customary aids)
+    "collect_relief": "Collect instalments", "forgive_relief": "Forgive relief",
+    "spare_vassals": "Spare your vassals",
 }
+STRATEGIC_MOTION_KINDS = ("war_counsel", "town_relief", "order_inspection")
+FEUDAL_MOTION_KINDS = ("ask_aid", "levy_subsidy")
+SPOKEN_MOTION_KINDS = ("spoken_order",)
+SPOKEN_SOURCES = frozenset({"chip", "act", "structured_act"})
 # The brought crime's verbs, in the order the lord meets them, each with its plain why
 # (UI text, not voice). Anything else the card carries (Not now, hand it on) follows.
 BROUGHT_ORDER = ("open_case", "table", "decree", "let_lie", "keep_quiet")
@@ -190,6 +199,7 @@ GLYPH_OF_KIND = {
     "reconcile_officers": "scales", "hush_bastard": "seal",
     "legitimise_bastard": "crown", "deny_bastard": "crown",
     "hush_affair": "seal", "buy_cargo": "coin",
+    "ask_aid": "coin", "levy_subsidy": "crown", "protection_offer": "seal",
 }
 SOURCE_LABEL = {"finance": "The Treasury", "justice": "Your court",
                 "dungeon": "The cells", "military": "The war council",
@@ -200,14 +210,14 @@ SOURCE_LABEL = {"finance": "The Treasury", "justice": "Your court",
                 "envoys": "Your chancellor", "household": "Your household",
                 "paternity": "Your blood", "choosing": "The town's choosing",
                 "hallmote": "The manor court", "opening": "Before your council",
-                "rebuild": "Rebuilding", "rising": "A rising"}
+                "rebuild": "Rebuilding", "rising": "A rising", "feudal": "Feudal dues", "wards": "Wards & fosterage", "countryside": "Your demesne"}
 SOURCE_GLYPH = {"finance": "coin", "statecraft": "seal", "justice": "scales",
                 "dungeon": "keys", "military": "sword", "agenda": "scroll",
                 "petition": "scroll", "council": "seal", "knights": "sword",
                 "intrigue": "seal", "blackmail": "dagger", "spies": "seal", "envoys": "seal",
                 "household": "seal", "council_turning": "crown",
                 "paternity": "crown", "choosing": "seal",
-                "hallmote": "scales", "opening": "seal", "rebuild": "coin", "rising": "crown"}
+                "hallmote": "scales", "opening": "seal", "rebuild": "coin", "rising": "crown", "feudal": "crown", "wards": "seal", "countryside": "scroll"}
 BANDS = ("week", "month", "later", "set_aside")
 
 # The kinds whose id comes from the thing they are about, so the same matter
@@ -364,6 +374,8 @@ def matter_id_for(kind, args):
         return f"case:{args['case_id']}"       # crime-flow E1: an audit / a dismissal from the case's card
     if kind in _CAUSE_KINDS and args.get("cb") and args.get("def_top"):
         return f"cause:{args['cb']}:{args['def_top']}"
+    if kind == "ask_aid" and args.get("key"): return f"feudal_aid:{args['key']}"
+    if kind == "levy_subsidy" and args.get("cause"): return f"feudal_subsidy:{args['cause']}"
     return f"motion:{motion_key(kind, args)}"
 
 
@@ -465,7 +477,7 @@ def table(conn, title_id, matter_id, kind, args, day=None, replace=False):
     if not title_id or not kind:
         return {"ok": False, "reason": "There is nothing to put to the council."}
     from db import finance_sweep
-    if kind not in finance_sweep.MOTION_KINDS:
+    if kind not in finance_sweep.MOTION_KINDS and kind not in STRATEGIC_MOTION_KINDS and kind not in FEUDAL_MOTION_KINDS and kind not in SPOKEN_MOTION_KINDS:
         return {"ok": False, "reason": "The council has no such motion.",
                 "code": "no_such_motion"}
     args = dict(args or {})
@@ -667,9 +679,41 @@ def motion_of(item, title_id=""):
     return out
 
 
+def strategic_proposal_line(spec):
+    k, a = str((spec or {}).get("kind") or ""), (spec or {}).get("args") or {}
+    return {"war_counsel": f"the lord's call for war counsel against {a.get('foe_name') or 'the threat'}",
+            "town_relief": f"the lord's order for relief in {a.get('place_name') or 'the failing town'}",
+            "order_inspection": f"the lord's order to inspect {a.get('county_name') or 'the outlying county'}",
+            "ask_aid": f"the lord's request for a customary aid for {a.get('noun') or 'the occasion'}",
+            "levy_subsidy": f"the crown's call for {a.get('noun') or 'a fifteenth subsidy'}",
+            "spoken_order": f"the lord's spoken business: {a.get('summary') or 'council business'}"}.get(k, "")
+
+
+def queue_spoken_council_item(conn, summary="", *, kind="spoken_order", args=None, officer_cid="", office="", title_id="", pid=None, day=None, source="chip"):
+    """Record an explicit chip/structured-act governance order onto tomorrow's council agenda (never prose)."""
+    src = str(source or "").strip().lower()
+    if src not in SPOKEN_SOURCES: return {"ok": False, "reason": "Requires an explicit structured act or chip.", "matter_id": "", "title_id": "", "item": None}
+    pid = pid or player_id(conn)
+    tid = str(title_id or council_title_id(conn, pid) or "")
+    if not tid: return {"ok": False, "reason": "The lord holds no council title.", "matter_id": "", "title_id": "", "item": None}
+    k, a = str(kind or "spoken_order").strip(), dict(args or {})
+    if k == "spoken_order":
+        clean = " ".join(str(summary or a.get("summary") or "").split()).strip()[:140]
+        if not clean: return {"ok": False, "reason": "No council business summary given.", "matter_id": "", "title_id": tid, "item": None}
+        a = {"summary": clean, "office": str(office or a.get("office") or "").strip().lower(), "officer_cid": str(officer_cid or a.get("officer_cid") or ""), "source": src}
+    res = table(conn, tid, "", k, a, day=day)
+    item = res.get("item")
+    return {"ok": bool(res.get("ok")), "reason": str(res.get("reason") or ""), "matter_id": (item or {}).get("matter_id", ""), "title_id": tid, "item": item}
+
+
+def feudal_table_fact(conn, kind, args):
+    a = args or {}
+    return {"ask_aid": f"Customary aid: asking direct vassals and rich household purses for {a.get('noun') or 'the occasion'}.",
+            "levy_subsidy": f"King's Fifteenth: levying a fifteenth across lay purses and counties over three months for {a.get('noun') or 'a lawful cause'} (church exempt)."}.get(kind, "")
+
 def item_line(conn, item, blobs=None):
-    from db import finance_matters as fmat
-    return fmat.proposal_line(motion_of(item), blobs or {})
+    mo = motion_of(item)
+    return strategic_proposal_line(mo) or __import__("db.finance_matters", fromlist=["proposal_line"]).proposal_line(mo, blobs or {})
 
 
 def agenda_lines(conn, title_id):
@@ -919,6 +963,9 @@ def load_matters_state(conn):
     if isinstance(ms.get("war_resolved"), dict):
         out["war_resolved"] = {str(k): int(v) for k, v in list(ms["war_resolved"].items())[-64:]
                                if isinstance(v, (int, float))}
+    if isinstance(ms.get("strategic_resolved"), dict):
+        out["strategic_resolved"] = {str(k): int(v) for k, v in list(ms["strategic_resolved"].items())[-64:]
+                                     if isinstance(v, (int, float))}
     return out
 
 
@@ -1529,6 +1576,15 @@ def stakes_raw(conn, pid, kind, args=None, title_id="", fiscal_key="", seated=()
                     out.append({"cid": kc, "side": "against", "why": "dilutes the trueborn line"})
                 else:
                     out.append({"cid": kc, "side": "for", "why": "protects the trueborn line"})
+        elif kind == "levy_subsidy":
+            from db import subsidy; out = subsidy.councillor_resistance(conn, pid, seated)
+        elif kind == "ask_aid":
+            from db import feudal_dues as _fd_st, lieges as _lg_st, purse as _ps_st
+            if (top_a := _lg_st.top_title(conn, pid) if pid else ""):
+                wages = _fd_st._household_and_council_wages(conn, pid, top_a, _fe()._load_state(conn))
+                out = [{"cid": c_a, "side": "against", "why": "stands to pay out of their own purse for the customary aid"}
+                       for c_a in (sorted({str(c) for c in (seated or ()) if c and c != pid}) or sorted(wages))
+                       if c_a in wages and _ps_st.balance(conn, ("char", c_a)) > _fd_st.AID_WAGE_MONTHS * int(wages[c_a])]
     except Exception as exc:
         print(f"[matters] stakes_raw {kind} skipped: {exc}")
         out = []
@@ -1666,7 +1722,7 @@ def _stakes_for(conn, matter):
 
 def _valid_motion(motion):
     from db import finance_sweep
-    return bool(motion and motion.get("kind") in finance_sweep.MOTION_KINDS)
+    return bool(motion and (motion.get("kind") in finance_sweep.MOTION_KINDS or motion.get("kind") in STRATEGIC_MOTION_KINDS or motion.get("kind") in FEUDAL_MOTION_KINDS))
 
 
 def _card_motions(m):
@@ -2052,7 +2108,7 @@ def _instrument_about(st, inst, pid):
 
 
 def _adapt_statecraft(conn, pid, ctx):
-    from db import diplomacy
+    from db import diplomacy, protection as _prot_reg
     out = []
     st = diplomacy.load_state(conn)
     for p in diplomacy.pending_for(conn, pid, known_only=True):
@@ -2060,6 +2116,8 @@ def _adapt_statecraft(conn, pid, ctx):
         inst = st["instruments"].get(iid) or {}
         if (inst.get("payload") or {}).get("contract") or p.get("kind") == "rising_demand":
             continue        # contracts & risings have their own dedicated cards
+        if p.get("kind") == "protection_offer" and _prot_reg.is_offer_stale(conn, inst):
+            continue
         about = _instrument_about(st, inst, pid)
         due = 0
         if p["kind"] == "summons":
@@ -2566,13 +2624,16 @@ def _inquiry_cards(conn, pid, ctx, nm, seen, only_case=None):
                     mo["args"]["officer_cid"] == ocid for mo in motions) or not _free(ocid):
                 continue
             oname = nm(ocid) or seat
+            from db import cover_up as _cu_inq
+            stance = _cu_inq.investigator_stance(conn, ocid, pid, cid_).get("stance") or ""
             mo = {"id": f"inquire_{seat}", "kind": "inquire",
                   "args": {"case_id": cid_, "officer_cid": ocid,
                            "case_label": matter, "officer_name": oname}}
             motions.append(mo)
             choices.append({"id": mo["id"], "kind": "inquire", "args": mo["args"],
                             "label": f"Have {oname} look into it", "enabled": True,
-                            "why_not": "", "armed": False, "course": "inquire", "who": oname})
+                            "why_not": "", "armed": False, "course": "inquire", "who": oname,
+                            **({"stance": stance} if stance else {})})
         try:        # crime-flow E1: an audit of the chest a money crime was done on, while none runs
             au = _case_audit(conn, pid, case, state, sus_ids, nm)
         except Exception as exc:
@@ -2669,7 +2730,13 @@ def _inquiry_cards(conn, pid, ctx, nm, seen, only_case=None):
                  "motions": motions, "council_choices": table_only},
             glyph="scales", source_label="An inquiry", lede=lede,
             decree=(True, ""), table_why="")
-        card["_decree_choices"] = choices
+        dec_choices = list(choices)
+        if crime in ("murder", "poison", "assault", "bite") and (det.get("inquiry") or {}).get("investigator") != pid:
+            dec_choices.append({"id": "lead_inquiry", "kind": "lead_inquiry",
+                                "args": {"case_id": cid_, "officer_cid": pid, "case_label": matter},
+                                "label": "Lead the inquiry yourself", "enabled": True,
+                                "why_not": "", "armed": False, "course": "inquire", "who": "yourself"})
+        card["_decree_choices"] = dec_choices
         card["_table_choices"] = choices
         # crime-flow C3: unworked INQUIRY_COOL_DAYS (no man on it, nothing new found or touched)
         # it moves to "Set aside" - still there to open, never deleted
@@ -2857,7 +2924,7 @@ def _adapt_agenda(conn, pid, ctx):
                     ctx["gone"].append((tid, it))  # its source dropped it: settled elsewhere
                     continue
             motion = {"kind": it["kind"], "args": dict(it.get("args") or {})}
-            line = fmat.proposal_line(motion, blobs)
+            line = strategic_proposal_line(motion) or fmat.proposal_line(motion, blobs)
             if not line or line == "the lord's proposal":
                 summ = effect_summary(conn, motion)
                 if summ:
@@ -5841,6 +5908,197 @@ def _act_war_council(conn, pid, m, verb, today):
     return _fail("That cannot be done with this matter.")
 
 
+def _adapt_council_check(conn, pid, ctx):
+    out, now_m = [], _now_abs_of(conn)
+    for eid, abs_min, rname, raw in _rows(conn, "MATCH (e:EventNode) WHERE e.type = 'council_sitting' AND e.state = 'scheduled' RETURN e.id, e.abs_minute, e.room_name, e.detail ORDER BY e.abs_minute, e.id"):
+        ec = (json.loads(raw or "{}") if raw else {}).get("empty_check")
+        if not isinstance(ec, dict) or ec.get("state") != "pending" or int(abs_min or 0) <= now_m: continue
+        from db import council_session as cs
+        d_ord = int(abs_min) // 1440
+        m = _matter(f"council_check:{eid}", "council_check", "council_check", f"Empty council sitting on {_date_words(d_ord)} {cs.clock_words(abs_min)}", title_id=ctx["title_id"], raised_day=int(ec.get("asked_abs") or now_m) // 1440, due_day=d_ord, cost="Left unanswered, the sitting remains on the calendar as called.", ref={"ev_id": eid, "room_name": rname or "", "letter_id": ec.get("letter_id") or ""}, about=[ec["by"]] if ec.get("by") else [], proposer_cid=ec.get("by") or "", glyph="seal", source_label="The council", lede="No actionable business or fresh officer reports stand on the agenda; the chancellor asks whether to stand the sitting down.", decree="none", table_why="Whether to hold or stand down the sitting is yours to say.", extra_verbs=[("cancel_sitting", True, "", {}), ("hold_sitting", True, "", {})])
+        m["band"] = "week"; out.append(m)
+    return out
+
+def _adapt_strategic_motions(conn, pid, ctx):
+    if not pid: return []
+    today, resolved, out, threats = int(ctx["today"] or 0), (load_matters_state(conn).get("strategic_resolved") or {}), [], []
+    want = lambda mid: int(resolved.get(mid) or 0) <= today
+    scard = lambda mid, k, ln, ld, mo, gl, tid="": out.append(_matter(mid, k, "strategic", ln, title_id=tid or ctx["title_id"], raised_day=today, motion=mo, ref=mo["args"], glyph=gl, source_label="Strategic counsel", lede=ld))
+    try:
+        from db import war_engine as we, war_warning as ww
+        wars = [(w, s) for w in we.active_wars(conn) if w.get("status") in ("herald", "raging") and (s := we.player_war_side(conn, w))]
+        threats = [t for t in (ww.threats_for_player(conn, pid, today) or ()) if t.get("level") in ("sure", "signs")]
+        if wars and want(mid := f"strategic:war_counsel:{wars[0][0]['id']}"):
+            foe = we._strip(we._det(wars[0][0].get("detail")).get("def_name" if wars[0][1] == "attacker" else "atk_name") or "the enemy")
+            scard(mid, "war_counsel", f"Hold war counsel on the war with {foe}", f"Open war stands with {foe}; the marshal asks the board to set war counsel.", {"kind": "war_counsel", "args": {"war_id": wars[0][0]["id"], "foe_name": foe, "level": "war"}}, "sword")
+        elif not wars and threats and (atop := str(threats[0].get("attacker_top") or "")) and want(mid := f"strategic:war_counsel:{atop}"):
+            foe = str(threats[0].get("attacker_name") or atop)
+            scard(mid, "war_counsel", f"Hold war counsel on threat from {foe}", f"{foe} shows {threats[0]['level']} of war; table war counsel with the marshal.", {"kind": "war_counsel", "args": {"attacker_top": atop, "foe_name": foe, "level": threats[0]["level"]}}, "sword")
+    except Exception: pass
+    try:
+        from db import finance_facts as ff, poi_reports as pr, town_growth as tg
+        st, counties, mine_rep = _fe()._load_state(conn), ff._held_counties(conn, pid), ((pr.load_reports(conn) or {}).get(str(pid)) or {})
+        tg_towns = (st.get(tg.KEY) or {}).get("towns") or {}
+        seat_cid = (pr.seat_county_of(conn, pid) if callable(getattr(pr, "seat_county_of", None)) else "") or (counties[0][1] if counties else "")
+        c_meta = mine_rep.get("_counties") if isinstance(mine_rep.get("_counties"), dict) else {}
+        def _truthful_rep(e): return isinstance(e, dict) and not e.get("softened")
+        for _tid, cid, cname, _b in counties:
+            for sid, sname, sraw in _rows(conn, "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(s:LocationNode) WHERE s.type IN ['Settlement', 'Village'] RETURN s.id, s.name, s.blob ORDER BY s.id", {"c": cid}):
+                frec, trec = ((json.loads(sraw or "{}") if sraw else {}).get(tg.BLOB_FORTUNE) or {}), (tg_towns.get(sid) or {})
+                if (frec.get("state") or trec.get("state")) != tg.FORTUNE_FAILING: continue
+                rs, nw = set(frec.get("reasons") or ()) | set(trec.get("reasons") or ()), (trec.get("news") or {})
+                tag = "burnt_quarter" if ("burnt_quarter" in rs or nw.get("burnt")) else ("camp" if ("camp" in rs or nw.get("camp")) else "")
+                known_out = _truthful_rep(mine_rep.get(sid)) or _truthful_rep(c_meta.get(cid)) or _truthful_rep(mine_rep.get(cid))
+                if tag and (cid == seat_cid or known_out) and want(mid := f"strategic:town_relief:{sid}"):
+                    place = str(sname or sid); scard(mid, "town_relief", f"Order town relief for {place}", f"{place} is failing ({tag.replace('_', ' ')}); put relief before the council.", {"kind": "town_relief", "args": {"settlement_id": sid, "place_name": place, "county_id": cid, "reason": tag}}, "coin", _tid)
+        stale_c = (pr.stale_outlying_counties(conn, pid, today_ord=today) or []) if callable(getattr(pr, "stale_outlying_counties", None)) else [{"county_id": cid, "county_name": cname} for _t, cid, cname, _b in counties if cid != seat_cid and today - int((mine_rep.get(cid) if isinstance(mine_rep.get(cid), dict) else {}).get("day") or 0) > 45]
+        if not stale_c and threats and counties:
+            s_row = next((c for c in counties if c[1] == seat_cid), counties[0])
+            stale_c = [{"county_id": s_row[1], "county_name": s_row[2], "border_tense": True}]
+        for sc in stale_c[:2]:
+            if (cid := str(sc.get("county_id") or "")) and want(mid := f"strategic:order_inspection:{cid}"):
+                cname, off = str(sc.get("county_name") or cid), ("marshal" if sc.get("border_tense") else "chancellor")
+                scard(mid, "order_inspection", f"Send councillor to inspect {cname}", f"Dispatch the {off} to inspect {cname}.", {"kind": "order_inspection", "args": {"county_id": cid, "county_name": cname, "office": off}}, "seal")
+    except Exception: pass
+    return out
+
+def apply_feudal_motion(conn, pid, title_id, kind, args, by="council"):
+    a, today, fe = dict(args or {}), _today(conn), _fe()
+    if kind == "ask_aid":
+        from db import feudal_dues as fd, finance_model as fm
+        r = fd.ask_aid(conn, pid, str(a.get("occasion") or ""), str(a.get("key") or ""), today)
+        if not r.get("ok"): return {"ok": False, "reason": str(r.get("reason") or "The customary aid cannot be asked now."), "lines": []}
+        line = f"Customary aid levied for {a.get('noun') or 'the occasion'}: {fm.fmt_lsd(int(r.get('total_d') or 0))} raised."
+        settle_on_agenda(conn, {"kind": kind, "args": a}, f"feudal_aid:{a.get('key') or ''}"); bump_epoch()
+        return {"ok": True, "reason": "", "lines": [line], "effect_line": line, "total_d": int(r.get("total_d") or 0)}
+    if kind == "levy_subsidy":
+        from db import subsidy
+        st = fe._load_state(conn)
+        r = subsidy.ask(conn, pid, a.get("cause") or None, today, st)
+        if not r.get("ok"): return {"ok": False, "reason": str(r.get("reason") or "The subsidy cannot be levied now."), "lines": []}
+        fe._save_state(conn, st)
+        line = f"King's Fifteenth proclaimed ({a.get('noun') or 'a fifteenth for the realm'}); collection runs over three months."
+        settle_on_agenda(conn, {"kind": kind, "args": a}, f"feudal_subsidy:{r.get('cause') or a.get('cause') or ''}"); bump_epoch()
+        return {"ok": True, "reason": "", "lines": [line], "effect_line": line, "cause": r.get("cause") or ""}
+    return {"ok": False, "reason": "no_such_motion", "lines": []}
+
+
+def _adapt_feudal(conn, pid, ctx):
+    if not pid: return []
+    from db import feudal_dues as fd, finance_model as fm, subsidy
+    st, today, tid, out = _fe()._load_state(conn), int(ctx["today"] or 0), ctx["title_id"], []
+    for r in fd.player_reliefs_due(conn, pid, state=st):
+        who = _label_of(conn, pid, r["heir_cid"])
+        out.append(_matter(f"relief:{r['title_id']}", "feudal_relief", "feudal", f"Inheritance relief owed by {who} ({r['title_name']})",
+                           about=[r["heir_cid"]], title_id=tid or r["liege_tid"], raised_day=r["since"] or today,
+                           cost="Collecting holds the 12-month schedule; forgiving wins the heir's goodwill.", ref=r, glyph="coin",
+                           lede=f"{who} owes {fm.fmt_lsd(r['owed_d'])} in relief on {r['title_name']} ({fm.fmt_lsd(r['inst_d'])}/month).",
+                           decree="none", table_why="Relief is yours to collect or forgive directly.",
+                           extra_verbs=[("collect_relief", True, "", {}), ("forgive_relief", True, "", {"armed": True})]))
+    for occ in fd.player_aid_occasions(conn, pid, today, state=st):
+        mo = {"kind": "ask_aid", "args": {"occasion": occ["occasion"], "key": occ["key"], "subject_cid": occ["subject_cid"], "noun": occ["noun"]}}
+        out.append(_matter(f"feudal_aid:{occ['key']}", "ask_aid", "feudal", f"Ask customary aid for {occ['noun']}",
+                           about=[occ["subject_cid"]] if occ["subject_cid"] and occ["subject_cid"] != pid else [],
+                           title_id=tid or occ["title_id"], raised_day=occ["day"] or today,
+                           cost="Takes a tenth above reserve from direct vassals and rich household purses.", motion=mo, ref=mo["args"], glyph="coin",
+                           lede=f"Custom grants a one-time aid for {occ['noun']}; put it to council, decree it, or spare your vassals.",
+                           extra_verbs=[("spare_vassals", True, "", {})]))
+    if (sub := subsidy.player_open_cause(conn, pid, today, state=st)):
+        mo = {"kind": "levy_subsidy", "args": {"cause": sub["cause"], "kind": sub["kind"], "noun": sub["noun"], "top": sub["top"]}}
+        out.append(_matter(f"feudal_subsidy:{sub['cause']}", "levy_subsidy", "feudal", f"Levy a King's Fifteenth ({sub['noun']})",
+                           title_id=tid or sub["top"], raised_day=today,
+                           cost="Collected over three months across lay purses and counties; unrest rises and rich payers resent it.",
+                           motion=mo, ref=mo["args"], glyph="crown",
+                           lede=f"Lawful cause stands for {sub['noun']}; put the fifteenth to your council or decree it."))
+    return out
+
+
+def _choice_card(mid, kind, src, line, ctx, *, about=None, raised=0, due=0, ref=None, gl="scroll", sl="", lede="", choices=()):
+    chs = [{"id": c["id"], "label": c["label"], "enabled": bool(c.get("enabled", True)), "why_not": str(c.get("why_not") or "")} for c in (choices or ()) if isinstance(c, dict) and c.get("id")]
+    return _matter(mid, kind, src, line, about=about, title_id=ctx["title_id"], raised_day=raised or ctx["today"], due_day=due, ref=ref, glyph=gl, source_label=sl, lede=lede, decree="none", answer={"choices": chs}, table_why="This matter is yours to settle directly.")
+
+def _adapt_wards(conn, pid, ctx):
+    if not pid: return []
+    from db import kin_abroad as ka
+    return [_choice_card(w["id"], w["kind"], "wards", w["line"], ctx, about=w.get("about"), raised=w.get("raised_day") or 0, due=w.get("due_day") or 0, ref=w.get("ref"), gl=w.get("glyph") or "seal", sl=w.get("source_label") or "Wards & fosterage", lede=w.get("lede") or "", choices=w.get("choices")) for w in (ka.pending_ward_matters(conn, pid, ctx["today"]) or ())]
+
+def _adapt_countryside(conn, pid, ctx):
+    if not pid: return []
+    today, out = int(ctx["today"] or 0), []
+    from db import construction_jobs as cj, laundry_engine as le, outlaw_sites as os_m, witch_social as ws
+    for fn, gl, sl in ((os_m.pending_site_matters, "sword", "The countryside"), (cj.pending_injury_matters, "coin", "Your works"), (le.pending_stall_matters, "seal", "Your household"), (ws.pending_poppet_matters, "dagger", "Your household")):
+        try:
+            for r in (fn(conn, pid, today) or ()):
+                out.append(_choice_card(r["id"], r["kind"], "countryside", r.get("title") or r.get("line") or r["id"], ctx, about=r.get("about"), raised=r.get("raised_day") or today, ref=r, gl=gl, sl=sl, lede=r.get("summary") or "", choices=r.get("choices")))
+        except Exception as exc: print(f"[matters] countryside source skipped: {exc}")
+    return out
+
+def _act_countryside(conn, pid, m, ch, args, today):
+    kind, ref = m.get("kind") or "", m.get("ref") or {}
+    if not ch: return _fail("Choose an answer.", needs=["choice"])
+    if kind == "outlaw_site":
+        from db import outlaw_sites as os_m
+        import mainref; lm = mainref.live_main()
+        r = os_m.resolve_site_matter(conn, pid, str(ref.get("site_id") or ""), ch, day_ord=today, pence=int(args.get("pence") or 20), mode=str(args.get("mode") or "extort"), locations=(getattr(lm, "character_locations", None) if lm else None))
+        if not r.get("ok"): return _fail(str(r.get("reason") or "That outlaw site could not be settled."))
+        bump_epoch(); return {**r, "ok": True, "reason": "", "lines": [str(r.get("message") or f"Action taken at {ref.get('site_name') or 'the outlaw site'}.")]}
+    if kind == "work_injury":
+        from db import construction_jobs as cj
+        r = cj.resolve_injury(conn, pid, str(ref.get("site_id") or ""), ch, county_id=str(ref.get("county_id") or ""))
+        if not r.get("ok"): return _fail(str(r.get("reason") or "That work-site injury is already settled."))
+        bump_epoch(); return {**r, "ok": True, "reason": "", "lines": [f"Paid {r.get('paid_d', 0)}d for care." if ch == "care" else "You ordered the works pressed on."]}
+    if kind == "laundry_stall":
+        if ch == "defer":
+            r = defer(conn, m["id"], _next_council_day_after(today), today)
+            return {"ok": r["ok"], "reason": r["reason"], "lines": ["The laundry stall is set aside for now."] if r["ok"] else []}
+        if ch != "hire_laundress": return _fail("Invalid choice for laundry stall.")
+        from db import household_generator as hg, station_jobs as sj
+        fid, sroom = str(ref.get("fort_id") or ""), str(ref.get("station_room") or "")
+        cid = hg.hire_replacement(conn, fid, "laundress", f"laundry_stall|{fid}|{sroom}|{today}", as_of_date=datetime.date.fromordinal(today) if today > 0 else None, force=True)
+        if not cid: return _fail("No laundress could be hired for this keep.")
+        data = sj._load_all(conn)
+        for qk, st in data.items():
+            if isinstance(st, dict) and st.get("kind") == "laundry" and sj.base_station_id(qk) == sroom:
+                st["stalled"], st["stall_reason"] = False, ""
+                for it in (st.get("items") or ()): it["state"] = "queued"; it.pop("stalled_min", None)
+        sj._save_all(conn, data); bump_epoch(); return {"ok": True, "reason": "", "hired_cid": cid, "lines": [f"The Steward hires {_name_of(conn, cid) or 'a laundress'} for the keep laundry."]}
+    if kind == "hex_poppet":
+        from db import witch_social as ws
+        r = ws.resolve_poppet_matter(conn, pid, str(ref.get("item_id") or ""), ch, day_ord=today, now_min=_now_abs_of(conn))
+        if not r.get("ok"): return _fail(str(r.get("reason") or "That poppet matter is already settled."))
+        bump_epoch(); return {**r, "ok": True, "reason": "", "lines": [{"burn": "The wax poppet is consigned to the hearth.", "open_inquiry": "An inquiry is opened into who planted the poppet."}.get(ch, "The wax poppet is locked away as evidence.")]}
+    return _fail("That cannot be done with this matter.")
+
+
+def apply_strategic_motion(conn, pid, title_id, kind, args, by="council"):
+    if kind in FEUDAL_MOTION_KINDS:
+        return apply_feudal_motion(conn, pid, title_id, kind, args, by=by)
+    a, today, ms, fe = dict(args or {}), _today(conn), load_matters_state(conn), _fe()
+    st = fe._load_state(conn)
+    if kind == "war_counsel": mid, cd, line = f"strategic:war_counsel:{a.get('war_id') or a.get('attacker_top') or 'realm'}", 14, f"War counsel settled against {a.get('foe_name') or 'the threat'}; watches and levies stand ready."
+    elif kind == "town_relief":
+        mid, cd, line = f"strategic:town_relief:{a.get('settlement_id') or ''}", 30, f"Relief ordered for {a.get('place_name') or 'the town'}; county stores and hands set to work."
+        if title_id and title_id in (st.get("unrest") or {}): st["unrest"][title_id] = max(0, int(st["unrest"][title_id] or 0) - 3)
+    elif kind == "order_inspection":
+        cid, cname, off = str(a.get("county_id") or ""), str(a.get("county_name") or "the county"), str(a.get("office") or "chancellor")
+        mid, cd, line = f"strategic:order_inspection:{cid}", 14, f"Inspection of {cname} ordered."
+        try:
+            from db import council_inspections as ci
+        except ImportError:
+            ci = None
+        if ci is not None:
+            ik = {"marshal": "border_recon", "steward": "inspect_county", "chaplain": "pastoral_visitation"}.get(off, "circuit_eyre")
+            res = ci.start_inspection(conn, pid, ik, cid, day_ord=today, state=st)
+            if not (isinstance(res, dict) and res.get("ok")):
+                return {"ok": False, "reason": str((res or {}).get("reason") or (res or {}).get("line") or "Could not dispatch officer for inspection."), "lines": []}
+            line = str(res.get("line") or f"Dispatched {off} ({ik.replace('_', ' ')}) to {cname}.")
+    else: return {"ok": False, "reason": "no_such_motion"}
+    ms.setdefault("strategic_resolved", {})[mid] = today + cd; save_matters_state(conn, ms)
+    try: from db import finance_sweep as fsw; fsw.push_tiding(st, line); fe._save_state(conn, st)
+    except Exception: pass
+    bump_epoch(); return {"ok": True, "reason": "", "lines": [line], "effect_line": line}
+
+
 def _owner_adapter(matter_id):
     """The adapter that owns a source-backed matter id ('' for a free motion)."""
     head = (matter_id or "").split(":", 1)[0]
@@ -5866,6 +6124,10 @@ def _owner_adapter(matter_id):
             "reeve_choice": "reeve_choices",
             "hallmote": "village_court",
             "rebuild": "raid_rebuilds",
+            "council_check": "council_check",
+            "strategic": "strategic",
+            "relief": "feudal", "feudal_aid": "feudal", "feudal_subsidy": "feudal",
+            "ward_grad": "wards", "ward_hostage": "wards", "outlaw_site": "countryside", "work_injury": "countryside", "laundry_stall": "countryside", "hex_poppet": "countryside",
             "opening": "opening"}.get(head, "")
 
 
@@ -5884,6 +6146,9 @@ ADAPTERS = (("finance", _adapt_finance), ("statecraft", _adapt_statecraft),
             ("reeve_choices", _adapt_reeve_choices),
             ("village_court", _adapt_village_court),
             ("raid_rebuilds", _adapt_raid_rebuilds),
+            ("council_check", _adapt_council_check),
+            ("strategic", _adapt_strategic_motions),
+            ("feudal", _adapt_feudal), ("wards", _adapt_wards), ("countryside", _adapt_countryside),
             ("opening", _adapt_opening_hook))
 
 
@@ -6651,7 +6916,7 @@ def _resolve_verb(m, verb):
     another shape answers to (an instrument's answer, a knight's or a spy's
     own verbs). None when the card has no such verb."""
     v = _verb_of(m, verb)
-    if v is None and verb == "decree" and m["source"] in ("statecraft", "contract", "intrigue"):
+    if v is None and verb == "decree" and m["source"] in ("statecraft", "contract", "intrigue", "wards", "countryside"):
         v = _verb_of(m, "answer")           # an instrument is answered, by decree or by word
     if v is None and m["source"] == "knights":
         if verb in ("grant", "decree"):
@@ -6748,6 +7013,33 @@ def act(conn, pid, matter_id, verb, args=None, skip=(), light=False, by_letter=F
         r = undefer(conn, matter_id)
         return {"ok": r["ok"], "reason": r["reason"], "lines": []}
 
+    if m["source"] == "council_check" and verb in ("cancel_sitting", "hold_sitting"):
+        from db import council_session as cs
+        ev_id = (m.get("ref") or {}).get("ev_id") or ""
+        return (cs.cancel_sitting if verb == "cancel_sitting" else cs.hold_sitting)(conn, ev_id, by_cid=pid)
+    if m["source"] == "feudal" and verb in ("collect_relief", "forgive_relief", "spare_vassals"):
+        from db import feudal_dues as fd, finance_model as fm
+        ref, tn = m.get("ref") or {}, (m.get("ref") or {}).get("title_name") or "the holding"
+        if verb == "collect_relief":
+            r = fd.collect_relief(conn, str(ref.get("title_id") or ""), today)
+            if not r.get("ok"): return _fail(str(r.get("reason") or "That relief is already settled."), settled=True)
+            bump_epoch()
+            line = f"Collected {fm.fmt_lsd(r['paid_d'])} toward {tn}'s relief" + (f"; {fm.fmt_lsd(r['owed_d'])} remains on the schedule." if r["owed_d"] else "; the relief is paid in full.")
+            return {"ok": True, "reason": "", "lines": [line], "paid_d": r["paid_d"], "owed_d": r["owed_d"]}
+        if verb == "forgive_relief":
+            r = fd.forgive_relief(conn, str(ref.get("title_id") or ""), today)
+            if not r.get("ok"): return _fail("That relief is already settled.", settled=True)
+            bump_epoch(); return {"ok": True, "reason": "", "lines": [f"You forgive the remaining {fm.fmt_lsd(r['forgiven_d'])} relief on {tn}."], "forgiven_d": r["forgiven_d"]}
+        r = fd.decline_aid(conn, pid, str(ref.get("occasion") or ""), str(ref.get("key") or ""), today)
+        if not r.get("ok"): return _fail("That customary aid is already settled.", settled=True)
+        _settle_bookkeeping(conn, m); return {"ok": True, "reason": "", "lines": [f"You spare your vassals the customary aid for {ref.get('noun') or 'the occasion'}."]}
+    if m["source"] == "wards" and verb in ("answer", "decree"):
+        from db import kin_abroad as ka
+        ch = str(args.get("choice") or "")
+        if not ch: return _fail("Choose an answer.", needs=["choice"])
+        r = ka.resolve_ward_matter(conn, pid, matter_id, ch, today)
+        return {**r, "ok": True, "reason": "", "lines": list(r.get("lines") or [])} if (r.get("ok") and (bump_epoch() or True)) else _fail(str(r.get("reason") or "That ward matter is already settled."))
+    if m["source"] == "countryside" and verb in ("answer", "decree"): return _act_countryside(conn, pid, m, str(args.get("choice") or ""), args, today)
     if m["source"] == "choosing" and verb in ("confirm_reeve", "overrule_reeve"):
         from db import reeve_choosing
         r = reeve_choosing.answer(conn, pid, m, verb, args)
@@ -7321,7 +7613,7 @@ def _act_decree(conn, pid, m, verb, args, verb_obj=None):
     if m["kind"] == "witnessed_deed" and verb == "decree":
         return _act_witnessed(conn, pid, m, args, verb_obj)
     if src == "statecraft":
-        from db import diplomacy
+        from db import diplomacy, protection as _prot_reg  # noqa: F401
         choice = str(args.get("choice") or "")
         if not choice:
             return _fail("Choose an answer.", needs=["choice"])
@@ -7398,16 +7690,37 @@ def _act_decree(conn, pid, m, verb, args, verb_obj=None):
             return _fail("That is not a thing you may decree here.")
         if not pick.get("enabled", True):
             return _fail(pick.get("why_not") or "That cannot be done.")
+        if m["kind"] == "inquiry" and pick["id"] == "lead_inquiry":
+            from db import cover_up as _cu_ld
+            r_ld = _cu_ld.assign_investigator(conn, pid, (m.get("ref") or {}).get("case_id") or "", pid, now_min=_now_abs_of(conn))
+            if not r_ld.get("ok"): return _fail(r_ld.get("reason") or "That cannot be done.")
+            bump_epoch()
+            return {"ok": True, "reason": "", "lines": ["You take the inquiry into your own hands."]}
         motion = _choice_motion(m, pick["id"])
     if not _valid_motion(motion):
         return _fail("There is no word of yours to give on it.")
+    if (motion or {}).get("kind") in STRATEGIC_MOTION_KINDS or (motion or {}).get("kind") in FEUDAL_MOTION_KINDS:
+        r = apply_strategic_motion(conn, pid, m["title_id"], motion["kind"], motion.get("args") or {}, by="decree")
+        if r.get("ok"): _settle_bookkeeping(conn, m)
+        return {"ok": bool(r.get("ok")), "reason": r.get("reason") or "", "lines": list(r.get("lines") or [])}
     from db import finance_sweep
     fe = _fe()
     r = finance_sweep.apply_decision(conn, fe, pid, m["title_id"], motion, by="decree")
     if r.get("ok"):
+        extra, mk = [], (motion or {}).get("kind")
+        if mk == "close_inquiry":
+            from db import cover_up as _cu_br
+            extra = list((_cu_br.on_inquiry_buried(conn, pid, (motion.get("args") or {}).get("case_id") or "",
+                                                   disposition=(motion.get("args") or {}).get("disposition") or "no_fault",
+                                                   now_min=_now_abs_of(conn)) or {}).get("lines") or [])
+        elif mk == "inquire":
+            from db import case_trail as _ct_in, cover_up as _cu_in, justice_engine as _je_in
+            _ci = (motion.get("args") or {}).get("case_id") or ""
+            _ka = _je_in.case_of(conn, _ci) if _ci else None
+            if _ka and _ct_in.trail_of(conn, _ka.get("deed_id") or "").get("spec") == "found_slain":
+                _cu_in.assign_investigator(conn, pid, _ci, (motion.get("args") or {}).get("officer_cid") or "", now_min=_now_abs_of(conn), deferred=True)
         _settle_bookkeeping(conn, m)
-        return {"ok": True, "reason": "",
-                "lines": list(r.get("lines") or []) or _decree_lines(conn, m, motion, r)}
+        return {"ok": True, "reason": "", "lines": (list(r.get("lines") or []) or _decree_lines(conn, m, motion, r)) + extra}
     return {"ok": False, "reason": _human(r.get("reason") or r.get("error")), "lines": []}
 
 

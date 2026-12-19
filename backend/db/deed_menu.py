@@ -168,10 +168,69 @@ def _the(name):
     return f"the {n}" if n else "somewhere"
 
 
+def _a(name):
+    n = re.sub(r"\s*\[\d+\]\s*$", "", str(name or "").strip())
+    n = re.sub(r"^(?:the|a|an)\s+", "", n, flags=re.I)
+    if not n:
+        return "somewhere"
+    return f"{'an' if n[0].lower() in 'aeiou' else 'a'} {n}"
+
+
 # PROMPT TEXT — orchestrator owns wording (every label below is read by the
 # model through menu_prompt_lines).
 def _station_label(name):
     return _the(str(name or "").lower())
+
+
+def _collapse_stations(raw_stations):
+    """Collapse multi-asset furnishings or >=3-slot benches/pews into 1 static
+    rep per (label, verbs) with a `pool`; keep single <=2-slot assets uncollapsed."""
+    groups, out = {}, []
+    for e in raw_stations:
+        groups.setdefault((e["label"], tuple(e["verbs"])), []).append(e)
+    for (label, verbs), grp in groups.items():
+        grp.sort(key=lambda x: x["id"])
+        if len({x["asset_id"] for x in grp}) >= 2 or len(grp) >= 3:
+            out.append({"id": grp[0]["id"], "label": _a(grp[0]["raw_name"]),
+                        "verbs": list(verbs), "free": any(x["free"] for x in grp),
+                        "pool": [{"id": x["id"], "x": x.get("x"), "z": x.get("z")} for x in grp]})
+        else:
+            out.extend({"id": x["id"], "label": label, "verbs": list(verbs), "free": x["free"]} for x in grp)
+    return out
+
+
+_DRESS_PRIVATE_RE = re.compile(
+    r"bed|chamber|solar|bath|wardrobe|dressing|nursery|garderobe|privy|"
+    r"loft|quarters|lodging|cell|closet|alcove|bower", re.IGNORECASE)
+
+
+def _is_dress_allowed(conn, sid, room_id, garments, pose, offer, sess):
+    """True in private chambers/baths/bedrooms, when partly undressed, or intimate."""
+    if garments and "body" not in {g.get("place") for g in garments if g.get("worn")}:
+        return True
+    if (isinstance(pose, dict) and (pose.get("nature") in ("intimate", "coupling")
+        or pose.get("verb") in ("lie_beside", "be_intimate", "lie_together", "lie_with"))) \
+       or (isinstance(offer, dict) and offer.get("what") in INTIMACY_WHATS) \
+       or str(getattr(sess, "scene_tone", None) or "").lower() in ("proposition", "intimate"):
+        return True
+    if not conn or not room_id:
+        return False
+    try:
+        import json as _json_dr
+        from db import prompt_hygiene as _ph_dr, dressing as _dr_h
+        r = conn.execute("MATCH (l:LocationNode {id: $rid}) RETURN l.name, l.type, l.blob", {"rid": room_id})
+        if not r.has_next():
+            return False
+        rname, rtype, rblob = r.get_next()
+        if rtype != "Room":
+            return False
+        role = (_json_dr.loads(rblob) or {}).get("room_role") if isinstance(rblob, str) and rblob else None
+        if _ph_dr.is_public_hall_room(role, rname):
+            return False
+        return bool(_DRESS_PRIVATE_RE.search(str(rname or ""))
+                    or (sid and _dr_h._home_readonly(conn, sid) == room_id))
+    except Exception:
+        return False
 
 
 def _door_label(room_name):
@@ -851,6 +910,7 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
             occ = pose_book.occupants(conn, room_id, now_min)
         except Exception:
             occ = {}
+        raw_stations = []
         for a in aff.get("assets") or []:
             verbs = _VERBS_BY_KIND.get(a.get("kind") or "")
             if not verbs or not a.get("id"):
@@ -860,9 +920,12 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
             for slot in posture.slots_for(a.get("name") or ""):
                 st_id = f"{a['id']}:{slot}" if slot else a["id"]
                 free = (slot not in taken) if slot else not taken_any
-                stations.append({"id": st_id,
-                                 "label": _station_label(a.get("name")),
-                                 "verbs": list(verbs), "free": bool(free)})
+                raw_stations.append({"id": st_id, "asset_id": a["id"],
+                                     "raw_name": str(a.get("name") or "").lower(),
+                                     "label": _station_label(a.get("name")),
+                                     "verbs": list(verbs), "free": bool(free),
+                                     "x": a.get("x"), "z": a.get("z")})
+        stations = _collapse_stations(raw_stations)
     # Byte-stable across turns (the stations line rides the CACHED prefix):
     # a room's assets arrive in no particular order.
     stations.sort(key=lambda s: (s["label"], s["id"]))
@@ -942,6 +1005,13 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
             _in_council = bool(_ps_dm.formal_is_council())
         except Exception:
             _in_council = False
+    _division_live = False
+    if _in_council or (isinstance(arm_ctx, dict) and arm_ctx.get("formal")):
+        try:
+            import parley_session as _ps_dv
+            _division_live = bool(_ps_dv.voting_open())
+        except Exception:
+            _division_live = False
 
     # --- places --------------------------------------------------------------
     places = []
@@ -1046,13 +1116,18 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
     except Exception as exc:
         print(f"[deeds] garments skipped: {exc}")
         garments = []
+    dress_allowed = _is_dress_allowed(conn, sid, room_id, garments, pose, offer, sess)
 
     # --- tellable deeds (the word W4a): up to 4 deeds the speaker holds and
-    # the listener does not, with tell_odds > 0, ranked by severity x freshness
+    # AT LEAST ONE interlocutor does not, with tell_odds > 0, deduped by deed id
     listener = (player_ids[0] if player_ids
                 else (members[0] if members
                       else next((m for m in mset if m and m != sid),
                                 people[0]["id"] if people else None)))
+    listeners = []
+    for _lc in (list(player_ids) + list(members) + ([listener] if listener else [])):
+        if _lc and _lc != sid and _lc not in listeners:
+            listeners.append(_lc)
     # "What is being said?" (Living Towns WP-P5 T2): the lord asks for the
     # talk of the place, no subject - the tellable list below is built as for
     # no subject, and only the prompt line differs.
@@ -1139,7 +1214,7 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
     # During a formal council sitting, suppress unrelated household gossip deeds
     # ("WHAT YOU COULD TELL THEM") unless the lord explicitly asked about a soul
     # or asked for news.
-    if (conn and sid and listener and listener != sid
+    if (conn and sid and listeners
             and (not (_in_council and not ask_about_cid and not ask_news
                       and not ask_matter_cid) or _info_open)):
         try:
@@ -1157,10 +1232,13 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
                 f"ORDER BY d.minute DESC, d.id",
                 {"c": sid})
             _ncol = len(_deeds_tm._DEED_KEYS)
-            _cands = []
+            _cands, _seen_cands = [], set()
             _hushed_dids = set()
             for _r in _rows:
                 _d = _deeds_tm._as_deed(_r[:_ncol])
+                _canon_id = str(_d.get("part_of") or _d["id"])
+                if _canon_id in _seen_cands:
+                    continue
                 _via = _r[_ncol] or ""
                 _pressed = bool(_r[_ncol + 1])
                 _raw_bel = (_r[_ncol + 2] or "") if _wc else ""
@@ -1181,71 +1259,71 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
                 _fresh = _ws_tm._fresh_mult(_d, now_min)
                 if _fresh <= 0:
                     continue
+                _seen_cands.add(_canon_id)
                 _cands.append((_d, _via, _pressed, _fresh))
             if _cands:
-                _dids =[x[0]["id"] for x in _cands]
+                _dids = [x[0]["id"] for x in _cands]
                 _inv_map = _deeds_tm.cast_bulk(conn, _dids)
-                # C5b: the lord asking about a matter whose doer he does not know
-                # (he saw/was told it with no name) still wants the name: such a
-                # hold does not count as already knowing the deed. C6a: so too for a
-                # deed the soul was won over to tell in FULL (telling unmasks).
-                _held_l = {
-                    r[0]: (r[1] or "") for r in _deeds_tm._rows(
-                        conn,
-                        "MATCH (c:Character {id: $l})-[r:KNOWS_DEED]->(d:Deed) "
-                        "WHERE d.id IN $dids RETURN d.id, r.via",
-                        {"l": listener, "dids": _dids})
-                }
+                # Multi-party eligibility: fetch what EACH interlocutor knows so
+                # a deed unknown to AT LEAST ONE interlocutor stays tellable.
+                _held_by = {}
+                for _hr in _deeds_tm._rows(
+                    conn,
+                    "MATCH (c:Character)-[r:KNOWS_DEED]->(d:Deed) "
+                    "WHERE c.id IN $ls AND d.id IN $dids RETURN c.id, d.id, r.via",
+                    {"ls": listeners, "dids": _dids}):
+                    _held_by.setdefault(_hr[0], {})[_hr[1]] = _hr[2] or ""
                 _unk = ("saw_unknown", "told_unknown", "pieced_unknown")
                 _ranked = []
                 for _d, _via, _pressed, _fresh in _cands:
                     _did = _d["id"]
                     _dinv = _inv_map.get(_did, ())
+                    _cast = {c for c, _role in _dinv}
                     _doers = {c for c, role in _dinv
                               if role in _deeds_tm.DOER_ROLES}
                     if sid in _doers:
                         continue
-                    # THE INFO LIFT (C6a): the deed is of a subject he was won over on -
-                    # past tell_odds' intimacy / secret-trust gate, and (full) past a hush.
-                    # Computed FIRST: a full lift (or the matter just asked) carves the lord
-                    # out of the held / in-the-cast filters when he is no doer (his own wrongs).
                     _lift = _info_deeds.get(_did)
-                    for _pc in {c for c, _role in _dinv}:
+                    for _pc in _cast:
                         _lift = _lift or _info_people.get(_pc)
-                    _carve = bool(
-                        (_lift == "full" or (ask_matter_cid and _did == ask_matter_deed))
-                        and listener not in _doers)
-                    if _did in _held_l and not (_carve and _held_l[_did] in _unk):
-                        continue
-                    # a listener anywhere in the deed's cast (the victim too)
-                    # is never told news about themselves (report 20261103-234112)
-                    # (C5b/C6a: except the lord who is no doer and is asking about this
-                    # very matter, or was won over in full - a crime against him)
-                    if listener in {c for c, _role in _dinv} and not _carve:
-                        continue
-                    if ask_about_cid and ask_about_cid not in {
-                            c for c, _role in _dinv}:
+                    if ask_about_cid and ask_about_cid not in _cast:
                         continue
                     if ask_matter_cid and _did != ask_matter_deed:
                         continue
                     if _did in _hushed_dids and _lift != "full":
                         continue
-                    if not _lift and _ws_tm.tell_odds(
-                            conn, sid, listener, _did, now_min) <= 0:
-                        continue
                     if _in_council and not _lift and not (
                             ask_about_cid or ask_news or ask_matter_cid):
                         continue
+                    _open_listeners = []
+                    for _l in listeners:
+                        _carve = bool(
+                            (_lift == "full" or (ask_matter_cid and _did == ask_matter_deed))
+                            and _l not in _doers)
+                        _lh = _held_by.get(_l) or {}
+                        if _did in _lh and not (_carve and _lh[_did] in _unk):
+                            continue
+                        if _l in _cast and not _carve:
+                            continue
+                        if not _lift and _ws_tm.tell_odds(
+                                conn, sid, _l, _did, now_min) <= 0:
+                            continue
+                        _open_listeners.append(_l)
+                    if not _open_listeners:
+                        continue
+                    _primary_open = bool(listener and listener in _open_listeners)
                     _sev = int(_d.get("severity") or 1)
                     _ranked.append((
-                        (0 if _lift else 1, -_sev * _fresh,
-                         -int(_d.get("minute") or 0), _did),
+                        (0 if _lift else 1, 0 if _primary_open else 1,
+                         -_sev * _fresh, -int(_d.get("minute") or 0), _did),
                         _d, _via, _pressed, _dinv))
                 _ranked.sort(key=lambda x: x[0])
                 if _ranked:
                     _namer = _deeds_tm.viewer_namer(conn, sid)
-                    _ncache = {}
+                    _ncache, _seen_td = {}, set()
                     for _key, _d, _via, _pressed, _dinv in _ranked:
+                        if _d["id"] in _seen_td:
+                            continue
                         _line = _deeds_tm.render_known(
                             conn, sid, _d, _via, now_min, names=_ncache,
                             namer=_namer, inv=_dinv, pressed=_pressed)
@@ -1255,6 +1333,7 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
                                 secret_ok=True)
                         if not _line:
                             continue
+                        _seen_td.add(_d["id"])
                         tellable_deeds.append({"id": _d["id"], "line": _line})
                         if len(tellable_deeds) >= 4:
                             break
@@ -1358,8 +1437,30 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
                         "extort_n": int(_bm_rec.get("extort_n") or 1),
                         "false_tale": _bm_false}
                 else:
+                    _bm_to_cid = _bm_rec.get("to_cid") or ""
+                    _bm_to = (next((p["label"] for p in people if p["id"] == _bm_to_cid), None)
+                              or names.get(_bm_to_cid)
+                              or _bm_dm._name(conn, _bm_to_cid)
+                              or "them")
+                    _bm_gen = ""
+                    try:
+                        _g_row = conn.execute(
+                            "MATCH (c:Character {id: $id}) RETURN coalesce(c.gender, '')",
+                            {"id": _bm_to_cid})
+                        if _g_row.has_next():
+                            _bm_gen = str(_g_row.get_next()[0] or "").strip().lower()
+                    except Exception:
+                        _bm_gen = ""
+                    if not _bm_gen:
+                        _to_char = next((c for c in (all_chars or ()) if c.get("id") == _bm_to_cid), None)
+                        _bm_gen = str((_to_char or {}).get("gender") or "").strip().lower()
+                    _bm_pron = ("She" if _bm_gen.startswith("f")
+                                else ("He" if _bm_gen.startswith("m") else "They"))
                     blackmail_pressing_entry = {
                         "id": _bm_rec["id"],
+                        "to_cid": _bm_to_cid,
+                        "target_name": _bm_to,
+                        "pronoun": _bm_pron,
                         "deed_line": (_bm_dl or "").strip().rstrip("."),
                         "demand_line": _bm_dm_line,
                         "extort_n": int(_bm_rec.get("extort_n") or 1)}
@@ -1743,6 +1844,32 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
     except Exception as exc:
         print(f"[deeds] drink source read skipped: {exc}")
 
+    can_eat = False
+    try:
+        from db import keep_table as _kt_em, venue_menu as _vm_em
+        if conn and room_id:
+            can_eat = bool(
+                _vm_em.venue_here(conn, room_id)[0]
+                or (_kt_em.is_dining_room(conn, room_id)
+                    and _kt_em.table_state_of(conn, None, room_id=room_id, now_min=now_min).get("state") != "empty"))
+    except Exception as exc:
+        print(f"[deeds] eat source read skipped: {exc}")
+
+    command_targets = []
+    if conn and sid and people:
+        try:
+            from db import eyeshot as _eye_cmd
+            import parley_turn as _pt_cmd
+            _pl_set = set(player_ids)
+            _cand_cmd = [p["id"] for p in people if p["id"] not in _pl_set]
+            if _cand_cmd:
+                _cmd_ranks = _eye_cmd._station_ranks(conn, [sid] + _cand_cmd)
+                command_targets = [
+                    cid for cid in _cand_cmd
+                    if _pt_cmd._commander_outranks(conn, sid, cid, ranks=_cmd_ranks)]
+        except Exception as exc:
+            print(f"[deeds] command rank read skipped: {exc}")
+
     return {"people": people, "members": members, "stations": stations,
             "testimony": testimony, "press_line": press_line,
             # the right line for the right question: a case's testimony turn carries only that case's
@@ -1774,6 +1901,7 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
             "lie_together_open": bool(lie_open),
             "fade_finish_open": bool(fade_finish_open),
             "garments": garments,
+            "dress_allowed": bool(dress_allowed),
             # TRY SOMEONE: {person id: [ctypes]} — the grammar's enums and
             # the executor's check; `purse` bounds a bribe's amount (None =
             # coin not known for this speaker).
@@ -1829,15 +1957,20 @@ def build_deed_menu(conn, speaker, all_chars, sess=None, *, locations=None,
             "annulment_hearing": annulment_hearing_entry,
             "gathering": _gath_opts,
             "formal_council": bool(_in_council),
+            "division_live": bool(_division_live),
             "council_lean_matter": council_lean_matter(sid),
             "drink_source": drink_source, "can_drink": bool(drink_source),
+            "can_eat": bool(can_eat),
+            "command_targets": command_targets,
             # internal
             "names": names, "player_ids": player_ids, "room_id": room_id,
             "speaker_id": sid, "alias": alias, "alias_of": alias_of}
 
 
 # The moods in which nobody squares up for a bout (dialogue_actions.CANONICAL_MOODS).
-ARM_WRESTLE_BAD_MOODS = frozenset({"afraid", "sad", "uneasy", "disgust"})
+ARM_WRESTLE_BAD_MOODS = frozenset({"afraid", "sad", "uneasy", "disgust", "ashamed"})
+_EXTRA_SERVANT_WORDS = ("valet", "chambermaid", "handmaid", "butler",
+                        "footman", "laundress", "washerwoman", "stableboy")
 _SACRED_ROOM_RE = re.compile(
     r"chapel|church|crypt|sanctuary|cathedral|shrine|oratory|bedchamber|solar",
     re.IGNORECASE)
@@ -1914,7 +2047,33 @@ def arm_wrestle_targets(conn, speaker, members, across, player_ids, sess,
     from db import contact_engine as _ce
     from db import familiarity as _fam
     from db import fight_law as _fl
+    from db import outfit_store as _os_aw
     cands = [m for m in members if m not in across]
+    # Suppress arm_wrestle for clergy and for low-station servants vs liege.
+    _rank_info = {}
+    if conn:
+        try:
+            _rr = conn.execute(
+                "MATCH (c:Character) WHERE c.id IN $ids "
+                "RETURN c.id, coalesce(c.is_noble, false), c.roles, coalesce(c.serves_cid, '')",
+                {"ids": [sid] + cands})
+            while _rr.has_next():
+                _row = _rr.get_next()
+                _rank_info[_row[0]] = (bool(_row[1]), list(_row[2] or ()), str(_row[3] or ""))
+        except Exception:
+            pass
+    _sp_noble, _sp_roles, _sp_serves = _rank_info.get(
+        sid, (bool(speaker.get("is_noble")), list(speaker.get("roles") or ()), str(speaker.get("serves_cid") or "")))
+    if speaker.get("roles"):
+        _sp_roles = list(speaker.get("roles") or ())
+    if speaker.get("is_noble") is not None:
+        _sp_noble = bool(speaker.get("is_noble"))
+    _sp_station = _os_aw.station_of(_sp_noble, _sp_roles,
+                                    faith=speaker.get("public_faith") or speaker.get("religion"))
+    if _sp_station == "clergy":
+        return []
+    _sp_servant = _sp_station == "servant" or (
+        not _sp_noble and any(w in " ".join(str(r).lower() for r in _sp_roles) for w in _EXTRA_SERVANT_WORDS))
     got = _ce.ages_of(conn, [sid] + cands)
     me = got.get(sid)
     if me is None or _ages.is_minor(me):
@@ -1923,6 +2082,12 @@ def arm_wrestle_targets(conn, speaker, members, across, player_ids, sess,
     for m in cands:
         age = got.get(m)
         if age is None or _ages.is_minor(age):
+            continue
+        _m_noble, _m_roles, _ = _rank_info.get(m, (False, [], ""))
+        _m_ruler = any(any(rw in str(r).lower() for rw in _os_aw._RULER_ROLES)
+                       for r in _m_roles)
+        _m_liege = (bool(_sp_serves) and _sp_serves == m) or (m in player_ids) or _m_noble or _m_ruler
+        if (_sp_servant or (not _sp_noble and _sp_serves == m)) and _m_liege:
             continue
         if m in player_ids and isinstance(po, dict) and po:
             continue
@@ -2162,16 +2327,16 @@ def act_variants(menu):
         # same-sex, each its own enum (be_intimate / intercourse struck).
         _intim = set(menu.get("intimate_held") or ())
         _same = set(menu.get("same_sex") or ())
-        for _grp, _bar in ((_open, False), (_shut, True)):
-            _buckets = {}
-            for p in _grp:
-                _buckets.setdefault((p in _bedded, p in _intim, p in _same),
-                                    []).append(p)
-            for (_bd, _im, _ss), _tg in _buckets.items():
-                out.append(_act("offer", target=_ids(_tg),
-                                what=_enum(offer_whats(
-                                    menu, barred=_bar, bedded=_bd,
-                                    intimate=_im, same_sex=_ss))))
+        # Deduplicate `offer` anyOf branches by identical `what` enums.
+        _offer_buckets = {}
+        for p in holdable:
+            _ws = tuple(offer_whats(
+                menu, barred=p in _barred, bedded=p in _bedded,
+                intimate=p in _intim, same_sex=p in _same))
+            if _ws:
+                _offer_buckets.setdefault(_ws, []).append(p)
+        for _ws, _tg in _offer_buckets.items():
+            out.append(_act("offer", target=_ids(_tg), what=_enum(_ws)))
     # CONSENSUAL FEEDING (R6): one variant per feeding verb, over exactly
     # the people the gate opened it to (build_deed_menu's feed_offers).
     _feed = menu.get("feed_offers") or {}
@@ -2244,8 +2409,13 @@ def act_variants(menu):
     if outsiders:
         out.append(_act("invite", target=_ids(outsiders)))
     # A command the world cannot enforce is not offered: nobody commands the
-    # player's feet (he is not an idle soul with a rota).
-    cmd_targets = [p for p in people if p not in player_ids]
+    # player's feet (he is not an idle soul with a rota), and only a noble who
+    # outranks the target (parley_turn._commander_outranks) sees `command`.
+    if "command_targets" in menu:
+        cmd_targets = [p for p in (menu.get("command_targets") or ())
+                       if p in people and p not in player_ids]
+    else:
+        cmd_targets = [p for p in people if p not in player_ids]
     if cmd_targets:
         out.append(_act(
             "command", target=_ids(cmd_targets), do=_enum(COMMAND_DOS),
@@ -2270,6 +2440,8 @@ def act_variants(menu):
         out.append(_act("drink"))
         if reach:
             out.append(_act("offer_drink", target=_ids(reach)))
+    if menu.get("can_eat"):
+        out.append(_act("eat"))
     # THE CHILD CALLS FOR HELP: a minor speaker's alone, never a grown one's.
     if menu.get("speaker_minor"):
         out.append(_act("chaperone", target={"type": "null"}))
@@ -2349,7 +2521,9 @@ def act_variants(menu):
 def dress_wear(menu):
     """The `dress` act's `wear` object: {slot: nullable enum of garment
     aliases}, in the catalogue's layer order — or {} when nothing reachable
-    is unworn (no dress act is offered then)."""
+    is unworn or dressing is context-gated off."""
+    if not menu.get("dress_allowed", True):
+        return {}
     garments = list(menu.get("garments") or ())
     if not any(not g.get("worn") for g in garments):
         return {}
@@ -2699,9 +2873,12 @@ def turn_schema(menu, formal=False):
                                if menu.get("order_put")
                                else _nullable(_enum(("accept", "refuse", "defer"))))
     if formal:
-        props["vote"] = _nullable(_obj({
-            "cast": _enum(("for", "against", "abstain")),
-            "why": {"type": "string"}}))
+        if menu.get("division_live"):
+            props["vote"] = _nullable(_obj({
+                "cast": _enum(("for", "against", "abstain")),
+                "why": {"type": "string"}}))
+        else:
+            props["vote"] = {"type": "null"}
         # cases C5b: urging one of the matter's courses - the ids the prompt listed, and only with
         # two or more (one course is no choice to urge); the turn handler re-checks them.
         if len(menu.get("lead_choice_ids") or ()) >= 2:
@@ -3027,62 +3204,40 @@ def menu_prompt_lines(menu):
             ddx.DYN_MENU_PEOPLE,
             people=", ".join(f"{p['label']} {id_tag(p['id'], menu)}"
                              for p in pp)) + "\n"
-    # VAMPIRES (V6, R6): the deeds only a vampire (or one who knows one)
-    # has, said only when the grammar offers them — volatile, beside the
-    # people line main already places.
-    out["people"] += vampire_act_lines(menu)
-    out["people"] += witch_act_lines(menu)
-    # A child's call for help (volatile, beside the people line, like the
-    # vampire deeds): said only to a speaker the grammar offers it to.
+    # Priority-capped volatile act reminders on out["people"]:
+    # _crit holds binding-turn answers, safety, and cues carrying alias IDs (never dropped);
+    # _amb holds optional ambient act reminders capped at VOLATILE_REMINDER_CAP by priority.
+    _crit, _amb = [], []
     if menu.get("speaker_minor"):
-        out["people"] += CHAPERONE_ACT_LINE
-    if menu.get("tellable_deeds"):
-        out["people"] += TELL_ACT_LINE
-    # Only when a target is truly in reach - the same set act_variants
-    # offers the act over, so the line never names an act the grammar lacks.
-    _aw_reach = {(p.get("id") if isinstance(p, dict) else p)
-                 for p in menu.get("people") or []} - set(menu.get("out_of_reach") or ())
-    if set(menu.get("arm_wrestle_targets") or ()) & _aw_reach:
-        out["people"] += arm_wrestle_act_line(menu.get("purse"))
-    if menu.get("put_to"):
-        out["people"] += PUT_TO_ACT_LINE
+        _crit.append(CHAPERONE_ACT_LINE)
     if menu.get("blackmail_put"):
-        out["people"] += BLACKMAIL_ACT_LINE.format(
-            demand_id=alias_for(menu, menu["blackmail_put"]["id"]))
+        _crit.append(BLACKMAIL_ACT_LINE.format(
+            demand_id=alias_for(menu, menu["blackmail_put"]["id"])))
+    if menu.get("put_to"):
+        _crit.append(PUT_TO_ACT_LINE)
     if menu.get("answer_plot"):
-        out["people"] += PLOT_ANSWER_ACT_LINE.format(
-            asker=menu["answer_plot"]["asker"])
-    if menu.get("council_lean_matter"):
-        out["people"] += COUNCIL_LEAN_CUE
+        _crit.append(PLOT_ANSWER_ACT_LINE.format(
+            asker=menu["answer_plot"]["asker"]))
     if isinstance(menu.get("confession_pending"), dict) and (menu["confession_pending"].get("deed_id") or menu["confession_pending"].get("id")):
-        out["people"] += PENANCE_ACT_LINE
+        _crit.append(PENANCE_ACT_LINE)
     _sb_pl = [d for d in (menu.get("seal_break_deeds") or ()) if isinstance(d, dict) and d.get("id")]
     if _sb_pl and menu.get("people"):
-        out["people"] += f"- Sealed sins you could betray ({', '.join(id_tag(d['id'], menu) for d in _sb_pl)}): emit 'break_seal' with 'deed' and 'target' to break your sacred vow and reveal it.\n"
-    if menu.get("vows_offer"): out["people"] += VOWS_ACT_LINE
-    if menu.get("amends_offer"): out["people"] += AMENDS_ACCEPT_LINE
-    if set(menu.get("amends_targets") or ()) & _aw_reach and (menu.get("purse") is None or int(menu.get("purse") or 0) >= 1):
-        out["people"] += AMENDS_OFFER_LINE
+        _crit.append(f"- Sealed sins you could betray ({', '.join(id_tag(d['id'], menu) for d in _sb_pl)}): emit 'break_seal' with 'deed' and 'target' to break your sacred vow and reveal it.\n")
+    if menu.get("vows_offer"): _crit.append(VOWS_ACT_LINE)
+    if menu.get("amends_offer"): _crit.append(AMENDS_ACCEPT_LINE)
     if menu.get("wedding_objection"):
         _wd = menu["wedding_objection"] if isinstance(menu["wedding_objection"], dict) else {}
-        out["people"] += ddx.fill(ddx.DYN_WEDDING_OBJECTION, groom=_wd.get("groom") or _wd.get("groom_name") or "the groom", bride=_wd.get("bride") or _wd.get("bride_name") or "the bride") + "\n"
-    if menu.get("wedding_vows"): out["people"] += WEDDING_VOWS_ACT_LINE
+        _crit.append(ddx.fill(ddx.DYN_WEDDING_OBJECTION, groom=_wd.get("groom") or _wd.get("groom_name") or "the groom", bride=_wd.get("bride") or _wd.get("bride_name") or "the bride") + "\n")
+    if menu.get("wedding_vows"): _crit.append(WEDDING_VOWS_ACT_LINE)
     if menu.get("homage_oath"):
         _hd = menu["homage_oath"] if isinstance(menu["homage_oath"], dict) else {}
-        out["people"] += ddx.fill(ddx.DYN_HOMAGE_OATH, liege=_hd.get("liege") or _hd.get("liege_name") or "your liege") + "\n"
-    if menu.get("annulment_hearing"): out["people"] += ANNULMENT_ACT_LINE
+        _crit.append(ddx.fill(ddx.DYN_HOMAGE_OATH, liege=_hd.get("liege") or _hd.get("liege_name") or "your liege") + "\n")
+    if menu.get("annulment_hearing"): _crit.append(ANNULMENT_ACT_LINE)
     _gm = menu.get("gathering") if isinstance(menu.get("gathering"), dict) else None
-    if _gm and _gm.get("kind") in ("tournament", "hunt"):
-        _gk = "a tournament" if _gm["kind"] == "tournament" else "a hunt"
-        _gv = [v for v, ok in (("bestow_favour", _gm.get("favour_targets")), ("challenge_tilt", _gm.get("tilt_targets")),
-                               ("propose_wager", _gm.get("wager_picks") and (menu.get("purse") is None or int(menu.get("purse") or 0) >= 1)),
-                               ("propose_slip_away", _gm.get("can_slip_away")), ("warn_accident", _gm.get("warn_targets"))) if ok]
-        out["people"] += ddx.fill(ddx.DYN_GATHERING_ACTIVE, title=_gm.get("title") or _gk, kind_label=_gk, phase=_gm.get("phase") or "open",
-                                  acts_hint=(f"emit {', '.join(_gv)} only when taking that act" if _gv else "speak freely in company")) + "\n"
-        if (_pc := _gm.get("plot_clue")):
-            _pcd = (_pc.get("detail") if isinstance(_pc, dict) else str(_pc)) or "foul play"
-            _pct = ((_pc.get("target_name") or (menu.get("names") or {}).get(_pc.get("target_cid"))) if isinstance(_pc, dict) else "") or "the marked soul"
-            out["people"] += ddx.fill(ddx.DYN_GATHERING_PLOT_CLUE, detail=_pcd, target=_pct) + "\n"
+    if _gm and _gm.get("kind") in ("tournament", "hunt") and (_pc := _gm.get("plot_clue")):
+        _pcd = (_pc.get("detail") if isinstance(_pc, dict) else str(_pc)) or "foul play"
+        _pct = ((_pc.get("target_name") or (menu.get("names") or {}).get(_pc.get("target_cid"))) if isinstance(_pc, dict) else "") or "the marked soul"
+        _crit.append(ddx.fill(ddx.DYN_GATHERING_PLOT_CLUE, detail=_pcd, target=_pct) + "\n")
     _infs_pl = menu.get("infants") or []
     if _infs_pl:
         _btags = ", ".join(f"{b['name']} {id_tag(b['id'], menu)}" for b in _infs_pl)
@@ -3097,7 +3252,29 @@ def menu_prompt_lines(menu):
         if any(b.get("in_cradle") for b in _infs_pl):
             _verbs_pl.append("rock_cradle")
         if _verbs_pl:
-            out["people"] += f"Infants at hand ({_btags}): {', '.join(_verbs_pl)}.\n"
+            _crit.append(f"Infants at hand ({_btags}): {', '.join(_verbs_pl)}.\n")
+    # Ambient optional act reminders, priority-ordered and bounded to VOLATILE_REMINDER_CAP.
+    if menu.get("council_lean_matter"):
+        _amb.append(COUNCIL_LEAN_CUE)
+    if _gm and _gm.get("kind") in ("tournament", "hunt"):
+        _gk = "a tournament" if _gm["kind"] == "tournament" else "a hunt"
+        _gv = [v for v, ok in (("bestow_favour", _gm.get("favour_targets")), ("challenge_tilt", _gm.get("tilt_targets")),
+                               ("propose_wager", _gm.get("wager_picks") and (menu.get("purse") is None or int(menu.get("purse") or 0) >= 1)),
+                               ("propose_slip_away", _gm.get("can_slip_away")), ("warn_accident", _gm.get("warn_targets"))) if ok]
+        _amb.append(ddx.fill(ddx.DYN_GATHERING_ACTIVE, title=_gm.get("title") or _gk, kind_label=_gk, phase=_gm.get("phase") or "open",
+                             acts_hint=(f"emit {', '.join(_gv)} only when taking that act" if _gv else "speak freely in company")) + "\n")
+    if menu.get("tellable_deeds"):
+        _amb.append(TELL_ACT_LINE)
+    for _ln in (vampire_act_lines(menu) + witch_act_lines(menu)).splitlines(True):
+        if _ln.strip():
+            _amb.append(_ln)
+    _aw_reach = {(p.get("id") if isinstance(p, dict) else p)
+                 for p in menu.get("people") or []} - set(menu.get("out_of_reach") or ())
+    if set(menu.get("amends_targets") or ()) & _aw_reach and (menu.get("purse") is None or int(menu.get("purse") or 0) >= 1):
+        _amb.append(AMENDS_OFFER_LINE)
+    if set(menu.get("arm_wrestle_targets") or ()) & _aw_reach:
+        _amb.append(arm_wrestle_act_line(menu.get("purse")))
+    out["people"] += "".join(_crit) + "".join(_amb[:VOLATILE_REMINDER_CAP])
     dd = menu.get("doors") or []
     if dd:
         def _door_words(d):
@@ -3118,7 +3295,7 @@ def menu_prompt_lines(menu):
     # something to change INTO. Every reachable piece is listed (the worn
     # ones marked) so each alias the grammar offers has its meaning.
     gg = menu.get("garments") or []
-    if any(not g.get("worn") for g in gg):
+    if menu.get("dress_allowed", True) and any(not g.get("worn") for g in gg):
         from db.dressing import place_label
         out["garments"] = ddx.fill(
             ddx.DYN_MENU_GARMENTS,
@@ -3145,7 +3322,11 @@ def menu_prompt_lines(menu):
         elif menu.get("ask_news"):
             # PROMPT TEXT — orchestrator owns wording
             t_lines.append(ddx.DYN_MENU_TELL_NEWS)
+        _seen_pl_td = set()
         for d in td:
+            if d["id"] in _seen_pl_td:
+                continue
+            _seen_pl_td.add(d["id"])
             t_lines.append(f"- {alias_for(menu, d['id'])}: {d['line']}")
         out["tellable"] = "\n".join(t_lines) + "\n"
     elif menu.get("ask_news"):
@@ -3184,9 +3365,14 @@ def menu_prompt_lines(menu):
     elif isinstance(bh, dict) and bh.get("id"):
         out["blackmail_put"] = ddx.fill(
             ddx.DYN_MENU_BLACKMAIL_HOLDER,
+            target_name=bh.get("target_name") or "them",
+            pronoun=bh.get("pronoun") or "They",
             demand_line=bh.get("demand_line") or "a price",
             deed_line=bh.get("deed_line") or "a secret") + "\n"
     return out
+
+
+VOLATILE_REMINDER_CAP = 3
 
 
 PENANCE_ACT_KINDS = ("prayer", "fast", "coin", "pilgrimage", "withhold")

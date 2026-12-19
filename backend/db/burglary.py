@@ -175,7 +175,16 @@ def _lay_trail(conn, did, victim, thief, home, minute, box_hit, witnesses=None):
                 sleepers.append(res.get_next()[0])
         sleepers = sorted({c for c in sleepers if c not in (thief, victim)})
         if witnesses is None:
-            wit = [(c, "saw_unknown") for c in case_trail.pick(did, sleepers, 0.12, cap=1)]
+            if not sleepers and home:
+                # Town merchant / burgess houses without SLEEPS_AT co-sleepers:
+                # check co-residents of the same home as possible saw_unknown witnesses.
+                nb = [r[0] for r in _rows(
+                    conn, "MATCH (c:Character) WHERE c.home_id = $h " + alive +
+                          "RETURN c.id ORDER BY c.id", {"h": home})
+                      if r[0] and r[0] not in (thief, victim)]
+                wit = [(c, "saw_unknown") for c in case_trail.pick(did, nb, 0.28, cap=1)]
+            else:
+                wit = [(c, "saw_unknown") for c in case_trail.pick(did, sleepers, 0.12, cap=1)]
         else:
             wit = [(c, "saw_unknown") for c in witnesses if c and c not in (thief, victim)]
         case_trail.lay(conn, did, "housebreak", place=home, room=bed, minute=minute,
@@ -224,6 +233,24 @@ def force_strongbox(conn, victim, thief, minute, take, *, did, county="", home="
     except Exception as exc:
         print(f"[burglary] victim {victim} not told: {exc}")
     return int(moved)
+
+
+def _open_player_burglary_inquiry(conn, did, victim, county, home, fort_id, minute, take):
+    """Open an inquiry on a player-county burglary and notify the lord without leaking the thief
+    (zero-oracle: case_ids only -> word._learn_reported_deed teaches told_unknown)."""
+    try:
+        from db import finance_model as fm, justice_engine as je, word
+        res = je.open_inquiry(conn, did, investigator_cid="", opened_by="", minute=int(minute))
+        cid = (res or {}).get("case_id") or ""
+        if res and res.get("ok") and cid and not res.get("existing"):
+            word.send_word(
+                conn, subjects=[victim], origin_id=home or fort_id, scope="auto",
+                kind="burglary_report", sender=victim, at_minute=int(minute), case_ids=[cid],
+                facts=[f"{word.tok(victim)}'s strongbox was forced in the night and "
+                       f"{fm.fmt_lsd(int(take or 0))} taken; no one has named who did it."])
+        return cid
+    except Exception as exc:
+        print(f"[burglary] player inquiry skipped ({did}): {exc}"); return ""
 
 
 def month_pass(conn, state, econ, d, d_ord):
@@ -291,6 +318,11 @@ def month_pass(conn, state, econ, d, d_ord):
     thieves = _thieves(conn, counties, d_ord, skip={h[0] for h in hits})
     struck = {r[0] for r in _rows(conn, "MATCH (x:Deed) WHERE x.id IN $ids RETURN x.id ORDER BY x.id",
                                   {"ids": [hit_id(h[0], mk) for h in hits]})}
+    try:
+        from db import rumours
+        player_counties = set(rumours._player_counties(conn))
+    except Exception:
+        player_counties = set()
     for victim, gold, home in hits:
         did = hit_id(victim, mk)
         county = homes[home]
@@ -304,13 +336,26 @@ def month_pass(conn, state, econ, d, d_ord):
         if take <= 0:
             continue
         minute = (int(d_ord) - 1) * 1440 + 120 + int(h01(f"burglary|min|{victim}|{mk}") * 180)
-        moved = force_strongbox(conn, victim, thief, minute, take, did=did, county=county, home=home)
+        in_player = county in player_counties
+        fort_id = ""
+        if in_player:
+            try:
+                from db import market_crimes as _mc
+                fort_id = _mc._county_soke(conn, county)[1]
+            except Exception: fort_id = ""
+        moved = force_strongbox(conn, victim, thief, minute, take, did=did, county=county,
+                                home=home, fort=fort_id)
         if not moved:
             continue                       # no deed (the coin stays), or nothing found to take
+        case_id = (_open_player_burglary_inquiry(conn, did, victim, county, home, fort_id, minute, moved)
+                   if in_player else "")
         out["hits"] += 1
         out["taken_d"] += int(moved)
-        out["events"].append({"victim": victim, "thief": thief, "county": county,
-                              "take": int(moved), "deed": did})
+        ev = {"victim": victim, "thief": thief, "county": county,
+              "take": int(moved), "deed": did}
+        if case_id:
+            ev["case_id"] = case_id
+        out["events"].append(ev)
     if out["events"]:
         log = st.setdefault("log", [])
         for ev in out["events"]:

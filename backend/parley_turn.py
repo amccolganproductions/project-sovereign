@@ -451,6 +451,102 @@ def _room_name_of(conn, room_id):
         return ""
 
 
+BARE_GO_HOLD_MIN = 20
+
+def enrich_fetch_entry_reason(conn, cid, reason, *, members=(), locations=None):
+    """Append '(found in <Room>)' to fetch-completion entry reasons when known."""
+    low = str(reason or "").lower()
+    if not reason or "found in " in low or not any(k in low for k in ("fetched", "sent for you", "summons to")): return reason
+    found_rid, found_name = None, ""
+    try:
+        from db import errand_engine as _ee_fr, idle_engine as _ie_fr
+        recs = sorted((r for r in (_ee_fr._errands or {}).values() if r.get("kind") == "fetch" and cid in (r.get("actor"), r.get("target"))),
+                      key=lambda r: -(r.get("done_min") or r.get("asked_min") or r.get("created_min") or 0))
+        if recs:
+            r0 = recs[0]
+            found_name, found_rid = str(r0.get("found_room_name") or "").strip(), (r0.get("found_room") or r0.get("target_room"))
+            if not found_name and not found_rid and r0.get("actor") and r0.get("target") and (sg := _ie_fr._recall_sighting(r0["actor"], r0["target"])): found_rid = sg[0]
+        if not found_name and not found_rid:
+            found_rid = next((sg[0] for mc in (members or ()) if mc and mc != cid and (sg := _ie_fr._recall_sighting(cid, mc))), None)
+    except Exception: pass
+    if not found_name and found_rid and conn is not None: found_name = _room_name_of(conn, found_rid)
+    if not found_name: return reason
+    base = str(reason).rstrip()
+    return f"{base[:-1]} (found in {found_name})." if base.endswith(".") else f"{base} (found in {found_name})"
+
+def _kin_ids(conn, q, cid):
+    try:
+        r, out = conn.execute(q, {"c": cid}), set()
+        while r.has_next():
+            if (v := r.get_next()[0]): out.add(str(v))
+        return out
+    except Exception: return set()
+
+def kinship_label(conn, observer_cid, target_cid):
+    """Directional kinship label of `target_cid` from `observer_cid`'s POV."""
+    if not conn or not observer_cid or not target_cid or observer_cid == target_cid: return ""
+    g = ""
+    try:
+        if (r := conn.execute("MATCH (c:Character {id: $t}) RETURN coalesce(c.gender, '')", {"t": target_cid})).has_next(): g = str(r.get_next()[0] or "").strip().lower()
+    except Exception: pass
+    pick = lambda m_w, f_w, n_w: m_w if g == "male" else (f_w if g == "female" else n_w)
+    if target_cid in _kin_ids(conn, "MATCH (a:Character {id: $c})-[:MARRIED_TO]-(b:Character) RETURN b.id", observer_cid): return f"your {pick('husband', 'wife', 'spouse')}"
+    p_of = lambda x: _kin_ids(conn, "MATCH (p:Character)-[:IS_PARENT_OF]->(a:Character {id: $c}) RETURN p.id", x) | _kin_ids(conn, "MATCH (a:Character {id: $c})-[:IS_CHILD_OF]->(p:Character) RETURN p.id", x)
+    k_of = lambda x: _kin_ids(conn, "MATCH (a:Character {id: $c})-[:IS_PARENT_OF]->(k:Character) RETURN k.id", x) | _kin_ids(conn, "MATCH (k:Character)-[:IS_CHILD_OF]->(a:Character {id: $c}) RETURN k.id", x)
+    my_p, my_k, t_p = p_of(observer_cid), k_of(observer_cid), p_of(target_cid)
+    if target_cid in my_k: return f"your {pick('son', 'daughter', 'child')}"
+    if target_cid in my_p: return f"your {pick('father', 'mother', 'parent')}"
+    if my_p & t_p: return f"your {pick('brother', 'sister', 'sibling')}"
+    if any(target_cid in k_of(k) for k in my_k): return f"your {pick('grandson', 'granddaughter', 'grandchild')}"
+    my_gp = set().union(*(p_of(p) for p in my_p)) if my_p else set()
+    if target_cid in my_gp: return f"your {pick('grandfather', 'grandmother', 'grandparent')}"
+    if t_p & ((set().union(*(k_of(p) for p in my_p)) - {observer_cid}) if my_p else set()): return f"your {pick('nephew', 'niece', 'sibling\'s child')}"
+    if my_gp and (t_p & my_gp) and target_cid not in my_p: return f"your {pick('uncle', 'aunt', 'parent\'s sibling')}"
+    return "your cousin" if (my_gp & (set().union(*(p_of(p) for p in t_p)) if t_p else set())) else ""
+
+def build_memory_kinship_clause(conn, observer_cid, target_cid):
+    lbl = kinship_label(conn, observer_cid, target_cid)
+    return f"{lbl} (NOT your own child)" if any(w in lbl for w in ("niece", "nephew", "granddaughter", "grandson", "grandchild")) else lbl
+
+def speaker_ids_from_turns(conn, witnessed_turns, candidate_ids=()):
+    """Resolve ONLY actual speaker cids from `witnessed_turns` (never random silent bystanders)."""
+    from db import when as _when
+    out, names = [], []
+    for it in (witnessed_turns or ()):
+        if not isinstance(it, (list, tuple)) or not it:
+            continue
+        sp = str(it[0] or "").strip()
+        if sp in ("", "Narrator", "The evening's end"):
+            continue
+        sid = _when.speaker_id_of(it[1]) if len(it) >= 2 else None
+        if sid:
+            sid = str(sid)
+            if sid not in out:
+                out.append(sid)
+            continue
+        if sp not in names:
+            names.append(sp)
+    if not names or conn is None:
+        return out
+    cmap, cids = {}, [str(c) for c in dict.fromkeys(candidate_ids or ()) if c]
+    if cids:
+        try:
+            r = conn.execute("MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, c.name ORDER BY c.id", {"ids": cids})
+            while r.has_next():
+                cid, nm = r.get_next()
+                if nm and nm not in cmap: cmap[nm] = cid
+        except Exception: pass
+    for sp in names:
+        cid = cmap.get(sp)
+        if not cid:
+            try:
+                r = conn.execute("MATCH (c:Character {name: $n}) RETURN c.id ORDER BY c.id LIMIT 1", {"n": sp})
+                cid = r.get_next()[0] if r.has_next() else None
+            except Exception: cid = None
+        if cid and cid not in out: out.append(cid)
+    return out
+
+
 def _depart_solo(m, conn, winner, dest, tag, *, resolved=False):
     """She has left the circle for a place she named: begin the walk, take its
     first step at once (a parley turn spends no game minute before the lord's
@@ -501,15 +597,13 @@ def _depart_solo(m, conn, winner, dest, tag, *, resolved=False):
             _n_d.pop("lead_arrived", None)
             _ie_d.clear_arrived(winner["id"])
             _ie_d.cancel_pending(winner["id"], "she set out for another room")
-        if _verdict in ("goto:begin", "walk", "placed") and not resolved:
+        if _verdict in ("goto:begin", "walk", "placed", "already") and not resolved:
             _oe_d.set_self_order(
                 conn, winner["id"], dest["id"], dest["name"],
-                _oe_d.DEFAULT_SELF_MINUTES, _now_d,
-                why="I took my leave of the lord", origin="spoke")
-        if _verdict == "placed":
-            # already there: no walk will report the arrival, so her dwell
-            # starts now (mark_arrived is a no-op on a lord's order or one
-            # already marked)
+                BARE_GO_HOLD_MIN, _now_d,
+                why="I took my leave of the lord", origin="spoke",
+                live_self_orders=0)
+        if _verdict in ("placed", "already"):
             _oe_d.mark_arrived(conn, winner["id"], _now_d)
     except Exception as _dsx:
         print(f"[{tag}] solo departure walk skipped: {_dsx}")
@@ -721,6 +815,22 @@ def take_carried_order(sess, cid):
         return book.pop(cid, None) if book else None
     except Exception:
         return None
+
+
+def pending_carried_order_cid(sess, valid_cids=None):
+    """First member cid with a carried order waiting, when no other present
+    member holds the floor claim (`owed_addressee` is None or that cid)."""
+    try:
+        book = getattr(sess, "carried_orders", None) or {}
+        members = getattr(sess, "members", None) or ()
+        owed = (owed_addressee_of(sess) or {}).get("cid")
+        for cid in list(book):
+            if cid in members and (valid_cids is None or cid in valid_cids) \
+                    and not (owed and owed != cid and owed in members):
+                return cid
+    except Exception:
+        pass
+    return None
 
 
 def carry_challenge(sess, cid, record):
@@ -1589,11 +1699,12 @@ _PUT_COMMANDS = {}
 _PUT_COMMAND_TTL_MIN = 60      # a word unanswered for an hour has lapsed
 
 
-def _commander_outranks(conn, commander_cid, target_cid):
+def _commander_outranks(conn, commander_cid, target_cid, ranks=None):
     """A lord or lady (posture.STATION_RANK >= 4, noble) over someone of
     lower station. Fails closed: an unresolved soul ranks 0."""
-    from db import eyeshot
-    ranks = eyeshot._station_ranks(conn, [commander_cid, target_cid])
+    if ranks is None:
+        from db import eyeshot
+        ranks = eyeshot._station_ranks(conn, [commander_cid, target_cid])
     mine = ranks.get(commander_cid, 0)
     return mine >= 4 and mine > ranks.get(target_cid, 0)
 
@@ -3085,23 +3196,6 @@ def resolve_turn_steps(m, conn, ai_client, player, npcs, npc_dict, all_chars,
     if _owed:
         if _owed.get("cid") == winning_id:
             set_owed_addressee(sess, None)      # the claim is met: they speak
-            # ...and passes to a soul with the lord's ORDER still waiting
-            # (review Carbon #4; bug inbox 20261130-004936 "I had sent Cedric
-            # out of the room, and he didn't leave"): words to Hild with a
-            # command chip for Cerdic carry the order to Cerdic's own turn,
-            # and with no claim of his own that turn might never come.
-            try:
-                _co_book = getattr(sess, "carried_orders", None) or {}
-                _co_next = next((c for c in list(_co_book)
-                                 if c != winning_id and c in sess.members),
-                                None)
-                if _co_next:
-                    set_owed_addressee(sess, {
-                        "cid": _co_next,
-                        "label": (npc_dict.get(_co_next) or {}).get("name")
-                        or ""})
-            except Exception as _cox:
-                print(f"[{tag}] carried-order claim skipped: {_cox}")
         elif player is not None:
             _cut_note = cut_in_note(_owed.get("label"))
             turn_note = (scene_note + _cut_note) if scene_note else _cut_note
@@ -3210,6 +3304,16 @@ def resolve_turn_steps(m, conn, ai_client, player, npcs, npc_dict, all_chars,
         order_proposal = take_carried_order(sess, winning_id)
         if order_proposal:
             print(f"[{tag}] a carried order is put to {winner['name']}")
+    # Pass floor claim to any member waiting on a carried order (after carry/take).
+    if player is not None and not owed_addressee_of(sess):
+        try:
+            _co_next = next((c for c in list(getattr(sess, "carried_orders", None) or {})
+                             if c != winning_id and c in sess.members), None)
+            if _co_next:
+                set_owed_addressee(sess, {"cid": _co_next,
+                                          "label": (npc_dict.get(_co_next) or {}).get("name") or ""})
+        except Exception as _cox:
+            print(f"[{tag}] carried-order claim skipped: {_cox}")
     if order_proposal:
         print(f"[{tag}] order put to {winner['name']}: "
               f"{order_proposal.get('do')} "
@@ -3256,9 +3360,12 @@ def resolve_turn_steps(m, conn, ai_client, player, npcs, npc_dict, all_chars,
     hist_tail = _when_h.heard_only(sess.history, winner["id"],
                                  winner.get("name"))
     _lmaps = getattr(sess, "label_maps", None)
-    if _lmaps:
-        _vm = _lmaps.get(winner["id"]) or {}
-        if _vm:
+    if _lmaps and (_vm := _lmaps.get(winner["id"]) or {}):
+        try:
+            from db import name_knowledge as _nk_ht
+            _pairs_ht = [(k, v) for k, v in _vm.items() if k and v and k != v]
+            hist_tail = [(_vm.get(_n0, _n0), _when_h.carry(_t0, _nk_ht._sub_names(str(_t0), _pairs_ht)) if (_t0 and _pairs_ht) else _t0) for _n0, _t0 in hist_tail]
+        except Exception:
             hist_tail = [(_vm.get(_n0, _n0), _t0) for _n0, _t0 in hist_tail]
     # A COMMAND ANOTHER SOUL PUT TO THIS ONE (Epic A, the `command` act): a
     # lord or lady in the talk bade this member do something on an earlier
@@ -3336,6 +3443,13 @@ def resolve_turn_steps(m, conn, ai_client, player, npcs, npc_dict, all_chars,
                 sess.blackmail_put = getattr(m, "parley_blackmail_put", None)
             except Exception:
                 pass
+    if hasattr(sess, "voice_of"):
+        try: sess.whispering = sess.voice_of(winning_id)
+        except Exception: pass
+    if player is not None and isinstance(getattr(m, "parley_entry_reason", None), dict) and m.parley_entry_reason.get(winning_id):
+        m.parley_entry_reason[winning_id] = enrich_fetch_entry_reason(
+            conn, winning_id, m.parley_entry_reason[winning_id],
+            members=getattr(sess, "members", ()), locations=getattr(m, "character_locations", None))
     (thought, action, speech, stated_facts, change_clothing, npc_whisper,
      leave_room, approve_join, move_to,
      deep_prompt, npc_order, npc_will) = yield GenRequest(
@@ -5878,10 +5992,15 @@ def resolve_turn_steps(m, conn, ai_client, player, npcs, npc_dict, all_chars,
     # channel spoke. A narrated whisper is flavour now; the channel that
     # lowers a voice is the `voice` key ("whisper" / "normal", sticky, stated
     # in the prompt each turn).
-    if turn_whisper is not None:
-        sess.whispering = turn_whisper
-    elif npc_whisper is not None:
-        sess.whispering = npc_whisper
+    _want_w = turn_whisper if turn_whisper is not None else npc_whisper
+    if _want_w is True and not getattr(sess, "formal", False) and not getattr(sess, "across_door", None):
+        from db import body_truth as _bt_wp
+        _locs_w = getattr(m, "character_locations", None) or {}
+        _t_wp = list(getattr(sess, "members", ()) or ()) + ([player["id"]] if player and player.get("id") else [])
+        if not _bt_wp.ensure_whisper_proximity(conn, _locs_w.get(winning_id), winning_id, _t_wp, sess=sess, locations=_locs_w):
+            _want_w = False
+    if _want_w is not None:
+        sess.set_voice(winning_id, _want_w) if hasattr(sess, "set_voice") else setattr(sess, "whispering", _want_w)
 
     _will = npc_will or {}
 
@@ -6933,9 +7052,13 @@ def resolve_turn_steps(m, conn, ai_client, player, npcs, npc_dict, all_chars,
                 # talk at all. resolve_turn also drives NPC-only scenes, and
                 # naming the player as the other party in one of those would
                 # put a man in her memory who was never in the room.
-                _wl_x = None
                 if player is not None and getattr(sess, "has_player", False):
                     _wl_x = m._lord_label_for(winning_id, player)
+                else:
+                    _vm_x = (getattr(sess, "label_maps", None) or {}).get(winning_id) or {}
+                    _others_x = [_vm_x.get(c.get("name"), c.get("name")) for c in (all_chars or ())
+                                 if c.get("id") and c.get("id") != winning_id and c.get("id") in (getattr(sess, "members", None) or ()) and c.get("name")]
+                    _wl_x = " and ".join(_others_x) if _others_x else "someone"
                 _ie_x.on_parley_exit(
                     winning_id, _de_x.now_abs(conn),
                     how="you walked out", with_label=_wl_x,

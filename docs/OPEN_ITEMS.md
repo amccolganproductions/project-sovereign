@@ -89,10 +89,6 @@ barred room that is not their destination, `idle_engine._advance_gotos`).
 - **Council minutes:** the chamber shows the last sitting's minutes (clerk's text via `COUNCIL_MINUTES_SYS`, mechanical items
   if the model is off). The clerk's text appears on the next opening of the chamber, not live.
 - **Reaction weights (`deeds.py` `_J_*`, `_BELIEF_TRAIT_SHIFT`) are still first guesses**; church dooms now weigh (classes 1-4).
-- **Crime near the lord (measured 11-29 on played worlds, `logs/batch-1129b/crime_report.md`):** herlote (21 days) had 288 crimes,
-  27 in his county, 4 known to him; LLM idle turns never chose a crime in any log (likely `idle_engine._crime_offers` offers steal
-  / strike only to Thief/Greedy/Deceitful/destitute or Wrathful/Vengeful/drunk souls); the chancellor took all 9 in-county cases
-  and none was told to the lord. Not changed: needs a decision on each gap, and a 60+ day LLM-on world to trust rates.
 - **Dubbing kneel:** dubbing from a talk's docked Matters page gets the kneel; a parley CHIP dub (if one exists) does not carry the
   client cue (`main` chat matter path returns no `kneel`).
 - **Riverbanks / near trees (estate look now everywhere, user: "Just accept the changes"):** the earth-and-reed bank only fires on
@@ -269,8 +265,7 @@ walks while `/api/room/travel` answers, presence is fetched beside the building,
   beside, and moving it would drop the in-talk roll); the three coin-giving paths (Attempt › Bribe, Offer › Give
   coin, Asks › Keep quiet › Pay them) and the three arrest paths are NOT folded — each carries a different stake.
   A failed info attempt about a case does not yet warn the culprit (the plan's "he may tell the culprit").
-- **C6c:** a coerced confession heard only by the lord weighs 0.5 from its testified record; a poisoning stays
-  "illness" until uncovered (no case); the summoned soul's come / refuse is a keyed rule, not the model.
+- **C6c:** a coerced confession heard only by the lord weighs 0.5 from its testified record (voluntary confessions heard by the lord/officer/hall now weigh 1.5x); covert poisonings can now surface as `found_slain` inquiries (`crime='poison'`) with cupbearer/apothecary/grudge clues; the summoned soul's come / refuse is a keyed rule, not the model.
 - **C7 / C8:** capped AI courts (`ai_courts.capped_ai_courts`, cap=8) now run NPC cover-ups, 5-day NPC inquiries, `found_slain`, and NPC tales in rival courts (closed in `rival-ai-agency`); still open: the voiced questioning scene (C7b) and the one-answer latch have not run end to
   end (a live check); an NPC accuser's bought witness is found only by a crack at the hearing (no bystander);
   against_nature tales are never made; the onlooker's parley "Excuse yourself" = "Leave the hall".
@@ -920,10 +915,7 @@ Sorted by kind by a code-checked triage on 2026-11-29 (Gemini reads, the "alread
 - OI-2140 Fight exchanges use fixed narration with no fighter-voiced lines yet — *THE FIGHT, WOUNDS AND SICKNESS*
 - OI-2141 Personal battlefield combat commander duel deferred as future epic — *THE FIGHT, WOUNDS AND SICKNESS*
 - OI-2152 Playing landless house member deferred as future epic — *THE HEIR*
-- OI-2163 Player aid chip missing for feudal_dues.ask_aid — *ECONOMY REBALANCE — prosper or decline by management, both a*
-- OI-2164 Subsidy council motion, prompt directive, and levy UI readers unbuilt — *ECONOMY REBALANCE — prosper or decline by management, both a*
 - OI-2179 Forge-time enrichment of the lord's circle needs prompt door lifted from main.py — *WORLD TITLES — leftovers*
-- OI-2180 Player as protector or protection offer to player unbuilt in protection.py — *WORLD TITLES — leftovers*
 - OI-2195 Unify soak probes into assertions reading one recorded balance_sim span — *PROBE TIERS — core / weekly / soak*
 - OI-2205 Manors: guests.lodge and noble_travel are still fort-keyed (partly fixed) — *SCARCITY AND INVESTMENT — the economy that has to be played*
 - OI-2207 Burglary lays housebreak deed/trail but opens no automatic court case (partly fixed) — *SCARCITY AND INVESTMENT — the economy that has to be played*

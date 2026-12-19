@@ -402,8 +402,9 @@ def _knower_candidates(conn, knower_ids=None, target=None, limit=None, kinds_onl
         q = (f"MATCH (k:Character)-[kd:KNOWS_DEED]->(d:Deed)<-[inv:{rel}]-(t:Character) "
              "WHERE coalesce(k.is_dead, false) = false AND coalesce(t.is_dead, false) = false "
              "AND k.id <> t.id AND coalesce(d.absolved, false) = false "
-             "AND inv.role IN ['actor', 'partner', 'turner'] ")
-        p = {}
+             "AND inv.role IN ['actor', 'partner', 'turner'] "
+             "AND NOT (coalesce(kd.via, '') IN $unk) ")
+        p = {"unk": list(deeds.UNKNOWN_DOER_VIAS)}
         if knower_ids is not None:
             q += "AND k.id IN $ks "
             p["ks"] = sorted(knower_ids)
@@ -469,6 +470,8 @@ def blackmailable_deeds(conn, knower_cid: str, target_cid: str | None = None, *,
     wc_bm = c["wc"] if "wc" in c else deeds.has_word_cols(conn)
     cand_rows = []
     for _k, t, did, _m, via, belief in rows:
+        if (via or "") in deeds.UNKNOWN_DOER_VIAS:
+            continue
         bel_eff = deeds.belief_of(via or "", belief or "") if wc_bm else "believed"
         if bel_eff == "disbelieved" or (bel_eff == "heard" and not is_lord):
             continue
@@ -567,13 +570,14 @@ def _silence_candidates(conn, from_cid, to_cid, *, include_prose=True,
     """Deeds (or tales) `to_cid` KNOWS that expose `from_cid` (or his plot) and could be hushed."""
     from db import deeds, plots
     wc = deeds.has_word_cols(conn)
-    w_clauses = []
+    w_clauses = ["NOT (coalesce(kd.via, '') IN $unk)"]
     if wc:
         w_clauses.append("coalesce(kd.hushed_by, '') = ''")
         w_clauses.append("coalesce(kd.belief, '') <> 'disbelieved'")
-    where_s = ("WHERE " + " AND ".join(w_clauses) + " ") if w_clauses else ""
+    where_s = "WHERE " + " AND ".join(w_clauses) + " "
     rows = _rows(conn, "MATCH (t:Character {id: $t})-[kd:KNOWS_DEED]->(d:Deed) "
-                       f"{where_s}RETURN d.id ORDER BY d.minute DESC, d.id ASC", {"t": to_cid})
+                       f"{where_s}RETURN d.id ORDER BY d.minute DESC, d.id ASC",
+                 {"t": to_cid, "unk": list(deeds.UNKNOWN_DOER_VIAS)})
     ids = [r[0] for r in rows]
     if not ids:
         return []
@@ -671,6 +675,9 @@ def hold_leverage(conn, knower_cid: str, deed_id: str, doers, minute: int, live:
     """A witness chose 'leverage': record the hold on each living adult doer. In the player's
     keep, an enriched knower with a model is asked on the mind lane whether to press a demand
     now (reaction_lane kind 'blackmail_ask'). Returns the target cids held."""
+    from db import deeds
+    if deeds.via_of(conn, knower_cid, deed_id) in deeds.UNKNOWN_DOER_VIAS:
+        return []
     targets = []
     st = load_state(conn)
     for t in doers or ():
@@ -1273,6 +1280,14 @@ def _tell_all(conn, rec: dict, now_min: int) -> dict:
     from db import deeds, testimony
     f, t = rec["from_cid"], rec["to_cid"]
     out = {"confessed": False, "told": []}
+    sealed = ({r[0] for r in _rows(conn, "MATCH (:Character {id: $t})-[r:KNOWS_DEED]->(d:Deed) WHERE coalesce(r.hush_how, '') = 'seal' RETURN d.id", {"t": t})}
+              if deeds.has_word_cols(conn) else set())
+    def _tell_one(did):
+        if did in sealed:
+            from db import confession as _cf_bm
+            return bool(_cf_bm.try_break_seal(conn, f, t, did, int(now_min) // 1440, reason="blackmail").get("ok"))
+        deeds.learn(conn, f, did, "told", minute=int(now_min), source=t)
+        return True
 
     def _lord_disbelieves(did):
         # the lord's own belief on the deed (a disbelieved deed is not taught him again)
@@ -1299,11 +1314,14 @@ def _tell_all(conn, rec: dict, now_min: int) -> dict:
                     out["told"].append(did)
                 return out
             held = testimony._held(conn, t, did)
+            if did and did in sealed:
+                if not _lord_disbelieves(did) and _tell_one(did): out["told"].append(did)
+                return out
             tr = case_trail.trail_of(conn, did)
             opt = testimony._holds(conn, t, case, "what_saw", tr, held)[0]
             testimony.record(conn, t, case, "what_saw", opt, ears=(f,))
             if (opt.get("kind") != "dont_know" and held
-                    and held.get("via") not in ("saw_unknown", "told_unknown", "pieced_unknown")
+                    and held.get("via") not in deeds.UNKNOWN_DOER_VIAS
                     and did and not _lord_disbelieves(did)):
                 deeds.learn(conn, f, did, "told", minute=int(now_min), source=t)
                 out["told"].append(did)
@@ -1311,10 +1329,10 @@ def _tell_all(conn, rec: dict, now_min: int) -> dict:
             pid = rec.get("about_id") or ""
             # an *_unknown hold of the lord's is no knowing: telling unmasks it
             lord_has = {d["id"] for d in deeds.known_by(conn, f, limit=None, include_disbelieved=True)
-                        if d.get("via") not in ("saw_unknown", "told_unknown", "pieced_unknown")}
+                        if d.get("via") not in deeds.UNKNOWN_DOER_VIAS}
             got = []
             for d in deeds.known_by(conn, t, limit=300):
-                if d.get("via") in ("saw_unknown", "told_unknown", "pieced_unknown"):
+                if d.get("via") in deeds.UNKNOWN_DOER_VIAS:
                     continue
                 if d.get("part_of") or d["id"] in lord_has:
                     continue
@@ -1328,9 +1346,9 @@ def _tell_all(conn, rec: dict, now_min: int) -> dict:
                 got.append(d)
             # the shameful / criminal before the mundane, then newest
             got.sort(key=lambda d: (-_severity(d), -int(d.get("minute") or 0), d["id"]))
-            for d in got[:3]:
-                deeds.learn(conn, f, d["id"], "told", minute=int(now_min), source=t)
-                out["told"].append(d["id"])
+            for d in got:
+                if len(out["told"]) >= 3: break
+                if _tell_one(d["id"]): out["told"].append(d["id"])
     except Exception as exc:
         print(f"[blackmail] tell-all skipped: {exc}")
     return out
@@ -1448,6 +1466,8 @@ def send_exposure_letter(conn, from_cid, hurt_cid, deed_id, now_min, *, bm_id=""
     With press_against, the reader (a county lord) presses the case on arrival (on_letter).
     Tagged blackmail_reply/blackmail_exposure so post_engine's blackmail hook reaches on_letter."""
     from db import deeds, post_engine
+    if deeds.via_of(conn, from_cid, deed_id) in deeds.UNKNOWN_DOER_VIAS:
+        return None
     if hurt_cid == _player(conn):
         from db import word
         deed = deeds.get(conn, deed_id) or {}
@@ -1510,6 +1530,8 @@ def _expose(conn, rec, now_min):
     """The exposure cascade (see apply_refusal). -> {"exposed": [...], "pressed": case|None}."""
     from db import deeds, tolls, word
     f, t, did = rec["from_cid"], rec["to_cid"], rec["deed_id"]
+    if deeds.via_of(conn, f, did) in deeds.UNKNOWN_DOER_VIAS:
+        return {"exposed": [], "pressed": None}
     pid = _player(conn)
     deed = deeds.get(conn, did) or {}
     here = _live_place(conn, f)
@@ -1943,7 +1965,7 @@ def npc_decide_response(conn, bm_id_or_rec) -> str:
                 + ("RETURN c.id, coalesce(r.via, ''), coalesce(r.belief, '')"
                    if wc else "RETURN c.id, coalesce(r.via, ''), ''"),
                 {"d": rec["deed_id"]}):
-            if cid_k in (f, t):
+            if cid_k in (f, t) or (via_k or "") in deeds.UNKNOWN_DOER_VIAS:
                 continue
             bel_k = deeds.belief_of(via_k or "", raw_b or "") if wc else "believed"
             if bel_k in ("believed", "certain"):
@@ -2081,7 +2103,7 @@ def _step_favours(conn, today, now_min, st=None, pid=None):
 
 
 def _step_a(conn, st, today, now_min):
-    from db import matters, post_engine
+    from db import deeds, matters, post_engine
     mutated = False
     for bid in sorted(st["demands"]):
         r = st["demands"][bid]
@@ -2139,8 +2161,9 @@ def _step_a(conn, st, today, now_min):
     due = []
     for key, v in sorted(st["silences"].items()):
         if v.get("broken") and v.get("bc_deed_id") and not v.get("answered") and _one(
-                conn, "MATCH (c:Character {id: $c})-[:KNOWS_DEED]->(d:Deed {id: $d}) RETURN d.id",
-                {"c": v["by"], "d": v["bc_deed_id"]}):
+                conn, "MATCH (c:Character {id: $c})-[r:KNOWS_DEED]->(d:Deed {id: $d}) "
+                      "WHERE NOT (coalesce(r.via, '') IN $unk) RETURN d.id",
+                {"c": v["by"], "d": v["bc_deed_id"], "unk": list(deeds.UNKNOWN_DOER_VIAS)}):
             v["answered"] = True
             due.append(dict(v))
             dirty = True
@@ -2197,6 +2220,8 @@ def _step_b(conn, today, now_min, events_out, st=None, pid=None):
     wc = deeds.has_word_cols(conn)
     for r_row in rows:
         k, t, did, _m, _via, belief = r_row
+        if (_via or "") in deeds.UNKNOWN_DOER_VIAS:
+            continue
         by_pair.setdefault((k, t), []).append(r_row)
         bel_eff = deeds.belief_of(_via, belief) if wc else "believed"
         if bel_eff in ("disbelieved", "heard") or (k, t, did) in seen:

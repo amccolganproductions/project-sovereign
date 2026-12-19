@@ -284,11 +284,11 @@ def _record_deed(conn, kind: str, actor_cid: str, victim_cid: str, sid: str, cou
         virtues.judge(conn, w, str(actor_cid), shows, betrays, virtues.W_FIRSTHAND, f"outlaw {kind}", deed_id=did, wronged=(w == str(victim_cid)))
     return did
 
-def raid_and_clear(conn, pid: str, sid: str, day_ord: int = 0, *, locations=None, capture: bool = True) -> dict:
-    """Confront/disperse outlaws at `sid` (presence required), mark cleared, drop county banditry & sea piracy."""
+def raid_and_clear(conn, pid: str, sid: str, day_ord: int = 0, *, locations=None, capture: bool = True, allow_remote: bool = False) -> dict:
+    """Confront/disperse outlaws at `sid` (presence required unless dispatched), mark cleared, drop county banditry & sea piracy."""
     pid, meta = str(pid or ""), _site_meta(conn, sid)
     if not pid or not meta: return {"ok": False, "reason": "No outlaw camp stands here."}
-    if not _is_at_site(conn, pid, meta["id"], locations=locations): return {"ok": False, "reason": "You must stand at the site in person to raid it."}
+    if not allow_remote and not _is_at_site(conn, pid, meta["id"], locations=locations): return {"ok": False, "reason": "You must stand at the site in person to raid it."}
     d_ord, s_id, kind, cid = _today_ord(conn, day_ord), meta["id"], meta["kind"], meta["county_id"]
     crew = outlaws_at(conn, s_id)
     if not crew and int(((load_state(conn).get("sites") or {}).get(s_id) or {}).get("cleared_day") or 0) > 0: return {"ok": False, "reason": "This camp already stands cleared."}
@@ -322,11 +322,11 @@ def raid_and_clear(conn, pid: str, sid: str, day_ord: int = 0, *, locations=None
     _invalidate_sea(conn, kind)
     return {"ok": True, "site_id": s_id, "kind": kind, "county_id": cid, "cleared_day": d_ord, "captured": captured, "dispersed": dispersed, "stash_count": len(_stash_items_at(conn, s_id))}
 
-def parley_bribe_or_extort(conn, pid: str, sid: str, mode: str, pence: int, day_ord: int = 0, *, locations=None, econ_st=None, witnesses=None) -> dict:
+def parley_bribe_or_extort(conn, pid: str, sid: str, mode: str, pence: int, day_ord: int = 0, *, locations=None, econ_st=None, witnesses=None, via_envoy: bool = False) -> dict:
     """Bribe for safe-passage truce or extort real coin from crew leader (zero minting; presence required)."""
     pid, meta, mode, amt = str(pid or ""), _site_meta(conn, sid), str(mode or "").strip().lower(), int(pence or 0)
     if not pid or not meta or mode not in ("bribe", "extort") or amt <= 0: return {"ok": False, "reason": "Invalid parley terms."}
-    if not _is_at_site(conn, pid, meta["id"], locations=locations): return {"ok": False, "reason": "You must stand at the site in person to parley."}
+    if not via_envoy and not _is_at_site(conn, pid, meta["id"], locations=locations): return {"ok": False, "reason": "You must stand at the site in person to parley."}
     d_ord, s_id, kind, cid = _today_ord(conn, day_ord), meta["id"], meta["kind"], meta["county_id"]
     crew = outlaws_at(conn, s_id); leader = max(crew, key=lambda o: (o["gold"], o["id"])) if crew else None
     if not crew or not leader: return {"ok": False, "reason": "No living outlaws stand here to parley with."}
@@ -339,14 +339,18 @@ def parley_bribe_or_extort(conn, pid: str, sid: str, mode: str, pence: int, day_
         wits = list(witnesses) if witnesses is not None else _witnesses_at(conn, pid, s_id, locations, exclude={o["id"] for o in crew})
         did = _record_deed(conn, "bribery", pid, leader["id"] if leader else "", s_id, cid, d_ord, [f"site:{s_id}", f"pence:{moved}"], wits, f"bribe|{pid}|{s_id}|{d_ord}") if wits else ""
         return {"ok": True, "mode": "bribe", "site_id": s_id, "pence": moved, "truce_until": d_ord + TRUCE_DAYS, "leader_cid": leader["id"] if leader else "", "deed_id": did}
+    st_e = load_state(conn)
+    if int((((st_e.get("sites") or {}).get(s_id) or {}).get("extort_until") or {}).get(pid) or 0) > d_ord:
+        return {"ok": False, "reason": "They have already paid their cut recently."}
     if not leader or (have := purse.balance(conn, (purse.CHAR, leader["id"]))) <= 0: return {"ok": False, "reason": "No outlaw leader here holds coin to extort."}
     moved = purse.transfer(conn, (purse.CHAR, leader["id"]), (purse.CHAR, pid), min(amt, have), f"Tribute extorted at {meta['name']}", partial=False, day_ord=d_ord)
     if moved <= 0: return {"ok": False, "reason": "No coin could be drawn from them."}
+    _site_rec(st_e, s_id, kind=kind, county_id=cid).setdefault("extort_until", {})[pid] = d_ord + TRUCE_DAYS; save_state(conn, st_e)
     dkind = "smuggling" if kind == "Smuggler's Cove" else "bribery"
     wits = list(witnesses) if witnesses is not None else _witnesses_at(conn, pid, s_id, locations)
     if leader["id"] not in wits: wits.append(leader["id"])
     did = _record_deed(conn, dkind, pid, leader["id"], s_id, cid, d_ord, [f"site:{s_id}", f"pence:{moved}", "extort"], wits, f"extort|{pid}|{s_id}|{d_ord}")
-    return {"ok": True, "mode": "extort", "site_id": s_id, "leader_cid": leader["id"], "pence": moved, "deed_kind": dkind, "deed_id": did}
+    return {"ok": True, "mode": "extort", "site_id": s_id, "leader_cid": leader["id"], "pence": moved, "extort_until": d_ord + TRUCE_DAYS, "deed_kind": dkind, "deed_id": did}
 
 def fence_trade(conn, pid: str, sid: str, action: str, item_id_or_good: str, pence: int, day_ord: int = 0, *, locations=None, econ_st=None, witnesses=None) -> dict:
     """Buy stashed contraband or sell player's held item (zero coin minting; presence required)."""
@@ -411,6 +415,47 @@ def reveal_via_marshal_sweep(conn, pid: str, county_id: str, day_ord: int = 0, *
     p_id, cid = str(pid or "").strip(), str(county_id or "").strip()
     if conn is None or not p_id or not cid or cid not in set(sites.counties_held(conn, p_id)): return {"ok": False, "revealed": False, "site_id": "", "reason": "Your marshal may only sweep counties you hold."}
     return reveal_county_secret(conn, p_id, cid, how="marshal_sweep", day_ord=day_ord, kind_filter=kind_filter, state=state)
+def pending_site_matters(conn, pid: str, day_ord: int = 0, *, state=None) -> list[dict]:
+    """Known active Bandit Hideout / Smuggler's Cove sites in counties held by `pid` (Wave 2 Matter helper)."""
+    p_id = str(pid or "").strip()
+    if conn is None or not p_id: return []
+    from db import finance_engine as fe
+    fst, ost, d_ord = (state if isinstance(state, dict) else fe._load_state(conn)), load_state(conn), _today_ord(conn, day_ord)
+    known, out = sites.known_ids(fst, p_id), []
+    for cid in sorted(set(sites.counties_held(conn, p_id) or ())):
+        for poi in secret_pois_in_county(conn, cid):
+            sid = poi["id"]; rec, crew = (ost.get("sites") or {}).get(sid) or {}, outlaws_at(conn, sid)
+            if sid not in known or (int(rec.get("cleared_day") or 0) > 0 and not crew) or int((rec.get("truces") or {}).get(p_id) or 0) > d_ord or int((rec.get("extort_until") or {}).get(p_id) or 0) > d_ord: continue
+            out.append({"id": f"outlaw_site:{sid}", "kind": "outlaw_site", "category": "military", "site_id": sid, "site_name": poi["name"], "site_kind": poi["kind"],
+                        "county_id": cid, "crew_count": len(crew), "raised_day": int(rec.get("seeded_day") or d_ord), "title": f"{poi['kind']}: {poi['name']}",
+                        "summary": f"Outlaws are active at {poi['name']} ({poi['kind']}).",
+                        "choices": [{"id": "ride_out", "label": "Ride out in person"}, {"id": "dispatch_marshal", "label": "Dispatch Marshal and knights"}, {"id": "parley_cut", "label": "Parley or take a cut"}]})
+    return out
+
+def resolve_site_matter(conn, pid: str, sid: str, choice: str, *, day_ord: int = 0, pence: int = 20, mode: str = "extort", locations=None, econ_st=None, state=None) -> dict:
+    """Resolve an outlaw-site Matter: 'ride_out', 'dispatch_marshal', or 'parley_cut' (via parley_bribe_or_extort)."""
+    p_id, meta, ch = str(pid or "").strip(), _site_meta(conn, sid), str(choice or "").strip().lower()
+    if not p_id or not meta: return {"ok": False, "reason": "No outlaw site found."}
+    if meta["county_id"] not in set(sites.counties_held(conn, p_id) or ()): return {"ok": False, "reason": "Not in your county."}
+    from db import finance_engine as fe
+    if meta["id"] not in sites.known_ids(state if isinstance(state, dict) else fe._load_state(conn), p_id): return {"ok": False, "reason": "Site not yet discovered."}
+    d_ord = _today_ord(conn, day_ord)
+    if ch == "ride_out":
+        if _is_at_site(conn, p_id, meta["id"], locations=locations): return {**raid_and_clear(conn, p_id, meta["id"], day_ord=d_ord, locations=locations), "action": "ride_out"}
+        return {"ok": True, "action": "ride_out", "site_id": meta["id"], "county_id": meta["county_id"], "needs_travel": True, "destination": meta["id"], "message": f"Ride out to {meta['name']} to clear the {meta['kind'].lower()} in person."}
+    if ch == "dispatch_marshal":
+        try: from db import finance_elbow; disp = str(finance_elbow._officer_cid(conn, p_id, "marshal") or "")
+        except Exception: disp = ""
+        if not disp:
+            try: from db import roster, word; seat = word.seat_of(conn, p_id); disp = next((str(m["id"]) for m in (roster.fort_roster(conn, seat, deep=True) if seat else ()) if "Household Knight" in (m.get("roles") or ())), "")
+            except Exception: disp = ""
+        if not disp: return {"ok": False, "reason": "no_marshal_or_knights"}
+        return {**raid_and_clear(conn, p_id, meta["id"], day_ord=d_ord, locations=locations, capture=True, allow_remote=True), "action": "dispatch_marshal", "marshal_cid": disp}
+    if ch in ("parley_cut", "parley", "bribe", "extort"):
+        eff = ch if ch in ("bribe", "extort") else (str(mode or "extort").strip().lower() if str(mode or "").strip().lower() in ("bribe", "extort") else "extort")
+        return {**parley_bribe_or_extort(conn, p_id, meta["id"], eff, max(1, int(pence or 20)), day_ord=d_ord, locations=locations, econ_st=econ_st, via_envoy=True), "action": "parley_cut"}
+    return {"ok": False, "reason": "invalid_choice"}
+
 def outlaw_site_view(conn, pid: str, sid: str, *, locations=None, state=None) -> dict:
     """Strictly read-only Wave 2 API/UI view for a Bandit Hideout or Smuggler's Cove."""
     meta = _site_meta(conn, sid)

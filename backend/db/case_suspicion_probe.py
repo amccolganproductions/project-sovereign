@@ -99,17 +99,16 @@ def main(only=None):
 
         print("\n2. the offer")
         cands = [("su_l", "Soul su_l")]
-        rumours._h01 = lambda k: 0.0        # the keyed daily roll lands
         check("a child speaker is offered nothing",
               idle_engine._suspicion_offers(conn, "su_h", {"fort_id": fort, "age": 9}, M, cands, set()) == [])
         check("no keep in the player's counties: nothing",
               idle_engine._suspicion_offers(conn, "su_h", {"fort_id": "", "age": 30}, M, cands, set()) == [])
-        rumours._h01 = lambda k: 0.9999     # the roll fails
-        check("a failed daily roll offers nothing", idle_engine._suspicion_offers(conn, "su_h", ctx, M, cands, set()) == [])
-        rumours._h01 = lambda k: 0.0
+        check("a saw_unknown holder with no disliked suspect gets no suspicion offer",
+              idle_engine._suspicion_offers(conn, "su_lonely", ctx, M, cands, set()) == [])
+        rumours._h01 = lambda k: 0.9999     # §2A: no daily RNG gate blocks eligible suspicion offers
         offs = idle_engine._suspicion_offers(conn, "su_h", ctx, M, cands, set())
-        check("a saw_unknown holder with a listener is offered the suspicion", len(offs) == 1
-              and offs[0]["suspect_cid"] == s1 and offs[0]["deed_id"] == deed, str(offs))
+        check("a saw_unknown holder with a listener is offered the suspicion deterministically",
+              len(offs) == 1 and offs[0]["suspect_cid"] == s1 and offs[0]["deed_id"] == deed, str(offs))
         if offs:
             line = rumours.SUSPECT_CHOICE_TEXT.format(
                 listener_name=offs[0]["listener_name"], deed_words=offs[0]["deed_words"],

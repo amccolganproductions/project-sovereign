@@ -48,6 +48,16 @@ _NIGHT_WATCH = ("guard", "guard_sergeant", "porter")
 # bare names: deeds.item_words gives the article ("a silver cup")
 _VALUABLES = (("Silver cup", 180), ("Gold ring set with a garnet", 300),
               ("Seal box of carved ivory", 240))
+_TRACES = {
+    "chest_short": (
+        ("Stamped treasury coin-bag", 6, "One of the stamped treasury coin-bags is missing alongside the silver."),
+        ("Wax key-impression", 0, "Fresh wax clings to the keyhole of the chest, as though a key was cast from it."),
+        ("Filed iron key-blank", 4, "Bright iron filings lie in the dust beside the chest's lockplate.")),
+    "strongbox_forced": (
+        ("Bent iron pry-bar", 4, "Deep iron gouges mark the oak lid where the lock-hasp was wrenched."),
+        ("Chased silver signet-pouch", 36, "A chased silver signet-pouch kept beside the coin is gone as well."),
+        ("Scratched brass lock-token", 12, "The lock-hasp was pried clean off, and a brass token kept within is missing.")),
+}
 
 
 def _rows(conn, q, p=None):
@@ -125,7 +135,8 @@ def _household(conn, fort):
 
 def _motives(conn, pid, members):
     """{cid: score}: what might bring a soul of the house to steal from his lord - a thief's or
-    greedy or false nature, a grudge against the lord, an empty purse."""
+    greedy or false nature, a grudge against the lord, an empty purse (written souls only: thin
+    placeholders mint with zero coin)."""
     ids = sorted(m["cid"] for m in members)
     if not ids:
         return {}
@@ -142,16 +153,17 @@ def _motives(conn, pid, members):
             + 2 * ("Embezzler" in t) + ("Schemer" in t)
         op = ops.get(m["cid"], 0)
         s += 2 if op <= -20 else (1 if op < 0 else 0)
-        s += 1 if gold.get(m["cid"], 0) < 24 else 0
+        s += 1 if not m.get("is_placeholder") and gold.get(m["cid"], 0) < 24 else 0
         out[m["cid"]] = s
     return out
 
 
 def _pick_thief(conn, pid, members, kind, exclude):
     """An ADULT of the household with a motive: never the lord's kin, never a seated councillor,
-    never `exclude` (the discoverer, the wronged, the public key holders), never a priest. A written
-    soul with a bed in the keep first (a search of his chamber can find what he took), the motive
-    weighing the keyed pick. -> cid or ''."""
+    never `exclude` (the discoverer, the wronged, the public key holders), never a priest. Any
+    bedded adult competes fairly (nobles and common staff, written and thin alike; a thin thief
+    stays `is_placeholder=True` until contact so no oracle leak marks him), a bed in the keep
+    first (a search of his chamber can find what he took), motive weighing the pick. -> cid or ''."""
     council = _council(conn, pid)
     cands = [m for m in members
              if m["cid"] not in exclude and m["cid"] != pid and m["cid"] not in council
@@ -162,8 +174,6 @@ def _pick_thief(conn, pid, members, kind, exclude):
         return ""
     mot = _motives(conn, pid, cands)
     pools = (
-        [m for m in cands if not m.get("is_placeholder") and m.get("bed") and mot.get(m["cid"], 0) > 0],
-        [m for m in cands if not m.get("is_placeholder") and m.get("bed")],
         [m for m in cands if m.get("bed") and mot.get(m["cid"], 0) > 0],
         [m for m in cands if m.get("bed")],
         # FR8c O2: the chamber theft's road is a search of the thief's chamber - no bed, no
@@ -263,6 +273,52 @@ def _glimpse(conn, pid, kind, fort, members, room, minute, exclude):
     return ""
 
 
+def _mint_trace(conn, thief, did, kind, pid):
+    """Physical trace/stolen-token ItemNode in `thief`'s keeping (Kuzu Law #10: non-null STRINGs; no placeholder flip)."""
+    pool = _TRACES.get(kind) or ()
+    if not pool or not thief or not did:
+        return "", "", ""
+    name, val, scene = pool[int(_rng(pid, f"{kind}:trace").random() * len(pool)) % len(pool)]
+    iid, blob = f"trace_{kind}_{_h(pid)}", json.dumps({"kind": "trace", "stolen_deed": did})
+    if _one(conn, "MATCH (i:ItemNode {id: $i}) RETURN i.id", {"i": iid}):
+        conn.execute("MATCH (i:ItemNode {id: $i}) SET i.name = $n, i.value = $v, i.blob = $b", {"i": iid, "n": name, "v": int(val), "b": blob})
+    else:
+        conn.execute("CREATE (i:ItemNode {id: $id, name: $n, value: $v, bonus: '', blob: $b})", {"id": iid, "n": name, "v": int(val), "b": blob})
+    _into_keeping(conn, iid, thief)
+    return iid, name, scene
+
+
+def _stash_coin(conn, thief, members):
+    m = next((x for x in (members or ()) if x.get("cid") == thief and x.get("bed")), None)
+    try:
+        return _fill_box(conn, m) if m else 0
+    except Exception as exc:
+        print(f"[opening-crime] stash coin skipped ({thief}): {exc}")
+        return 0
+
+
+def _patch_trail(conn, did, *, present=(), keep=(), items=()):
+    """Enrich an existing trail with schedule `present` and `items` (bounded by TRAIL_MAX_BYTES)."""
+    try:
+        from db import case_trail as ct
+        tr = ct.trail_of(conn, did) if (did and (present or items)) else {}
+        if not tr:
+            return
+        if present and not tr.get("present"):
+            tr["present"] = ct._present(present, keep)
+        cur = list(tr.get("items") or ())
+        for iid in items:
+            if iid and iid not in cur and _one(conn, "MATCH (i:ItemNode {id: $i}) RETURN i.id", {"i": iid}):
+                cur.append(str(iid))
+        if cur:
+            tr["items"] = cur[:ct.ITEMS_CAP]
+        s = ct._fit(tr, list(keep or ()))
+        if s is not None:
+            conn.execute("MATCH (d:Deed {id: $d}) SET d.trail_data = $t", {"d": did, "t": s})
+    except Exception as exc:
+        print(f"[opening-crime] trail enrich skipped ({did}): {exc}")
+
+
 def _roads(notes, kind, present, witness, extra=()):
     """One note naming the made crime's road(s) to its doer (never the doer's name)."""
     roads = (["roster"] if present else []) + (["glimpse witness"] if witness else []) + list(extra)
@@ -349,26 +405,28 @@ def _chest_short(conn, c):
         notes.append("chest_short: the deed was not recorded")
         return None
     present = _present(conn, fort, members, room, theft_min, thief)
-    # FR6b: the keys clue names only the PUBLIC holders (never the secret copy) and a search finds
-    # no coin to tie to the case, so a roster alone is no road here: a glimpse witness always.
+    # FR6b + diversified clues: physical trace in thief's keeping + strongbox coin stash + roster + glimpse
+    trace_id, _tnm, trace_scene = _mint_trace(conn, thief, did, "chest_short", pid)
+    stashed = _stash_coin(conn, thief, members)
     wit = _glimpse(conn, pid, "chest_short", fort, members, room, theft_min, {thief, ch})
     case_trail.lay(conn, did, "chest_short", place=fort, room=room, minute=theft_min,
                    present=present, keep=[thief], means=fa.chest_means(conn, tid, pid),
+                   items=[trace_id] if trace_id else (),
                    witnesses=[(wit, "saw_unknown")] if wit else [])
-    _roads(notes, "chest_short", present, wit)
+    _roads(notes, "chest_short", present, wit,
+           extra=(["physical trace"] if trace_id else []) + (["strongbox coin"] if stashed else []))
     _learn_found(conn, ch, did, find_min)
     office = sorted(public)
     amt, date_f = _lsd(moved), _date_words(find_min // 1440)
     ch_nm = _name(conn, ch)
     wfacts = [f"{word.tok(ch)} counted the treasury chest on {date_f} and found {amt} gone from it.",
-              "The chest was not forced: whoever took the coin opened it with a key."]
+              "The chest was not forced: whoever took the coin opened it with a key.", *([trace_scene] if trace_scene else ())]
     if office:
-        wfacts.append("The keys to the chest are carried by "
-                      + " and ".join(word.tok(h) for h in office) + ".")
+        wfacts.append("The keys to the chest are carried by " + " and ".join(word.tok(h) for h in office) + ".")
     wfacts.append("No one is known to have seen who took it.")
     ev = _bring(conn, c, did, ch, wfacts, [], fort)
-    facts = [f"On {date_f}, {ch_nm}, the chancellor, counted the treasury chest and found {amt} "
-             f"gone; it was opened with a key, not forced."]
+    facts = [f"On {date_f}, {ch_nm}, the chancellor, counted the treasury chest and found {amt} gone; it was opened with a key, not forced.",
+             *([trace_scene] if trace_scene else ())]
     if office:
         facts.append("The chest's keys are carried by "
                      + " and ".join(_name(conn, h) for h in office) + ".")
@@ -377,7 +435,7 @@ def _chest_short(conn, c):
     return {"kind": "chest_short", "deed_id": did, "facts": facts,
             "cast": [{"id": ch, "role": "discoverer"}],
             "meta": {"pence": moved, "discoverer_id": ch, "discoverer_name": ch_nm,
-                     "room_id": room, "deed_id": did, "word_id": ev}}
+                     "room_id": room, "deed_id": did, "word_id": ev, "trace_item_id": trace_id}}
 
 
 # -------------------------------------------------------- 2. a strongbox forced in the night
@@ -417,11 +475,11 @@ def _fill_box(conn, m):
 
 
 def _pick_witness(pid, members, exclude):
-    """A servant up in the night: the watch first (a guard, the porter), else any grown servant."""
+    """A servant up in the night: the watch first (a guard, the porter), else any grown servant
+    (all watch/servants compete fairly, matching _glimpse; no is_placeholder preference)."""
     cands = [m for m in members if m["cid"] not in exclude and m.get("role_key")
              and m.get("rank") in ("low", "garrison", "skilled") and int(m.get("age") or 30) >= ADULT_AGE]
-    for pool in ([m for m in cands if m.get("role_key") in _NIGHT_WATCH and not m.get("is_placeholder")],
-                 [m for m in cands if not m.get("is_placeholder")], cands):
+    for pool in ([m for m in cands if m.get("role_key") in _NIGHT_WATCH], cands):
         if pool:
             pool = sorted(pool, key=lambda m: m["cid"])
             return pool[int(_rng(pid, "strongbox_forced:witness").random() * len(pool)) % len(pool)]["cid"]
@@ -464,22 +522,26 @@ def _strongbox_forced(conn, c):
     if not moved:
         notes.append("strongbox_forced: nothing was taken")
         return None
-    _roads(notes, "strongbox_forced", [], witness)
+    present = _present(conn, fort, members, bed, theft_min, thief, skip={v})
+    trace_id, _tnm, trace_scene = _mint_trace(conn, thief, did, "strongbox_forced", pid)
+    stashed = _stash_coin(conn, thief, members)
+    _patch_trail(conn, did, present=present, keep=[thief], items=[trace_id] if trace_id else ())
+    _roads(notes, "strongbox_forced", present, witness,
+           extra=(["physical trace"] if trace_id else []) + (["strongbox coin"] if stashed else []))
     v_nm, room = _name(conn, v), _room_name(conn, bed)
     amt, date_n = _lsd(moved), _date_words(theft_min // 1440 - 1)
-    wfacts = [f"{word.tok(v)}'s strongbox in {room} was forced open in the night of {date_n} "
-              f"and {amt} taken from it.",
-              "No one has named who did it."]
+    wfacts = [f"{word.tok(v)}'s strongbox in {room} was forced open in the night of {date_n} and {amt} taken from it.",
+              *([trace_scene] if trace_scene else ()), "No one has named who did it."]
     ev = _bring(conn, c, did, v, wfacts, [v], fort)
-    facts = [f"In the night of {date_n}, the strongbox of {v_nm} in {room} was forced open and "
-             f"{amt} taken.",
-             f"No one has named who did it; {v_nm} brought word of it to the lord."]
+    facts = [f"In the night of {date_n}, the strongbox of {v_nm} in {room} was forced open and {amt} taken.",
+             *([trace_scene] if trace_scene else ()), f"No one has named who did it; {v_nm} brought word of it to the lord."]
     seat = next((r for r in (victim.get("roles") or ()) if r in _seat_titles()), "")
     notes.append(f"strongbox_forced: {moved}d from {v_nm}'s box; word {ev or 'unsent'}")
     return {"kind": "strongbox_forced", "deed_id": did, "facts": facts,
             "cast": [{"id": v, "role": "victim"}],
             "meta": {"pence": moved, "victim_id": v, "victim_name": v_nm, "seat": seat,
-                     "room_id": bed, "room_name": room, "deed_id": did, "word_id": ev}}
+                     "room_id": bed, "room_name": room, "deed_id": did, "word_id": ev,
+                     "trace_item_id": trace_id}}
 
 
 def _seat_titles():
@@ -606,10 +668,11 @@ def _chamber_theft(conn, c):
     date_t, date_f = _date_words(theft_min // 1440 - 1), _date_words(find_min // 1440)
     wfacts = [f"{thing} was taken from {room} in the night of {date_t}; {word.tok(finder)} found "
               f"it gone when tending the chamber on the morning of {date_f}.",
+              "The door latch showed no mark of forcing; whoever entered moved through the keep in the small hours.",
               "No one is known to have seen who took it."]
     ev = _bring(conn, c, did, finder, wfacts, [], fort)
     facts = [f"In the night of {date_t}, {low} was taken from {room}, the lord's own chamber; "
-             f"{f_nm} found it gone that morning.",
+             f"{f_nm} found it gone that morning. No lock was forced.",
              f"No one has named who took it; {f_nm} brought word of it to the lord."]
     notes.append(f"chamber_theft: {thing} taken from {room}; {f_nm} found it; word {ev or 'unsent'}")
     return {"kind": "chamber_theft", "deed_id": did, "facts": facts,

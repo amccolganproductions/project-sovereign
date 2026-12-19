@@ -25,12 +25,12 @@ Open **PowerShell** in the main checkout:
 
 ```powershell
 cd "C:\path\to\Project Sovereign\tools\bug_dropbox_worker"
-npx wrangler login
-npx wrangler deploy
+npx.cmd wrangler login
+npx.cmd wrangler deploy
 ```
 
-- `npx wrangler login` opens your browser — click **Allow**.
-- `npx wrangler deploy` publishes `worker.js` and prints a URL like:
+- `npx.cmd wrangler login` opens your browser — click **Allow** (use `npx.cmd` in Windows PowerShell 5.1 so `ExecutionPolicy` does not block `npx.ps1`).
+- `npx.cmd wrangler deploy` publishes `worker.js` and prints a URL like:
   `https://sovereign-bug-dropbox.<your-subdomain>.workers.dev`
 - **Copy that URL.**
 
@@ -42,7 +42,7 @@ Generate a long random password in PowerShell and save it as a Cloudflare secret
 -join ((48..57 + 65..90 + 97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ })
 
 # Store that secret inside Cloudflare (paste it when prompted):
-npx wrangler secret put PULL_SECRET
+npx.cmd wrangler secret put PULL_SECRET
 ```
 
 *(Emergency kill switch: if anyone ever spams your drop-box, open Cloudflare Dashboard -> **Workers & Pages** -> your worker -> **Settings** -> **Variables and Secrets** -> add `DISABLED` = `1`. Uploads pause immediately with zero code edits.)*
@@ -125,11 +125,13 @@ Close the game first (`Stop Game.bat`), then run these two commands from PowerSh
 
 ```powershell
 # 1. Local GPU Edition (~24 GB — fits itch.io butler's 30 GB cap; 1-click model download on first launch)
-powershell -File tools\build_dist.ps1 -Out "C:\path\to\Sovereign-local-v1" -NoGguf -SkipZip
+powershell -ExecutionPolicy Bypass -File tools\build_dist.ps1 -Out "C:\path\to\Sovereign-local-v1" -NoGguf -SkipZip
 
 # 2. Cloud API Edition (~7 GB — runs on any Windows PC with player's own Claude or NanoGPT key)
-powershell -File tools\build_dist.ps1 -Out "C:\path\to\Sovereign-api-v1" -Api -SkipZip
+powershell -ExecutionPolicy Bypass -File tools\build_dist.ps1 -Out "C:\path\to\Sovereign-api-v1" -Api -SkipZip
 ```
+
+*(Note: `-ExecutionPolicy Bypass` is required on default Windows 11 PowerShell 5.1, where running unsigned `.ps1` scripts is disabled.)*
 
 Both commands automatically build the production client, package the right files (including `LICENSE`, `TRADEMARK.md`, `THIRD_PARTY_LICENSES.txt`, and `bug_dropbox.json`), run the headless smoke test, and clean up smoke leftovers.
 
@@ -177,9 +179,22 @@ Browser uploads on itch.io max out around 1 GB; itch's official command-line too
 
 ### 3.4 How future 1-command delta updates work
 Next time you make changes and want to ship an update (no need to touch itch.io's web UI!):
-1. Build into a fresh folder (`-Out ...\Sovereign-local-v2` and `-Out ...\Sovereign-api-v2`).
+1. Close the game (`Stop Game.bat`) and build into fresh folders with `-ExecutionPolicy Bypass`:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\build_dist.ps1 -Out "C:\path\to\Sovereign-local-v0.1.1" -NoGguf -SkipZip
+   powershell -ExecutionPolicy Bypass -File tools\build_dist.ps1 -Out "C:\path\to\Sovereign-api-v0.1.1"   -Api    -SkipZip
+   ```
 2. Run `butler push` to the **exact same channel names** (`:windows-local` and `:windows-api`) with a bumped `--userversion` (e.g. `0.1.1`).
 3. `butler` diffs against the previous upload and transmits **only the changed files** (usually a few MB instead of 24 GB!), and players on the itch.io desktop app receive automatic fast delta patches.
+4. To sync a clean single-commit patch to GitHub `main` when using an orphan `public-v1` branch:
+   ```powershell
+   git checkout public-v1
+   git read-tree --reset -u worldtick-clock
+   git status --short   # sanity-check zero secrets/logs/worlds
+   git commit -m "Patch v0.1.1: <summary>"
+   git push origin public-v1:main
+   git checkout worldtick-clock
+   ```
 
 ---
 

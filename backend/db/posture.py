@@ -14,6 +14,7 @@ there, and a phrase below — nothing else moves.
 Stances: seat, warm, rest, stand, gaze, work (same vocabulary as the
 client's StationKind).
 """
+import math
 import re
 
 # What someone's ACTIVITY suggests their body is doing. Ordered — first
@@ -364,8 +365,37 @@ def furniture_for(stance, objects):
 def is_meal(activity):
     return bool(activity and MEAL_RE.search(activity))
 
+def has_hearth(objects):
+    return any(furniture_kind(o) == "warm" for o in (objects or ()))
 
-def physical_state(activity, objects, move_override=None):
+def _meal_suffix(meal, drink, *, compact_meal=False, dish=None):
+    if meal:
+        return ", dining" if compact_meal else (f", midway through a meal ({dish})" if dish else ", midway through a meal")
+    return (", with a cup" if compact_meal else ", a cup at hand") if drink else ""
+
+def compact_meal_phrase(phrase):
+    return re.sub(r",\s*midway through a meal(?:\s*(?:—[^;.]*|\([^)]*\)))?", ", dining", str(phrase)) if phrase else phrase
+
+def seat_xy(truth, assets_by_id=None, book_rec=None):
+    aid = (truth or {}).get("asset_id")
+    if aid and assets_by_id and aid in assets_by_id:
+        a = assets_by_id[aid]
+        if a.get("x") is not None and a.get("z") is not None:
+            return (float(a["x"]) + {"a": -0.7, "b": 0.0, "c": 0.7}.get((truth or {}).get("slot"), 0.0), float(a["z"]))
+    if isinstance(book_rec, dict) and book_rec.get("x") is not None and book_rec.get("z") is not None:
+        return (float(book_rec["x"]), float(book_rec["z"]))
+    return None
+
+def proximity_cue(pos_a, pos_b, *, same_asset=False, same_table=False, placed_close=False):
+    if same_asset or placed_close: return "beside you"
+    dist = math.hypot(pos_a[0] - pos_b[0], pos_a[1] - pos_b[1]) if (pos_a and pos_b) else None
+    if dist is not None and dist <= 2.4: return "beside you"
+    if same_table and (dist is None or dist <= 7.0): return "across the board"
+    return "across the room" if (dist is not None and dist >= 4.5) else ""
+
+
+def physical_state(activity, objects, move_override=None, *,
+                   allow_meal=True, compact_meal=False, dish=None):
     """Everything the prompt needs about one body, from what the server
     already knows: the activity string and the room's furniture. A
     move_override (a parley move_to verb the soul chose mid-scene) beats
@@ -377,12 +407,9 @@ def physical_state(activity, objects, move_override=None):
     if stance is None:
         stance = stance_for_activity(activity) or "stand"
     furniture = furniture_for(stance, objects)
-    # NOTHING TO SIT ON, NOBODY SEATED (bug inbox 10-29: "it says she is
-    # seated at the map table but she is standing"): a room with no chair or
-    # bench left the stance "seat" while the body stood at the table. The
-    # word follows the room: she stands. (pose_book.resolve_room does the
-    # same for an unplaced seat.)
-    if stance == "seat" and not furniture:
+    # NOTHING TO SIT ON / NO HEARTH TO WARM AT: degrade seat or warm with no
+    # matching furnishing in the room to standing (no "warming at the fire" in Nave).
+    if stance in ("seat", "warm") and not furniture:
         stance = "stand"
         furniture = furniture_for(stance, objects)
     at_table = None
@@ -391,44 +418,28 @@ def physical_state(activity, objects, move_override=None):
             if TABLE_RE.search(name):
                 at_table = name
                 break
-    meal = stance == "seat" and is_meal(activity)
-    drink = stance == "seat" and bool(activity and DRINK_RE.search(activity))
+    meal = bool(allow_meal) and stance == "seat" and is_meal(activity)
+    drink = bool(allow_meal) and stance == "seat" and bool(activity and DRINK_RE.search(activity))
 
     phrase = _stance_phrase(stance, furniture)
     if stance == "seat" and at_table:
         phrase += f" at the {at_table.lower()}"
-    if meal:
-        phrase += (", midway through a meal — the board is laid, food and "
-                   "drink at hand")
-    elif drink:
-        phrase += ", a cup at hand"
+    phrase += _meal_suffix(meal, drink, compact_meal=compact_meal, dish=dish)
     return {"stance": stance, "furniture": furniture, "at_table": at_table,
             "meal": meal, "drink": drink, "phrase": phrase}
 
 
-def state_for_pose(pose, activity=None):
-    """The body dict from a RESOLVED binding (db/pose_book.resolve_room).
-
-    The whole point of the pose book is that the stance and the furnishing are
-    INPUTS here, never re-guessed. physical_state below re-resolves "the seat"
-    by regex over a deduped list of room object NAMES, which is why the prompt
-    could put a soul on the bench while the screen put them on the dais, and
-    why five masked pages in one hall all read "seated on the bench" — they
-    were all resolving the same deduped list to the same first match.
-
-    The activity may still COLOUR the phrase (a meal, a cup at hand). It can
-    never move the body.
-    """
-    # A CHOSEN VERB OUTRANKS THE FURNITURE'S KIND, here as in pose_book:
-    # a soul who sat on the bed is "seated on the bed", never "lying on it".
-    # `verb` is only ever set when the soul took the act herself.
+def state_for_pose(pose, activity=None, *,
+                   allow_meal=True, compact_meal=False, dish=None, objects=None):
+    """The body dict from a RESOLVED binding (db/pose_book.resolve_room)."""
     stance = (ACT_STANCES.get((pose or {}).get("verb"))
               or (pose or {}).get("kind") or "stand")
     furniture = (pose or {}).get("furniture_name")
     at_table = (pose or {}).get("at_table")
+    # Hearthless room guard: never claim "warming at the fire" without a fire source.
+    if stance == "warm" and not furniture and (objects is None or not has_hearth(objects)):
+        stance = "stand"
     phrase = _stance_phrase(stance, furniture)
-    # On the bare ground or floor (a floor hold with a `ground` noun): no
-    # furnishing, and no table beside it.
     on_ground = False
     if not furniture:
         _gp = ground_phrase(stance, (pose or {}).get("ground"))
@@ -438,16 +449,11 @@ def state_for_pose(pose, activity=None):
             on_ground = True
     if stance == "seat" and at_table:
         phrase += f" at the {at_table.lower()}"
-    # No laid board on the bare ground: the meal and the cup belong to a
-    # seat at a table.
-    meal = stance == "seat" and not on_ground and is_meal(activity)
-    drink = stance == "seat" and not on_ground and bool(
+    # No laid board on bare ground or outside a dining room.
+    meal = bool(allow_meal) and stance == "seat" and not on_ground and is_meal(activity)
+    drink = bool(allow_meal) and stance == "seat" and not on_ground and bool(
         activity and DRINK_RE.search(activity))
-    if meal:
-        phrase += (", midway through a meal — the board is laid, food and "
-                   "drink at hand")
-    elif drink:
-        phrase += ", a cup at hand"
+    phrase += _meal_suffix(meal, drink, compact_meal=compact_meal, dish=dish)
     return {"stance": stance, "furniture": furniture, "at_table": at_table,
             "meal": meal, "drink": drink, "phrase": phrase}
 

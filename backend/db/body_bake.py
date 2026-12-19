@@ -349,6 +349,11 @@ def _body_fields(snap) -> list:
         # Append ONLY when > 0.0 so non-pregnant cached GLB keys never churn.
         # Version 2 marks the Fit2 post-solve pregnancy bump so older flat bakes refresh.
         fields.append(["pregnant", 2, preg])
+    if str(snap.get("gender") or "")[:1].lower() != "f":
+        # Append ONLY for non-female figures so cached female GLB keys never churn
+        # (mapping.CHEST_MALE + fit2 male chest-depth cap & bust-circ gate leave
+        # females and NEUTRAL bit-for-bit identical).
+        fields.append(["male_chest", 1])
     return fields
 
 

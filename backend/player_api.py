@@ -2101,7 +2101,7 @@ def player_rumors_endpoint():
          "RETURN d.id, d.kind, d.minute, d.severity, d.facts, d.victim_id, "
          "d.crime_key, d.origin, d.place_id, d.fort_id, d.ongoing, d.text, "
          "r.via, r.minute"
-         + (", r.source, r.sources, r.belief" if wc else "")
+         + (", r.source, r.sources, r.belief, coalesce(r.pressed, false)" if wc else "")
          + " ORDER BY r.minute DESC, d.minute DESC, d.id")
     rows = _rows(q, {"p": pid})
     picked = []
@@ -2115,6 +2115,12 @@ def player_rumors_endpoint():
     dids = [r[0][0] for r in picked]
     inv_map = deeds.cast_bulk(_conn, dids) if dids else {}
     full_map = {d["id"]: d for d in deed_record._rows_for(_conn, dids)} if dids else {}
+    now_abs = 0
+    try:
+        from db import drama_engine as _de_r
+        now_abs = int(_de_r.now_abs(_conn) or 0)
+    except Exception:
+        pass
     out = []
     for row, bel in picked:
         did = row[0]
@@ -2122,6 +2128,8 @@ def player_rumors_endpoint():
         sev = int(row[3] or 0)
         victim_id = row[5] or ""
         dtext = row[11] or ""
+        via = row[12] or ""
+        pressed = bool(row[17]) if wc else False
         inv = inv_map.get(did, [])
         d_obj = full_map.get(did) or {
             "id": did, "kind": kind, "minute": int(row[2] or 0),
@@ -2132,13 +2140,20 @@ def player_rumors_endpoint():
             "fort_id": row[9] or "", "ongoing": bool(row[10]),
             "text": dtext,
         }
-        line = deed_record.render(
-            d_obj, inv, nm=lambda c: shown_name(c) or "someone", viewer=pid)
-        if line:
-            line = line.replace(deed_record.SEP, ", ")
+        hide_doer = via in ("saw_unknown", "told_unknown", "pieced_unknown") and not pressed
+        shown_inv = ([(c, rl) for c, rl in inv if rl not in ("actor", "partner", "turner")]
+                     if hide_doer else inv)
+        if hide_doer:
+            line = deeds.render_known(
+                _conn, pid, d_obj, via, now_abs, when=False, pressed=pressed) or dtext or kind
         else:
-            doers = [c for c, rl in inv if rl in ("actor", "partner", "turner")]
-            line = dtext or deed_witness.describe(d_obj, _conn, doers) or kind
+            line = deed_record.render(
+                d_obj, shown_inv, nm=lambda c: shown_name(c) or "someone", viewer=pid)
+            if line:
+                line = line.replace(deed_record.SEP, ", ")
+            else:
+                doers = [c for c, rl in shown_inv if rl in ("actor", "partner", "turner")]
+                line = dtext or deed_witness.describe(d_obj, _conn, doers) or kind
         if line and "{{cid:" in line:
             line = re.sub(
                 r"\{\{cid:([^}]+)\}\}",
@@ -2146,7 +2161,7 @@ def player_rumors_endpoint():
                 line,
             )
         cast_ids = []
-        for c, _rl in inv:
+        for c, _rl in shown_inv:
             if c and c not in cast_ids:
                 cast_ids.append(c)
         if victim_id and victim_id not in cast_ids:

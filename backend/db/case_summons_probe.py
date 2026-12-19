@@ -282,6 +282,35 @@ def main():
               all(k in deed_catalog.CATALOG for k in ("unjust_arrest", "unlawful_search", "defied_summons"))
               and "Just" in virtues.DEED_VIRTUES["unjust_arrest"][1]
               and "Just" in virtues.DEED_VIRTUES["unlawful_search"][1])
+
+        print("\n8. regression: unlawful_search primary chamber occupant ranking")
+        import datetime as _dt
+        d_ref = _dt.date.fromordinal(D)
+        for cid_, age_, noble_, roles_, c_of_, srv_ in (
+            ("sm_a_girl", 10, True, ["Noble"], "", ""),
+            ("sm_b_page", 18, False, ["Page"], "", "sm_z_lord"),
+            ("sm_c_maid", 45, False, ["Chambermaid"], "", ""),
+            ("sm_d_counc", 30, False, ["Steward"], pid, ""),
+            ("sm_e_ynob", 24, True, ["Noble"], "", ""),
+            ("sm_z_lord", 42, True, ["Noble"], "", ""),
+        ):
+            char(cid_)
+            dob_ = _dt.date(d_ref.year - age_, d_ref.month, min(d_ref.day, 28))
+            conn.execute(
+                "MATCH (c:Character {id: $id}) SET c.dob = $dob, c.is_noble = $n, "
+                "c.roles = $r, c.council_of = $co, c.serves_cid = $sv",
+                {"id": cid_, "dob": dob_, "n": noble_, "r": roles_, "co": c_of_, "sv": srv_})
+        check("adult noble oldest wins over alphabetically earlier minor girl & page",
+              summons._primary_owner(conn, ["sm_a_girl", "sm_b_page", "sm_e_ynob", "sm_z_lord"], minute=M) == "sm_z_lord")
+        check("councillor wins over older chambermaid & page",
+              summons._primary_owner(conn, ["sm_b_page", "sm_c_maid", "sm_d_counc"], minute=M) == "sm_d_counc")
+        check("adult page beats minor noble child (adult >= 16 > minor)",
+              summons._primary_owner(conn, ["sm_a_girl", "sm_b_page"], minute=M) == "sm_b_page")
+        s_rank = summons.on_search(conn, pid, ["sm_a_girl", "sm_b_page", "sm_z_lord"], "", False, "rm_rank", M + 600, {})
+        vic_rows = rows("MATCH (c:Character)-[r:INVOLVED_IN]->(d:Deed {id: $d}) WHERE r.role = 'victim' RETURN c.id",
+                        {"d": s_rank})
+        check("unlawful_search blames primary adult noble occupant, not minor girl or page",
+              bool(s_rank) and vic_rows and vic_rows[0][0] == "sm_z_lord", f"did={s_rank} vic={vic_rows}")
     finally:
         del conn
         db.close()

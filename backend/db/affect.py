@@ -167,8 +167,113 @@ def _write_memory(conn, cid, text, day, minute):
                  "CREATE (c)-[:HAS_MEMORY]->(m)", {"c": cid, "m": mid})
 
 
+_WITNESS_TEXT = {
+    "weep": ("{name} broke down weeping before the room and could not stop.", "{tok} broke down weeping in front of the hall."),
+    "freeze": ("{name} went wholly still and blank, shut away from the room.", "{tok} froze and went wholly blank in front of the hall."),
+    "collapse": ("{name} collapsed where they stood and had to be carried to a bed.", "{tok} collapsed in front of the hall and had to be carried to a bed."),
+}
+
+def _write_witness_memory(conn, wit_cid, subj_cid, text, day, minute, room_id=""):
+    mid = f"mem_break_wit_{subj_cid}_{wit_cid}_{day.toordinal()}"
+    if conn.execute("MATCH (m:MemoryNode {id: $id}) RETURN m.id", {"id": mid}).has_next(): return
+    conn.execute("CREATE (m:MemoryNode {id: $id, subjective_summary: $s, memory_type: 'long_term', current_date: $d, current_time: $t, importance: 7, emotional_resonance: 7, moments: '', deed_id: ''})", {"id": mid, "s": str(text or ""), "d": day, "t": int(minute or 0)})
+    conn.execute("MATCH (c:Character {id: $c}), (m:MemoryNode {id: $m}), (a:Character {id: $a}) CREATE (c)-[:HAS_MEMORY]->(m), (m)-[:ABOUT_CHARACTER]->(a)", {"c": wit_cid, "m": mid, "a": subj_cid})
+    if room_id:
+        try: conn.execute("MATCH (m:MemoryNode {id: $m}), (l:LocationNode {id: $l}) CREATE (m)-[:OCCURRED_AT]->(l)", {"m": mid, "l": room_id})
+        except Exception: pass
+
+def _room_peers(conn, cid, locations=None):
+    room_id = locations.get(cid) if locations is not None else None
+    if not room_id:
+        r = conn.execute("MATCH (c:Character {id: $id})-[:LOCATED_IN]->(l:LocationNode) RETURN l.id ORDER BY l.id LIMIT 1", {"id": cid})
+        room_id = r.get_next()[0] if r.has_next() else ""
+    if not room_id: return "", []
+    if locations is not None:
+        cand = sorted(oc for oc, rm in locations.items() if rm == room_id and oc and oc != cid)
+        if not cand: return room_id, []
+        rows = conn.execute("MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false RETURN c.id, c.name, c.roles, c.dob ORDER BY c.id", {"ids": cand})
+    else:
+        rows = conn.execute("MATCH (c:Character)-[:LOCATED_IN]->(l:LocationNode {id: $r}) WHERE c.id <> $id AND coalesce(c.is_dead, false) = false RETURN c.id, c.name, c.roles, c.dob ORDER BY c.id", {"r": room_id, "id": cid})
+    out = []
+    while rows.has_next():
+        pcid, pnm, proles, pdob = rows.get_next()
+        out.append({"id": pcid, "name": pnm or "someone", "roles": list(proles or ()), "dob": pdob})
+    return room_id, out
+
+def _break_consequences(conn, cid, name, mode, day, now_min, locations):
+    """Real room-level consequences when `cid` shatters with witnesses present."""
+    try: room_id, peers = _room_peers(conn, cid, locations)
+    except Exception: return
+    if not peers: return
+    pr = conn.execute("MATCH (p:Character) WHERE 'Player' IN p.roles RETURN p.id ORDER BY p.id LIMIT 1")
+    pid, peer_ids, minute = (pr.get_next()[0] if pr.has_next() else ""), {p["id"] for p in peers}, int(now_min) % 1440
+    if mode == "confess":
+        try:
+            from db import deeds, deed_record, word
+            has_wc, cands = deeds.has_word_cols(conn), []
+            for d in deeds.deeds_of(conn, cid, roles=("actor",), limit=None, whole=True):
+                if d.get("rumour") or d.get("absolved") or deeds.blameless(d) or not deeds.is_shameful(d): continue
+                if has_wc and (sr := conn.execute("MATCH (:Character)-[r:KNOWS_DEED]->(d:Deed {id: $d}) WHERE coalesce(r.hush_how, '') = 'seal' RETURN count(r)", {"d": d["id"]})).has_next() and int(sr.get_next()[0] or 0) > 0: continue
+                krows = deeds.knowers_all(conn, d["id"])
+                if any(via == "moot" for _, via, _ in krows): continue
+                if (fresh := [p for p in peers if p["id"] not in {c for c, _, _ in krows}]):
+                    cands.append(((-int(d.get("severity") or 0), -int(d.get("minute") or 0), d["id"]), d, fresh))
+            if cands:
+                _, chosen, fresh = sorted(cands, key=lambda x: x[0])[0]
+                if any([deeds.learn(conn, p["id"], chosen["id"], "confessed", minute=int(now_min), source=cid) for p in fresh]) and pid and cid != pid and pid not in peer_ids:
+                    what = deed_record.render(chosen, deeds.involved(conn, chosen["id"]), nm=deeds.viewer_namer(conn, pid), viewer=pid, secret_ok=True) or (chosen.get("kind") or "a misdeed").replace("_", " ")
+                    word.send_word(conn, facts=[f"{word.tok(cid)} broke down and confessed aloud to {what}."], subjects=[cid], origin_id=room_id, scope=word.HOUSEHOLD, kind="deed_report", at_minute=int(now_min), room_id=room_id, deed_id=chosen["id"])
+        except Exception as exc: print(f"[affect] break confess skipped: {exc}")
+    elif mode == "strike":
+        try:
+            from db import deeds, word
+            adults = [p for p in peers if (day.year - p["dob"].year - ((day.month, day.day) < (p["dob"].month, p["dob"].day)) >= 16 if p.get("dob") is not None else not ({"Child", "Infant"} & set(p["roles"])))]
+            if adults:
+                ranked = []
+                for p in adults:
+                    rv = conn.execute("MATCH (a:Character {id: $a})-[:IS_RIVAL]-(b:Character {id: $b}) RETURN count(*)", {"a": cid, "b": p["id"]})
+                    op_r = conn.execute("MATCH (a:Character {id: $a})-[r:OPINION_OF]->(b:Character {id: $b}) RETURN r.score", {"a": cid, "b": p["id"]})
+                    ranked.append(((0 if (rv.has_next() and rv.get_next()[0]) else 1, int(op_r.get_next()[0] or 0) if op_r.has_next() else 0, 1 if "Player" in p["roles"] else 0, p["id"]), p))
+                tgt = sorted(ranked, key=lambda x: x[0])[0][1]
+                did = deeds.record(conn, "assault", cid, victim_id=tgt["id"], place_id=room_id, minute=int(now_min), witnesses=[p["id"] for p in peers])
+                for p in peers[:8]: _write_witness_memory(conn, p["id"], cid, f"{name} lost control and struck {tgt['name']} in front of us.", day, minute, room_id=room_id)
+                if did and pid and cid != pid and pid not in peer_ids:
+                    word.send_word(conn, facts=[f"{word.tok(cid)} snapped and struck {word.tok(tgt['id'])} in front of witnesses."], subjects=[cid, tgt["id"]], origin_id=room_id, scope=word.HOUSEHOLD, kind="deed_report", at_minute=int(now_min), room_id=room_id, deed_id=did)
+        except Exception as exc: print(f"[affect] break strike skipped: {exc}")
+    elif mode in _WITNESS_TEXT:
+        try:
+            mem_t, word_t = _WITNESS_TEXT[mode]
+            for p in peers[:8]: _write_witness_memory(conn, p["id"], cid, mem_t.format(name=name), day, minute, room_id=room_id)
+            if pid and cid != pid and pid not in peer_ids:
+                cr = conn.execute("MATCH (c:Character {id: $id}) RETURN coalesce(c.council_of, '')", {"id": cid})
+                from db import kin as _kin_b, word
+                if (cr.has_next() and cr.get_next()[0] == pid) or (cid in _kin_b.close_kin(conn, pid)):
+                    word.send_word(conn, facts=[word_t.format(tok=word.tok(cid))], subjects=[cid], origin_id=room_id, scope=word.HOUSEHOLD, kind="breaking_point", at_minute=int(now_min), room_id=room_id)
+        except Exception as exc: print(f"[affect] break witness skipped: {exc}")
+
+def recently_broken(conn, cid, day_ord=None, window=2):
+    """True when `cid` broke under strain within `window` game days of `day_ord`."""
+    if conn is None or not cid: return False
+    try:
+        from db import outfit_store as _os_rb
+        if not _os_rb.has_column(conn, "Character", "last_break_day"): return False
+        if day_ord is None:
+            from db import drama_engine as _de_rb
+            day_ord = int(_de_rb.now_abs(conn) or 0) // 1440
+        row = conn.execute("MATCH (c:Character {id: $id}) RETURN coalesce(c.last_break_day, 0)", {"id": cid})
+        last_day = int(row.get_next()[0] or 0) if row.has_next() else 0
+        return bool(last_day > 0 and 0 <= int(day_ord) - last_day <= int(window))
+    except Exception: return False
+
+def recent_break_cue(conn, cid, day_ord=None, window=2):
+    """1 compact volatile parley cue when `cid` shattered within `window` days, else ''."""
+    if not recently_broken(conn, cid, day_ord=day_ord, window=window): return ""
+    import dialogue_dynamic_ext as _ddx_rb
+    return _ddx_rb.DYN_RECENT_BREAK
+
+
 def break_soul(conn, cid, *, moods=None, locations=None, now_min=None,
-               tag="affect"):
+               tag="affect", mode=None):
     """The breaking point. Returns the mode fired, or None on cooldown."""
     try:
         from db import needs as _needs
@@ -189,7 +294,7 @@ def break_soul(conn, cid, *, moods=None, locations=None, now_min=None,
     if day.toordinal() - (last_day or 0) < BREAK_COOLDOWN_DAYS:
         return None  # one shattering per stretch; the bar just sits at 100
 
-    mode = _pick_mode(conn, cid, day.toordinal())
+    mode = mode if mode in _MODES else _pick_mode(conn, cid, day.toordinal())
     conn.execute(
         "MATCH (c:Character {id: $id}) SET c.stress = $s, "
         "c.last_break_day = $d",
@@ -197,6 +302,7 @@ def break_soul(conn, cid, *, moods=None, locations=None, now_min=None,
     if moods is not None:
         moods[cid] = _MODE_MOOD[mode]
     _write_memory(conn, cid, _MODE_MEMORY[mode], day, now_min % 1440)
+    _break_consequences(conn, cid, name, mode, day, now_min, locations)
 
     if mode == "collapse":
         # A real sickbed: conditions owns the progression and recovery.
@@ -494,6 +600,11 @@ def hourly_tide(conn, cids, now_min, *, locations=None, moods=None):
                 if orm not in _not_room:
                     room_moods.setdefault(orm, []).append((oc, _fm))
     try:
+        try:
+            from db import temp_traits_engine as _tte_ht
+            withdrawing = _tte_ht.withdrawal_set(conn, cid_list, now_min=int(now_min))
+        except Exception:
+            withdrawing = set()
         rows = conn.execute(
             "MATCH (c:Character) WHERE c.id IN $ids AND coalesce(c.is_dead, false) = false "
             "RETURN c.id, coalesce(c.stress, 0), coalesce(c.outlook, 50), "
@@ -505,7 +616,9 @@ def hourly_tide(conn, cids, now_min, *, locations=None, moods=None):
             traits = list(vis or ()) + list(hid or ())
             r = resting_point(traits, outlook)
             for h in range(start_h, cur_hour + 1):
-                if s > r:
+                if cid in withdrawing:
+                    s += 1
+                elif s > r:
                     s = max(r, s - max(1, round((s - r) * 0.10)))
                 elif s < r and h % 3 == 0:
                     s = min(r, s + 1)

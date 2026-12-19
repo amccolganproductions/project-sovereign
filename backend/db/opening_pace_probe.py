@@ -478,6 +478,55 @@ def run():
         bearer.sweep(conn, pid, c2, today=D1, now_min=at(0, 16))
         check("G told in person BEFORE the card first stood on the docket: never held",
               f"deed:{did2}" in {m["id"] for m in bearer.visible(conn, c2)})
+
+        # ===== H  REGRESSION: Day-1 opening_works variety & Steward stance =========
+        print("\n--- H: Day-1 opening works variety & Steward stance ---")
+        from db import opening_works as ow
+        tid_ow, cid_ow = ow._seat(conn, pid)
+        if tid_ow and cid_ow:
+            cands = [("mill", 100.0, 500), ("stables", 0.0, 600), ("toll_house", 0.0, 450),
+                     ("muster_yard", 0.0, 640), ("granary", 80.0, 550)]
+            picks = {ow._choose_work(cands, f"lord_{i}", cid_ow) for i in range(24)}
+            check("H opening_works varies beyond always-a-mill deterministically by lord",
+                  len(picks) >= 3 and ow._choose_work(cands, "lord_7", cid_ow) == ow._choose_work(cands, "lord_7", cid_ow),
+                  str(picks))
+            st_cid, _st_nm = ow.steward(conn, pid)
+            if st_cid:
+                orig_tr = (ph.rows(conn, "MATCH (c:Character {id: $c}) RETURN coalesce(c.visible_traits, [])", {"c": st_cid}) or [[[]]])[0][0]
+                orig_op_r = ph.rows(conn, "MATCH (s:Character {id: $s})-[e:OPINION_OF]->(p:Character {id: $p}) RETURN e.score", {"s": st_cid, "p": pid})
+                orig_op = orig_op_r[0][0] if orig_op_r else None
+                def _set_st(op_val, traits_val):
+                    conn.execute("MATCH (s:Character {id: $s})-[e:OPINION_OF]->(p:Character {id: $p}) DELETE e", {"s": st_cid, "p": pid})
+                    conn.execute("MATCH (s:Character {id: $s}), (p:Character {id: $p}) CREATE (s)-[:OPINION_OF {score: $sc}]->(p)",
+                                 {"s": st_cid, "p": pid, "sc": int(op_val)})
+                    conn.execute("MATCH (c:Character {id: $c}) SET c.visible_traits = $t", {"c": st_cid, "t": list(traits_val)})
+                try:
+                    _set_st(-30, ["Cynical"])
+                    st_rel = ow.steward_stance(conn, pid, st_cid)
+                    _set_st(0, ["Greedy"])
+                    st_cau = ow.steward_stance(conn, pid, st_cid)
+                    _set_st(35, ["Diligent"])
+                    st_eag = ow.steward_stance(conn, pid, st_cid)
+                    _set_st(5, [])
+                    st_mea = ow.steward_stance(conn, pid, st_cid)
+                    check("H steward stance follows actual opinion and traits (reluctant/cautious/eager/measured)",
+                          st_rel["stance"] == "reluctant" and st_cau["stance"] == "cautious"
+                          and st_eag["stance"] == "eager" and st_mea["stance"] == "measured"
+                          and len({st_rel["line"], st_cau["line"], st_eag["line"], st_mea["line"]}) == 4,
+                          str((st_rel["stance"], st_cau["stance"], st_eag["stance"], st_mea["stance"])))
+                    set_now(at(0, 10))
+                    rec_h = ow.ensure(conn, pid, D1) or ow.live(conn, pid)
+                    if rec_h and rec_h.get("key"):
+                        _set_st(35, ["Diligent"])
+                        f_h = ow.facts(conn, pid, rec_h)
+                        check("H opening_works.facts includes live steward stance line",
+                              ow.steward_stance(conn, pid, st_cid, rec_h)["line"] in f_h, str(f_h))
+                finally:
+                    conn.execute("MATCH (c:Character {id: $c}) SET c.visible_traits = $t", {"c": st_cid, "t": list(orig_tr or [])})
+                    conn.execute("MATCH (s:Character {id: $s})-[e:OPINION_OF]->(p:Character {id: $p}) DELETE e", {"s": st_cid, "p": pid})
+                    if orig_op is not None:
+                        conn.execute("MATCH (s:Character {id: $s}), (p:Character {id: $p}) CREATE (s)-[:OPINION_OF {score: $sc}]->(p)",
+                                     {"s": st_cid, "p": pid, "sc": orig_op})
         ph.assert_single_identity()
     finally:
         if conn is not None:

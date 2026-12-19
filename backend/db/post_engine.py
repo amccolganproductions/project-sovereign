@@ -221,6 +221,11 @@ def set_state(conn, letter, state, **extra):
     letter["state"] = state
     letter.update(extra)
     save_letter(conn, letter)
+    if state == "read" and letter.get("id"):
+        try:
+            conn.execute("MATCH (i:ItemNode {id: $id}) WHERE i.name = 'A sealed letter' SET i.name = 'A letter'", {"id": letter["id"]})
+        except Exception as exc:
+            print(f"[post] letter item rename skipped: {exc}")
 
 
 def all_letters(conn):
@@ -292,7 +297,7 @@ def model_client():
 def create_letter(conn, sender_cid, recipient_cid, body, intent="news",
                   signed=True, origin="player", reply_to="", drama_ev="",
                   events_out=None, sent_minute=None, gist="", draft=None,
-                  from_place=None):
+                  from_place=None, allow_captive=False):
     """THE mint — every letter in the world is born here, and every
     non-player origin pays the quantity ledger's toll. Returns the letter
     id, or None when a cap defers the mint (callers treat None as 'not
@@ -308,7 +313,7 @@ def create_letter(conn, sender_cid, recipient_cid, body, intent="news",
     sealing a letter inside a town's post house (db/post_house.pen_town). Default: the sender's seat."""
     if not POST_ENABLED:
         return None
-    if origin not in ("instrument", "smuggled") and sender_cid:
+    if not allow_captive and origin not in ("instrument", "smuggled") and sender_cid:
         try:
             from db import dungeon as _dg_pe
             if _dg_pe.edge_of(conn, sender_cid):
@@ -2168,6 +2173,23 @@ def _lord_mail_away(conn, l, pid, fp, bubble, now, events_out):
     if where:
         l["to_place"] = seat
         set_state(conn, l, "queued")
+
+
+def deliver_same_place_urgent(conn, now=None, events_out=None):
+    """During a span, flush same-place urgent dispatches onto the desk STILL SEALED."""
+    pid = _player_id(conn) if POST_ENABLED else ""
+    if not pid: return []
+    from db import word
+    seat = place_of_char(conn, pid)
+    desk = (desk_room_of(conn, pid) or _bed_of(conn, pid)) if (seat and word.lord_place(conn, pid) == seat) else None
+    if not desk: return []
+    now, out = (_now_abs(conn) if now is None else int(now)), []
+    for l in _active(all_letters(conn)):
+        if (l.get("state") == "queued" and _is_urgent(l) and _delivery_target(l) == pid
+                and l.get("from_place") == seat and l.get("to_place") == seat
+                and not _held(l, now) and not unwritten(conn, l) and not _petition_void(conn, l, pid)):
+            _deliver_room(conn, l, desk, events_out); _player_journal(conn, l, "A sealed letter waits on my desk."); out.append(l["id"])
+    return out
 
 
 def _post_runs(conn):

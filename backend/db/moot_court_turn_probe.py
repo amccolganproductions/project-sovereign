@@ -305,6 +305,19 @@ try:
           aj.get("adjourned") is True and not ps.formal_live())
     check("...and the third case (undoomed) was doomed by the chair at the "
           "rise", je.case_of(conn, c3)["state"] in ("settled", "bound_over"))
+
+    # ---- regression: compact keyed template variety in moot read-outs ------
+    check("doom_phrase without key preserves canonical wording",
+          ms.doom_phrase({"kind": "acquitted"}) == "cleared of it"
+          and ms.doom_phrase({"kind": "bot"}) == "bot to the wronged")
+    dp_vars = {ms.doom_phrase({"kind": "acquitted"}, key=f"case_{i}") for i in range(20)}
+    ro_vars = {ms.format_read_out("Aldred", "theft, cleared", key=f"sit_{i}") for i in range(20)}
+    check("keyed doom_phrase and format_read_out vary deterministically without LLM prompt quotes",
+          len(dp_vars) >= 2 and len(ro_vars) >= 2
+          and ms.doom_phrase({"kind": "acquitted"}, key="case_5") == ms.doom_phrase({"kind": "acquitted"}, key="case_5")
+          and ms.format_read_out("Aldred", "theft, cleared", key="sit_5") == ms.format_read_out("Aldred", "theft, cleared", key="sit_5")
+          and all("matter(s)" not in t for t in ms._MOOT_HELD_TMPLS),
+          f"dp={dp_vars} ro={ro_vars}")
 finally:
     main.ai_client = _saved["ai"]
     main._llama_answers = _saved["ans"]

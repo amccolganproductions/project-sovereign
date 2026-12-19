@@ -503,16 +503,79 @@ def _guards_join(conn, fight: dict, now_min: int, locations=None) -> list:
         return []
 
 
-def _record_fight_law(conn, outcome: dict, now_min: int, events_out, locations=None):
+def _record_fight_law(conn, outcome: dict, now_min: int, events_out, locations=None) -> list:
     if conn is None:
-        return
+        return []
     try:
         from db import fight_law
-        fight_law.record(conn, outcome, int(now_min), events_out, locations=locations)
-    except ImportError:
-        print("[fight] fight_law not available; skipping record")
+        return list(fight_law.record(conn, outcome, int(now_min), events_out, locations=locations) or [])
     except Exception as exc:
         print(f"[fight] fight_law.record skipped: {exc}")
+    return []
+
+
+def _ground_fight_aftermath(conn, outcome: dict, now_min: int, locations=None, deed_ids=None) -> list:
+    """Mint fallback brawl/knockout deed, bruise state, stress/mood shift, and witness STMs."""
+    fighters = (outcome or {}).get("fighters") or {}
+    if conn is None or not fighters: return []
+    now_i, room_id = int(now_min or 0), str(outcome.get("room_id") or "")
+    fight_id, kind = str(outcome.get("fight_id") or f"fight_{now_i}"), str(outcome.get("kind") or "brawl")
+    ended_by, winner_side = str(outcome.get("ended_by") or "out"), str(outcome.get("winner_side") or "")
+    any_out, dids, wits = (any(bool((f or {}).get("out")) for f in fighters.values()) or ended_by == "out"), [str(d) for d in (deed_ids or ()) if d], []
+    try:
+        from db import fight_law
+        onl = fight_law.onlookers(conn, room_id, exclude=set(fighters), locations=locations, now_min=now_i) if room_id else {}
+        wits = list(dict.fromkeys((onl.get("guards") or []) + (onl.get("watchers") or [])))
+    except Exception: pass
+    sa, sb = [c for c, f in fighters.items() if (f or {}).get("side") == "a"], [c for c, f in fighters.items() if (f or {}).get("side") == "b"]
+    try:
+        from db import deeds
+        a0, b0 = (sa[0] if sa else next(iter(fighters))), (sb[0] if sb else "")
+        if not dids and kind in ("brawl", "steel") and not (outcome.get("meta") or {}).get("tourney_id"):
+            if (did := deeds.record(conn, "brawl", a0, partner_ids=(b0,) if b0 else (), place_id=room_id, minute=now_i, facts=(["knockout"] if any_out else []), witnesses=wits)): dids.append(did)
+        elif dids and any_out and (d0 := deeds.get(conn, dids[0])) and "knockout" not in (d0.get("facts") or ()):
+            conn.execute("MATCH (d:Deed {id: $d}) SET d.facts = $f", {"d": dids[0], "f": ",".join(list(d0.get("facts") or ()) + ["knockout"])})
+    except Exception as exc: print(f"[fight] aftermath deed skipped: {exc}")
+    for cid, f in fighters.items():
+        if not isinstance(f, dict) or f.get("dead"): continue
+        is_out = bool(f.get("out"))
+        is_loser = bool(is_out or f.get("yielded") or f.get("fled") or (winner_side and f.get("side") != winner_side))
+        if is_out or int(f.get("sev_taken") or 0) >= 1:
+            try:
+                from db import conditions
+                if conditions.worst_sev(conditions.conditions_of(conn, cid)) == 0:
+                    conditions.add(conn, cid, "wound", 1, now_i, source="brawl",
+                                   detail=("bruised and dishevelled after being knocked out in a brawl" if is_out else "bruised and dishevelled from a brawl"), fists=True, hp_cost=0)
+            except Exception as exc: print(f"[fight] bruise state skipped for {cid}: {exc}")
+        try:
+            from db import affect
+            affect.feel(conn, cid, stress=(15 if is_out else (10 if is_loser else 6)),
+                        mood=("afraid" if f.get("fled") else ("angry" if (is_out or is_loser) else "uneasy")), now_min=now_i, tag="fight", why=f"fight:{ended_by}")
+        except Exception: pass
+    mids = []
+    try:
+        import zlib
+        from db import drama_engine as _de_fa, town_court as _tc_fa
+        day, tod = (_de_fa.date_of_abs(now_i) if now_i >= 1440 else datetime.date(1066, 1, 1)), now_i % 1440
+        rrow = _one(conn, "MATCH (l:LocationNode {id: $r}) RETURN coalesce(l.name, '')", {"r": room_id}) if room_id else None
+        room_nm, all_cids, names = (rrow[0] if rrow and rrow[0] else "the room"), list(dict.fromkeys(list(fighters) + wits[:12])), {}
+        res = conn.execute("MATCH (c:Character) WHERE c.id IN $ids RETURN c.id, coalesce(c.name, '') ORDER BY c.id", {"ids": all_cids})
+        while res.has_next(): r_id, r_nm = res.get_next(); names[r_id] = r_nm or "someone"
+        a_nm, b_nm = (names.get(sa[0], "someone") if sa else "someone"), (names.get(sb[0], "someone") if sb else "someone")
+        ko_nm, did0 = next((names.get(c, "") for c, f in fighters.items() if (f or {}).get("out")), ""), (dids[0] if dids else "")
+        for cid in all_cids:
+            if (fighters.get(cid) or {}).get("dead"): continue
+            if cid in fighters:
+                f, foe_nm = fighters[cid], (b_nm if fighters[cid].get("side") == "a" else a_nm)
+                txt = (f"I fought {foe_nm} in {room_nm} and was knocked out, left bruised and dishevelled." if f.get("out")
+                       else (f"I fought {foe_nm} in {room_nm} and {'knocked them out' if any_out else 'won the fight'}." if (winner_side and f.get("side") == winner_side)
+                             else f"I came to blows with {foe_nm} in {room_nm} ({ended_by})."))
+            else:
+                txt = f"I saw {a_nm} and {b_nm} fight in {room_nm}; {ko_nm + ' was knocked out.' if ko_nm else 'it ended (' + ended_by + ').'}"
+            if (m_id := _tc_fa.write_short_memory(conn, f"mem_fight_{zlib.crc32(f'{fight_id}|{cid}'.encode()):08x}", cid, txt, day, tod, deed_id=did0, about_cids=fighters, room_id=room_id)):
+                mids.append(m_id)
+    except Exception as exc: print(f"[fight] aftermath memories skipped: {exc}")
+    return mids
 
 
 # ---------------------------------------------------------------------------
@@ -2648,7 +2711,8 @@ def exchange(
     if ended:
         _clear_fight_state(conn)
         outcome = _build_outcome(fight)
-        _record_fight_law(conn, outcome, int(now_min), events_out, locations=locations)
+        _fdids = _record_fight_law(conn, outcome, int(now_min), events_out, locations=locations)
+        _ground_fight_aftermath(conn, outcome, int(now_min), locations=locations, deed_ids=_fdids)
         _notify_end(conn, outcome, now_min, events_out, locations)
         print(
             f"[fight] interactive fight ended: {fight['fight_id']} "
@@ -2697,7 +2761,8 @@ def abandon(conn, now_min: int, events_out: list | None = None, locations=None) 
 
     _clear_fight_state(conn)
     outcome = _build_outcome(fight)
-    _record_fight_law(conn, outcome, int(now_min), events_out, locations=locations)
+    _fdids = _record_fight_law(conn, outcome, int(now_min), events_out, locations=locations)
+    _ground_fight_aftermath(conn, outcome, int(now_min), locations=locations, deed_ids=_fdids)
     _notify_end(conn, outcome, now_min, events_out, locations)
     print(f"[fight] fight abandoned by player: {fight['fight_id']} -> {outcome['ended_by']}")
     return {
@@ -2798,7 +2863,8 @@ def quick(
         _check_fight_end(fight)
 
     outcome = _build_outcome(fight)
-    _record_fight_law(conn, outcome, int(now_min), events_out, locations=locations)
+    _fdids = _record_fight_law(conn, outcome, int(now_min), events_out, locations=locations)
+    _ground_fight_aftermath(conn, outcome, int(now_min), locations=locations, deed_ids=_fdids)
     _notify_end(conn, outcome, now_min, events_out, locations)
     print(
         f"[fight] quick fight ended: {fight_id} by {outcome['ended_by']} "

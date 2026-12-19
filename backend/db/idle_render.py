@@ -21,7 +21,13 @@ THE LAWS OF THIS FILE
 """
 import re
 
-from db.ages import ADULT_AGE, CHILD_AGE, ROMANCE_MIN
+from db.ages import ADULT_AGE, CHILD_AGE, INFANT_AGE, ROMANCE_MIN
+from db import feel_words as _fw_ir
+from db import snapshot_facts as _sf_ir
+
+_WORD_AGES = {w: i for i, w in enumerate(_sf_ir._ONES)}
+_FEM_TITLES = frozenset({"empress", "queen", "duchess", "countess", "baroness", "lady"})
+_RAW_WEDDING_RE = re.compile(r"\b\d{3,4}\s*[·|]\s*.+?\bwed\b", re.I)
 
 # A per-soul choice that is not built yet stays out of the prompt until its
 # executor exists (offering a choice the engine demotes to brood is a lie).
@@ -119,8 +125,43 @@ def _hour_word(h):
 # Sections
 # ---------------------------------------------------------------------------
 
+def _age_num(age, age_word=None):
+    if age is not None and not isinstance(age, bool):
+        try: return int(age)
+        except (TypeError, ValueError): pass
+    aw = _s(age_word).lower()
+    if aw == "an infant": return 0
+    return _WORD_AGES.get(aw[6:].strip() if aw.startswith("about ") else aw) if aw else None
+
+
+def _is_minor_romance(age, age_word=None):
+    a = _age_num(age, age_word)
+    return a is not None and a < ROMANCE_MIN
+
+
+def _ruler(ctx=None, p=None):
+    """(label, Label, subj, Subj, obj, poss, short) for the player ruler."""
+    c, d = ctx or {}, p or {}
+    g, pt = _s(d.get("sex") or c.get("player_gender")).lower(), _s(d.get("player_title") or c.get("player_title"))
+    if g.startswith("f") or pt.lower() in _FEM_TITLES:
+        return (f"the {pt}" if pt else "the lady", f"The {pt}" if pt else "The lady",
+                "she", "She", "her", "her", pt.lower() if pt else "lady")
+    return "the lord", "The lord", "he", "He", "him", "his", "lord"
+
+
+def format_meal_line(meal):
+    """ONE shared formatter for 'The next meal is...' lines."""
+    if not isinstance(meal, dict) or not (meal.get("meal") or meal.get("name")): return ""
+    what = _s(meal.get("meal") or meal.get("name"))
+    where = f" in {_the(meal.get('room_name'))}" if meal.get("room_name") else ""
+    if meal.get("now"): return f"{what[0].upper() + what[1:]} is being served now{where}."
+    day = " tomorrow" if meal.get("tomorrow") else ""
+    return f"The next meal is {what}{day}, at {_hour_word(meal.get('hour'))}{where}."
+
+
 def _moment(ctx):
     lines = []
+    r_lbl, r_Lbl, _, _, r_obj, _, _ = _ruler(ctx)
     clock = ctx.get("clock") or {}
     when = _s(clock.get("hhmm"))
     phase = _s(clock.get("phase"))
@@ -133,16 +174,9 @@ def _moment(ctx):
         n = _s(n)
         if n:
             lines.append(n[0].upper() + n[1:].rstrip(".") + ".")
-    meal = ctx.get("next_meal") or {}
-    if meal.get("meal") or meal.get("name"):
-        what = _s(meal.get("meal") or meal.get("name"))
-        where = f" in {_the(meal.get('room_name'))}" if meal.get("room_name") else ""
-        if meal.get("now"):
-            lines.append(f"{what[0].upper() + what[1:]} is being served now{where}.")
-        else:
-            day = " tomorrow" if meal.get("tomorrow") else ""
-            lines.append(f"The next meal is {what}{day}, at "
-                         f"{_hour_word(meal.get('hour'))}{where}.")
+    mline = format_meal_line(ctx.get("next_meal"))
+    if mline:
+        lines.append(mline)
     if _s(ctx.get("current_thread_text")):
         if ctx.get("duty_binds"):
             end = (f"Your shift ends at {_hour_word(ctx['shift_end_hour'])}. "
@@ -153,42 +187,36 @@ def _moment(ctx):
                 if ctx.get("duty_binds") else "")
         end = (f" Your shift ends at {_hour_word(ctx['shift_end_hour'])}."
                if ctx.get("shift_end_hour") is not None else "")
-        lines.append(f"Your duty this hour: {_lower_first(ctx['duty'])}.{end}{bind}")
+        duty_s = _sf_ir.gender_activity(ctx["duty"], ctx.get("sex"))
+        lines.append(f"Your duty this hour: {_lower_first(duty_s)}.{end}{bind}")
     cu = ctx.get("council_upcoming") or {}
     if cu.get("hour") is not None:
         room = f" in {_the(cu.get('room_name'))}" if cu.get("room_name") else ""
-        # (seekers-loading B1, bugs 20261202-215319/-215456) told by audience:
-        # a bare "the matter before it" sent four souls to find the lord about
-        # the same mill an hour before the sitting. A seat holder speaks to it
-        # at the table; a soul without one hears the house's news, not an
-        # errand; and once he has been told, everyone knows he knows.
-        line = f"The lord's council sits at {_hour_word(cu['hour'])}{room}."
+        line = f"{r_Lbl}'s council sits at {_hour_word(cu['hour'])}{room}."
         if cu.get("in_congregation"):
             line += " You have a seat at it."
         if _s(cu.get("matter")):
             line += f" The matter before it: {_s(cu['matter']).rstrip('.')}."
         if cu.get("in_congregation"):
             line += ((" What you have to say of it, you say there, at the "
-                      "table, before the lord and the council.")
+                      f"table, before {r_lbl} and the council.")
                      if _s(cu.get("matter")) else
                      (" What you have to say, you say there, at the table, "
-                      "before the lord and the council."))
+                      f"before {r_lbl} and the council."))
         else:
-            # (Carbon review) never "no part in carrying it to the lord": the
-            # Page who bears the summons of the sitting carries exactly that.
             line += (" It is the council's business; you have no seat at it, "
-                     "and its matter is not yours to bring before the lord.")
+                     f"and its matter is not yours to bring before {r_lbl}.")
         if cu.get("lord_knows"):
-            line += " The lord has been told of the sitting."
+            line += f" {r_Lbl} has been told of the sitting."
         lines.append(line)
     ch = ctx.get("council_held") or {}
     if _s(ch.get("when")):
         room = f" in {_the(ch.get('room_name'))}" if ch.get("room_name") else ""
-        line = f"The lord's council sat {_s(ch['when'])}{room} and has risen."
+        line = f"{r_Lbl}'s council sat {_s(ch['when'])}{room} and has risen."
         if ch.get("in_absentia"):
-            line += " The lord never came; it sat without him."
+            line += f" {r_Lbl} never came; it sat without {r_obj}."
         elif ch.get("left_early"):
-            line += " The lord left before it rose."
+            line += f" {r_Lbl} left before it rose."
         if _s(ch.get("account")):
             line += f" {_s(ch['account'])}"
         lines.append(line)
@@ -236,7 +264,10 @@ def _where(ctx):
         lines.append(f"You are {_s(ctx['posture'])}.")
     ail = [a for a in (ctx.get("ailments") or []) if _s(a)]
     if ail:
-        lines.append(f"You are {_join([a.lower() for a in ail])}.")
+        adet = ctx.get("ailment_details") or {}
+        ail_s = [f"{a.lower()} ({_s(adet[a])})" if _s(adet.get(a)) else a.lower()
+                 for a in ail]
+        lines.append(f"You are {_join(ail_s)}.")
     if ctx.get("held"):
         lines.append("You are held where you are, and cannot leave.")
     if _s(ctx.get("captivity_line")):
@@ -256,7 +287,7 @@ def _orientation_line(sexuality, sex):
         return f"Desire, when it stirs in you, draws you to {'women' if woman else 'men'} only."
     if s == "bisexual":
         return "Desire, when it stirs in you, may draw you to men and women alike."
-    if s == "asexual":
+    if s.startswith("asexual"):
         return "You feel no carnal desire for anyone."
     return ""
 
@@ -268,12 +299,16 @@ def _who(ctx):
     first = _s(ctx.get("name"))
     if age is not None:
         first += f", {age}"
-    if sex:
-        first += f", a {'woman' if sex.startswith('f') else 'man' if sex.startswith('m') else sex}"
+    sw = _sex_word(sex, age) or (f"a {sex}" if sex else "")
+    if sw:
+        first += f", {sw}"
     station = _s(ctx.get("role"))
-    if station.lower() == "family":
-        station = "of the lord's family"
     rank = _s(ctx.get("rank_word"))
+    if station.lower() == "family":
+        r_lbl = _ruler(ctx)[0]
+        station = (f"of {r_lbl}'s family"
+                   if (ctx.get("is_noble") is not False and rank.lower() != "a commoner")
+                   else "")
     if station or rank:
         first += "; " + " — ".join(x for x in (station, rank) if x)
     lines.append(first + ".")
@@ -323,8 +358,11 @@ def _who(ctx):
     elif ctx.get("trait_names") or ctx.get("traits"):
         lines.append("Your traits: "
                      + _join(ctx.get("trait_names") or ctx["traits"]) + ".")
+    phys = [_s(t) for t in (ctx.get("physical_traits") or ()) if _s(t)]
+    if phys:
+        lines.append("Your body and bearing: " + _join(phys) + ".")
     if _s(ctx.get("personality")):
-        lines.append("Your nature: " + _s(ctx["personality"]))
+        lines.append("Your nature: " + _sf_ir.trim_clean(_sf_ir.strip_leading_beats(ctx["personality"]), 300))
     vals = [_s(v).lower() for v in (ctx.get("values") or []) if _s(v)]
     if vals:
         lines.append(f"You admire those who are {_join(vals)}: you warm to "
@@ -385,18 +423,34 @@ def _body(ctx):
         if st:
             lines.append(st)
     mood = _s(ctx.get("current_mood"))
-    if mood and mood.lower() != "steady":
+    if mood and mood.lower() not in ("steady", "neutral"):
         lines.append(f"Your mood: {mood}.")
+    tstates = [_s(x) for x in (ctx.get("temp_states") or ()) if _s(x)]
+    if tstates:
+        lines.append("Passing states on you: " + "; ".join(tstates[:4]) + ".")
+    jeal = ctx.get("jealousy")
+    if isinstance(jeal, dict) and int(jeal.get("heat") or 0) >= 35:
+        bw = {"stirred": "uneasy", "burning": "burning", "consumed": "consumed"}.get(_s(jeal.get("band")).lower(), "uneasy")
+        riv = _s(jeal.get("rival_name"))
+        lines.append(f"Jealousy: you are {bw} with jealousy concerning {_s(jeal.get('beloved_name')) or 'the one you love'}{f' over {riv}' if riv else ' over another'}.")
     for w in ctx.get("wants") or []:
         if _s(w):
             lines.append(_s(w))
     return lines
 
 
-def _feel_phrase(feel, lord=False, stranger=False):
-    """Your own feelings toward someone, in words. Opinion always; trust,
-    fear and attraction when they say something (the gatherer marks a neutral
-    axis None); for the lord, fear always."""
+def _is_immediate_kin_ties(ties):
+    for t in ties or ():
+        if isinstance(t, dict) and t.get("kind") == "kin":
+            if _s(t.get("word")).lower() in _fw_ir.IMMEDIATE_KIN_WORDS:
+                return True
+    return False
+
+
+def _feel_phrase(feel, lord=False, stranger=False, esteem=None,
+                 hide_desire=False, nuanced=False):
+    """Your own feelings toward someone, in words (opinion always; trust, fear,
+    esteem and attraction when meaningful; for the lord, fear always)."""
     feel = feel or {}
     out = []
     if _s(feel.get("opinion")):
@@ -406,12 +460,31 @@ def _feel_phrase(feel, lord=False, stranger=False):
     if _s(feel.get("fear")) or lord:
         out.append(f"fear: {_s(feel.get('fear')) or 'none to speak of'}")
     if not stranger:
-        out.append(f"desire: {_s(feel.get('attraction')) or 'neutral'}")
+        est_w = (
+            ("a living reproach — you envy what they are" if esteem.get("reproach")
+             else "you deeply admire them" if esteem.get("admires")
+             else _s(esteem.get("word"))) if isinstance(esteem, dict)
+            else _s(esteem if isinstance(esteem, str) else feel.get("esteem"))
+        )
+        if est_w:
+            out.append(f"esteem: {est_w}")
+        if not hide_desire:
+            att_w = _fw_ir.nuance_attraction_word(
+                _s(feel.get("attraction")) or "neutral", nuanced=nuanced)
+            if att_w in ("appreciates their looks", "conflicted pull"):
+                out.append(f"attraction: {att_w}")
+            else:
+                out.append(f"desire: {att_w}")
     return "; ".join(out)
 
 
-def _sex_word(sex):
+def _sex_word(sex, age=None, age_word=None):
+    a = _age_num(age, age_word)
     s = _s(sex).lower()
+    if a is not None and a < INFANT_AGE:
+        return "an infant"
+    if a is not None and a < ADULT_AGE:
+        return "a girl" if s.startswith("f") else "a boy" if s.startswith("m") else "a child"
     return "a woman" if s.startswith("f") else "a man" if s.startswith("m") else ""
 
 
@@ -427,7 +500,8 @@ def _tie_words(ties):
             if kind == "grudge":
                 w = "you hold a grudge against them"
             elif kind == "flame":
-                w = "you are drawn to them"
+                w = ("a conflicted pull draws you to them"
+                     if t.get("conflicted") else "you are drawn to them")
             elif kind == "promised":
                 # A promise between the houses where a child is party (the
                 # minor fence): never "your ...", it is not a bond of theirs.
@@ -443,7 +517,7 @@ def _tie_words(ties):
     return out
 
 
-def _regard_phrase(r):
+def _regard_phrase(r, hide_desire=False, immediate_kin=False):
     """Their regard of you, read from their bearing — approximate words."""
     if not r:
         return ""
@@ -456,16 +530,25 @@ def _regard_phrase(r):
         bits.append(_s(r["opinion"]))
     if _s(r.get("fear")) in _FEAR_WORDS:
         bits.append(f"{_s(r['fear'])} by you")
-    if _s(r.get("attraction")):
-        bits.append(f"their desire for you: {_s(r['attraction'])}")
+    if _s(r.get("attraction")) and not hide_desire:
+        ra = _fw_ir.nuance_attraction_word(
+            _s(r["attraction"]), nuanced=immediate_kin, toward_you=True)
+        if ra in ("appreciates your looks", "appreciates their looks"):
+            bits.append("they appreciate your looks")
+        elif ra == "conflicted pull":
+            bits.append("their pull toward you: conflicted pull")
+        else:
+            bits.append(f"their desire for you: {ra}")
     return ", ".join(bits) or "nothing you can read in them yet"
 
 
-def _person(p, beside):
+def _person(p, beside, viewer_age=None, ctx=None):
     """One person, as this soul knows them (the PERSON LINE, plan section C)."""
     name = _s(p.get("shown") or p.get("name")) or "someone"
     head = [name]
-    who = ", ".join(x for x in (_s(p.get("age_word")), _sex_word(p.get("sex"))) if x)
+    aw = _s(p.get("age_word"))
+    sw = _sex_word(p.get("sex"), p.get("age"), aw)
+    who = "an infant" if (aw.lower() == "an infant" and sw == "an infant") else ", ".join(x for x in (aw, sw) if x)
     if who:
         head.append(who)
     parts = [" — ".join([head[0], ", ".join(head[1:])]) if len(head) > 1 else head[0]]
@@ -475,20 +558,38 @@ def _person(p, beside):
         parts.append(" — ".join(x for x in (station, rank) if x))
     if p.get("commandable"):
         parts.append("yours to command")
-    ties = _tie_words([t for t in (p.get("ties") or [])
-                       if not (p.get("is_lord") and isinstance(t, dict)
-                               and t.get("kind") == "lord")])
+    hide_desire = _is_minor_romance(viewer_age) or _is_minor_romance(p.get("age"), aw)
+    raw_ties = [t for t in (p.get("ties") or [])
+                if not (p.get("is_lord") and isinstance(t, dict)
+                        and t.get("kind") == "lord")
+                and not (hide_desire and isinstance(t, dict)
+                         and t.get("kind") == "flame")]
+    ties = _tie_words(raw_ties)
     if ties:
         parts.append(_join(ties))
     if p.get("married_to"):
         parts.append(f"married to {_join(p['married_to'])}")
+    imm_kin = _is_immediate_kin_ties(p.get("ties"))
+    ori_mismatch = bool(
+        ctx and _s(ctx.get("sexuality"))
+        and not _fw_ir.orientation_matches(
+            _s(ctx.get("sexuality")), _s(ctx.get("sex")), _s(p.get("sex"))))
+    nuanced = imm_kin or ori_mismatch
     feel = _feel_phrase(p.get("feel"), lord=bool(p.get("is_lord")),
-                        stranger=bool(p.get("stranger")))
+                        stranger=bool(p.get("stranger")),
+                        esteem=p.get("esteem"), hide_desire=hide_desire,
+                        nuanced=nuanced)
     if feel:
         parts.append(feel)
     line = "- " + "; ".join(parts) + "."
     extra = []
-    rg = _regard_phrase(p.get("their_regard"))
+    if (not hide_desire and not p.get("stranger")
+            and "attraction: conflicted pull" in feel):
+        extra.append(_s(p.get("conflicted_pull_cue"))
+                     or _fw_ir.conflicted_pull_cue(
+                         immediate_kin=imm_kin, orientation_mismatch=ori_mismatch))
+    rg = _regard_phrase(p.get("their_regard"), hide_desire=hide_desire,
+                        immediate_kin=imm_kin)
     if rg:
         sure = (" (you know them well)" if int((p.get("their_regard") or {}).get("tier") or 0) >= 2
                 else " (you hardly know them)")
@@ -504,8 +605,9 @@ def _person(p, beside):
             ms = mood_sight.sight(p.get("mood"))
             if ms:
                 post = f"{post}, {ms}" if post else ms
+            act_s = _sf_ir.gender_activity(p.get("activity"), p.get("sex"))
             now = [x for x in (post,
-                               _lower_first(p.get("activity")).rstrip(".")) if x]
+                               _lower_first(act_s).rstrip(".")) if x]
             if now:
                 extra.append("Now: " + ", ".join(now) + ".")
         if p.get("strain"):
@@ -513,7 +615,7 @@ def _person(p, beside):
 
     if p.get("is_lord"):
         if p.get("holding_an_audience"):
-            extra.append("He is holding an audience.")
+            extra.append(f"{_ruler(ctx, p)[3]} is holding an audience.")
     if _s(p.get("sighted_at")) and not beside:
         # PROMPT TEXT - orchestrator owns wording. A FACT: where she last saw
         # them (a town's ELSEWHERE line; set only by idle_engine._town_ctx).
@@ -531,14 +633,15 @@ def _person(p, beside):
 def _beside(ctx):
     pls = ctx.get("people_lines") or {}
     pl = pls.get("beside") or []
-    lines = [_person(p, True) for p in pl]
+    va = ctx.get("age")
+    lines = [_person(p, True, viewer_age=va, ctx=ctx) for p in pl]
     if not lines:
         lines = ["No one is beside you."]
     if int(pls.get("more_beside") or 0):
         n = int(pls["more_beside"])
         lines.append(f"And {n} more in the room, whom you pay no mind.")
     if not ctx.get("player_co_present"):
-        lines.append("The lord is not here.")
+        lines.append(f"{_ruler(ctx)[1]} is not here.")
     return lines
 
 
@@ -550,13 +653,14 @@ def _talk(ctx):
     filled. The gatherer (idle_engine._talk_in_the_room) leaves out a soul who
     is in the talk herself, so nothing here asks. No talk, no section."""
     out = []
+    r_Lbl = _ruler(ctx)[1]
     for t in ctx.get("talk_in_room") or []:
         names = [_s(n) for n in (t.get("names") or []) if _s(n)]
         if not names:
             continue
         who = " and ".join(names)
         if t.get("kind") == "lord":
-            lines = [f"The lord is in talk with {who}."]
+            lines = [f"{r_Lbl} is in talk with {who}."]
         else:
             lines = [f"{who[:1].upper() + who[1:]} are talking."]
         if t.get("low"):
@@ -581,7 +685,8 @@ def _beyond(p):
 
 def _elsewhere(ctx):
     pl = (ctx.get("people_lines") or {}).get("elsewhere") or []
-    return [_person(p, False) for p in pl if not _beyond(p)]
+    va = ctx.get("age")
+    return [_person(p, False, viewer_age=va, ctx=ctx) for p in pl if not _beyond(p)]
 
 
 def _away_far(ctx):
@@ -615,7 +720,8 @@ def _away_far(ctx):
     if beyond:
         lines.append("BEYOND THIS PLACE — your people who live elsewhere, out of "
                      "your reach this hour:")
-        lines.extend(_person(p, False) for p in beyond)
+        va = ctx.get("age")
+        lines.extend(_person(p, False, viewer_age=va, ctx=ctx) for p in beyond)
     if _s(ctx.get("trip_word")):
         lines.append(_s(ctx["trip_word"]))
     return lines
@@ -671,7 +777,8 @@ def _note(ctx):
     if _s(ctx.get("refused_line")):
         lines.append(_s(ctx["refused_line"]))
     if ctx.get("search_failed"):
-        lines.append("You searched the keep for the lord and did not find him.")
+        r_lbl, _, _, _, r_obj, _, _ = _ruler(ctx)
+        lines.append(f"You searched the keep for {r_lbl} and did not find {r_obj}.")
     if _s(ctx.get("stranger_nudge")):
         lines.append(_s(ctx["stranger_nudge"]))
     return lines
@@ -698,23 +805,25 @@ def _remember(ctx):
     lines = []
     rec = ctx.get("memories_recent") or []
     old = ctx.get("memories_older") or []
+    clean = lambda s: _sf_ir.trim_clean(_sf_ir.strip_leading_beats(s), 220)
     if rec:
         lines.append("Today and yesterday:")
         for m in rec:
-            t = _s(m.get("text") if isinstance(m, dict) else m)
+            t = clean(m.get("text") if isinstance(m, dict) else m)
             n = int((m.get("count") if isinstance(m, dict) else 1) or 1)
             if t:
                 lines.append(f"- {t}" + (f" ({n} times)" if n > 1 else ""))
     if old:
         lines.append("Older, and still with you:")
         for m in old:
-            t = _s((m.get("dated") or m.get("text")) if isinstance(m, dict) else m)
+            t = clean((m.get("dated") or m.get("text")) if isinstance(m, dict) else m)
             if t:
                 lines.append(f"- {t}")
     if not rec and not old:
         for m in ctx.get("you_remember") or []:
-            if _s(m):
-                lines.append(f"- {_s(m)}")
+            t = clean(m)
+            if t:
+                lines.append(f"- {t}")
     return lines
 
 
@@ -804,6 +913,16 @@ def _plot(ctx):
     elif target and leader:
         lines.append(f"You are sworn into {leader}'s plot against "
                      f"{target}{aim_words}{by}.")
+    tdos = p.get("target_dossier")
+    if isinstance(tdos, dict) and target:
+        bits = [x for x in (_s(tdos.get("role")), f"of {_s(tdos['home'])}" if _s(tdos.get("home")) else "") if x]
+        op_w = _s(tdos.get("opinion"))
+        dline = f"About {target}: {', '.join(bits)}" if bits else f"About {target}"
+        if op_w:
+            dline += f"; your regard: {op_w}"
+        dline = re.sub(r"\d+", "", dline).strip()
+        if dline:
+            lines.append(dline + ".")
     sworn = [f"{_s(r.get('shown'))} ({_PLOT_JOB_WORD.get(_s(r.get('job')), _PLOT_JOB_DEFAULT)})"
              for r in (p.get("recruits") or ()) if isinstance(r, dict) and _s(r.get("shown"))]
     if sworn:
@@ -872,8 +991,11 @@ def _plot_choice_lines(ctx):
             "- strike_depose: raise the plot now - call out your backers and "
             f"move against {_clean_shown(p.get('target_shown'))}'s seat.")
     if "sell_secret_letter" in offered and _name_list(tg.get("sell_secret_letter")):
-        victim = _clean_shown((tg["sell_secret_letter"][0]).get("victim_shown"))
-        if victim:
+        _ss_rows = [r for r in (tg.get("sell_secret_letter") or ()) if isinstance(r, dict)]
+        _no_sec = (ctx.get("lord_house_secrets") == 0
+                   or (bool(_ss_rows) and all(r.get("secret_count") == 0 for r in _ss_rows)))
+        victim = _clean_shown(_ss_rows[0].get("victim_shown")) if _ss_rows else ""
+        if victim and not _no_sec:
             out.append(
                 "- sell_secret_letter: write to "
                 f"{_name_list(tg.get('sell_secret_letter'))} what you know of "
@@ -1130,21 +1252,30 @@ def _tail(ctx, licence_text, feed_text, physician_text, span=False):
     # nature for it (ctx["crime_choices"], idle_engine) — never as a menu
     # every soul reads. The cost is said plainly; the choice is theirs.
     crimes = set(ctx.get("crime_choices") or ())
+    _cmarks = ctx.get("crime_marks") or {}
     if "steal" in crimes:
+        _sm = [_s(m.get("name")) for m in (_cmarks.get("steal") or ())
+               if isinstance(m, dict) and _s(m.get("name"))][:4]
+        _stgt = f" (marks: {_join(_sm, 'or')})" if _sm else ""
         choices.append(
-            "- steal: take a purse from someone beside you or an unguarded "
-            "item within reach. Any waking witness will know it of you, and "
-            "the victim may bring it to the moot. Answers want or greed.")
+            f"- steal: lift a purse or unguarded bottle from someone beside you{_stgt}. "
+            "Any waking witness sees it, a waking mark who feels your hand may turn on you in a fight, "
+            "and the victim may bring it to court (moot or shire). Answers want or greed.")
     if "strike" in crimes:
+        _km = [_s(m.get("name")) for m in (_cmarks.get("strike") or ())
+               if isinstance(m, dict) and _s(m.get("name"))][:4]
+        _ktgt = f" (quarries: {_join(_km, 'or')})" if _km else ""
         choices.append(
-            "- strike: strike someone beside you in anger (a blow, not a "
-            "killing). Every waking eye in the room sees it, and the victim "
-            "may bring it to the moot. Answers anger only.")
+            f"- strike: strike a quarry beside you in anger{_ktgt}. "
+            "Usually fists, but a Wrathful soul bearing steel against a grudge draws blade, which can maim or kill. "
+            "Every waking eye in the room sees it, and the victim may bring it to court (moot or shire). Answers anger only.")
     if "pick_lock" in crimes:
+        _pl_nm = _s(_cmarks.get("pick_lock_name"))
+        _pl_door = f"the iron lock to {_the(_pl_nm)}" if _pl_nm else "an iron-locked door"
         choices.append(
-            "- pick_lock: work a barred door's lock to enter without leave. "
-            "The rattle may be heard, and anyone finding you within knows you "
-            "broke in. Answers want of what lies beyond.")
+            f"- pick_lock: work {_pl_door} to enter without leave (a wooden bolt cannot be picked). "
+            "It is a housebreaking crime; eyes in the room you stand in may see you, and a failed pick rattles loud enough to draw feet. "
+            "Answers want of what lies beyond.")
     # AFTER AN UNANSWERED KNOCK (seek-trail): offered only at the threshold of
     # a fresh unanswered door (ctx["door_offer"], idle_engine._door_offers).
     door = ctx.get("door_offer") or {}
@@ -1153,23 +1284,28 @@ def _tail(ctx, licence_text, feed_text, physician_text, span=False):
         choices.append(
             f"- enter_uninvited: open the door of {_door_room} and go in "
             "unanswered. Any witness or occupant knows you entered unbidden, "
-            "and the room's owner may bring it to the moot. Answers want of "
-            "whoever is within.")
+            "and the room's owner may bring the trespass to court (moot or shire). "
+            "Answers want of whoever is within.")
     if "listen_at_door" in (door.get("choices") or ()):
         choices.append(
             f"- listen_at_door: stand close at the door of {_door_room} and "
-            "listen to learn if anyone is within and whose voice it is. Being "
-            "seen with your ear to the wood is remembered. Answers want of "
-            "knowing who is within.")
+            "listen to learn if anyone is within and whose voice it is. "
+            "It is not a court crime, though being seen with your ear to the wood "
+            "is remembered. Answers want of knowing who is within.")
     # THE BRIBE (seek-trail): offered only with a motive, the bribee beside
     # her and coin in hand (ctx["bribe_offer"], idle_engine._bribe_offers).
     _bo = ctx.get("bribe_offer") or {}
     if "bribe" in (_bo.get("choices") or ()) and _bo.get("bribee"):
+        _bamt = int(_bo.get("amount") or (12 + 10 * int(_bo.get("severity") or 1)))
+        _bwarn = (
+            "if refused, they think worse of you, press the wrong at once, and an officer records a bribery crime"
+            if _bo.get("kind") == "witness"
+            else "if refused, they think worse of you and an officer records a bribery crime (a witness who refuses presses at once)"
+        )
         choices.append(
-            f"- bribe: press coin on {_bo['bribee'].get('name') or 'someone'} "
-            f"to drop {_bo.get('matter') or 'the matter'}. If taken, it stays "
-            "out of court; if refused, they think worse of you and an officer "
-            "knows you tried to buy him. Answers fear of judgement.")
+            f"- bribe: press coin on {_bo['bribee'].get('name') or 'someone'} ({_bamt} pence) "
+            f"to drop {_bo.get('matter') or 'the matter'}. If taken, an accuser drops the case, a witness stays quiet, or a corrupt officer buries findings out of court; "
+            f"{_bwarn}. Answers fear of judgement.")
     for _cao in (ctx.get("case_attempt_offers") or ()):
         # C7c: case_attempts.CASE_*_CHOICE_TEXT (Opus-written), filled - never a line written here
         if isinstance(_cao, dict) and _cao.get("target_name") and _cao.get("matter"):
@@ -1186,9 +1322,11 @@ def _tail(ctx, licence_text, feed_text, physician_text, span=False):
         elif isinstance(_go, dict) and _go.get("listener_name") and _go.get("line"):
             listener_name = _go["listener_name"]
             line = str(_go["line"]).strip().rstrip(".")
+            if _RAW_WEDDING_RE.search(line):
+                continue
             choices.append(
                 f"- gossip: tell {listener_name} what you know — {line} (unknown to them; name {listener_name} as target). "
-                "Tell common news openly, or scandals/secrets low for their ears alone; it travels on and is remembered "
+                "Speak low for their ears alone on scandals or secrets; they may believe or doubt it, it travels on as hearsay, and it is remembered "
                 "as coming from you. Answers company."
             )
     # THE TALE (CASES C5g-2b): rumours.TALE_CHOICE_TEXT / BRING_CHOICE_TEXT, formatted from the offers
@@ -1235,7 +1373,12 @@ def _tail(ctx, licence_text, feed_text, physician_text, span=False):
     choices.extend(_plot_choice_lines(ctx))
     _tl = ctx.get("town_leave")
     if isinstance(_tl, dict) and _tl.get("home"):
-        choices.append(TOWN_LEAVE_TEXT.format(home=_tl["home"]))
+        _rl, _, _rs, _, _ro, _, _ = _ruler(ctx)
+        _tl_txt = TOWN_LEAVE_TEXT.format(home=_tl["home"])
+        if _rs == "she":
+            _tl_txt = (_tl_txt.replace("the lord's", f"{_rl}'s")
+                       .replace("If he is", "If she is").replace("to him.", "to her."))
+        choices.append(_tl_txt)
     _sf = ctx.get("sally_flight")
     if isinstance(_sf, dict) and _sf:
         _rw = ("empty larder" if _sf.get("larder_empty")
@@ -1243,7 +1386,7 @@ def _tail(ctx, licence_text, feed_text, physician_text, span=False):
         choices.append(
             f"- slip_out_sally: slip past the siege lines by the sally port "
             f"(watch risk: {_sf.get('band', 'real')}; {_rw}). "
-            + ("You would sooner have your lord's leave first unless desperation leaves no hope."
+            + (f"You would sooner have your {_ruler(ctx)[6]}'s leave first unless desperation leaves no hope."
                if _sf.get("kin") else "If seen, the besiegers will take you or turn you back."))
     if physician_text:
         choices.append(physician_text.strip())

@@ -438,7 +438,7 @@ def candidate_targets_for(conn, fort_id: str, cid: str, ctx: dict | None, player
     out: list[tuple[int, str, dict]] = []
     for tid_raw, tname, tdob, troles, tcouncil in c_rows:
         t_cid, t_age, op = str(tid_raw), hr._age_on(tdob, today), op_map.get(str(tid_raw), 0)
-        if ages.is_infant(t_age) or t_cid in admired or op >= 35:
+        if (t_age is None or t_age < ages.ADULT_AGE) or t_cid in admired or op >= 35:
             continue
         motives, prio = [], 0
         if t_cid in succ_ids and (op <= 5 or (ambitious and op <= 20)):
@@ -454,7 +454,7 @@ def candidate_targets_for(conn, fort_id: str, cid: str, ctx: dict | None, player
         if not motives:
             continue
         prio += max(0, -op)
-        is_child = t_age is not None and t_age < ages.CHILD_AGE
+        is_child = t_age is not None and t_age < ages.ADULT_AGE
         kill_open = not is_child and not forbid_kill and bool((_DARK_KILL_TRAITS & traits) or compassion <= -20 or honour <= -25 or op <= -65 or "jealousy" in motives) and ("Compassionate" not in traits or op <= -80)
         if intrigue is _UNSET:
             intrigue = int(skills.skill_of(conn, cid, "intrigue") or 0)
@@ -480,7 +480,7 @@ def choose_kind_and_aim(conn, fort_id: str, cid: str, target_id: str, ctx: dict 
         dob_v = t_dob if t_dob is not _UNSET else ((_one(conn, "MATCH (c:Character {id: $id}) RETURN c.dob", {"id": target_id}) or (None,))[0])
         if dob_v is not None:
             t_age = hr._age_on(dob_v, today if today is not None else hr._game_date(conn))
-            if t_age is not None and t_age < ages.CHILD_AGE:
+            if t_age is not None and t_age < ages.ADULT_AGE:
                 can_kill = False
     low = " ".join(str(decision.get(k) or "") for k in ("reasoning", "note_to_self", "doing", "aim", "hint")).lower() if isinstance(decision, dict) else (str(decision or "").lower() if isinstance(decision, str) else "")
     if intrigue is None:
@@ -558,16 +558,40 @@ def recruitable_candidates(conn, fort_id: str, plot: dict, members: list[dict], 
     ldr_room = (locations or {}).get(str(plot.get("leader_id") or "")) if isinstance(locations, dict) else None
     p_job = {**plot, "court_id": str(plot.get("court_id") or fort_id)}
     held_ids = gaoled_ids(conn, [str(r[0]) for r in c_rows], int(today.toordinal()))
+    target_id = str(plot.get("target_id") or "")
+    target_loved = ({str(r[0]) for r in _rows(
+        conn,
+        "MATCH (:Character {id: $t})-[:MARRIED_TO|IS_LOVER]-(p:Character) "
+        "WHERE coalesce(p.is_dead, false) = false RETURN DISTINCT p.id",
+        {"t": target_id})} if target_id else set())
+    target_rivals = ({str(r[0]) for r in _rows(
+        conn,
+        "MATCH (:Character {id: $t})-[:IS_RIVAL]-(p:Character) "
+        "WHERE coalesce(p.is_dead, false) = false RETURN DISTINCT p.id",
+        {"t": target_id})} if (target_id and target_loved) else set())
     ranked: list[tuple[int, str, dict]] = []
+    key_ranked: list[tuple[int, str, dict]] = []
+    other_ranked: list[tuple[int, str, dict]] = []
     for cid_raw, cname, cdob, croles in c_rows:
         c_cid, c_age = str(cid_raw), hr._age_on(cdob, today)
         if "Player" in (croles or ()) or c_age is None or c_age < ages.ADULT_AGE or c_cid in held_ids:
             continue
+        if c_cid in target_loved and op_tgt.get(c_cid, 0) >= 25 and c_cid not in target_rivals:
+            continue
         jb = job_for_member(conn, c_cid, p_job)
-        score = op_ldr.get(c_cid, 0) - op_tgt.get(c_cid, 0) + ((35 if need_key else 20) if jb in key_jobs else 0)
-        if ldr_room and isinstance(locations, dict) and locations.get(c_cid) == ldr_room:
-            score += 4
-        ranked.append((-score, c_cid, {"cid": c_cid, "name": str(cname or c_cid), "is_player": False, "job": jb, "post": _post_of(croles)}))
+        base_score = op_ldr.get(c_cid, 0) - op_tgt.get(c_cid, 0) + (
+            4 if (ldr_room and isinstance(locations, dict) and locations.get(c_cid) == ldr_room) else 0)
+        entry = {"cid": c_cid, "name": str(cname or c_cid), "is_player": False, "job": jb, "post": _post_of(croles)}
+        if need_key:
+            (key_ranked if jb in key_jobs else other_ranked).append((-base_score, c_cid, entry))
+        else:
+            score = base_score + (20 if jb in key_jobs else 0)
+            ranked.append((-score, c_cid, entry))
+    if need_key:
+        key_ranked.sort(key=lambda it: (it[0], it[1]))
+        reserved = key_ranked[:2]
+        rest = sorted(key_ranked[2:] + other_ranked, key=lambda it: (it[0], it[1]))
+        return [it[2] for it in reserved + rest]
     ranked.sort(key=lambda it: (it[0], it[1]))
     return [it[2] for it in ranked]
 

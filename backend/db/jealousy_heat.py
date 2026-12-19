@@ -38,13 +38,22 @@ W_CO_WIFE = 20                        # a concubine / co-wife taken after the so
 W_AFFAIR = 40                         # an affair learned or seen
 W_LAUNDRY_INTIMACY = 22               # circumstantial intimacy stain washed on a beloved's clothes
 W_HAND = 5                            # a touched hand
+W_TOURNEY_FAVOUR = 20                 # public tournament favour tied to another's sleeve
+W_HUNT_TRYST = 25                     # spotted slipping away into the covert on a hunt
 
 # a romantic sight memory's weight by the eyeshot kind (the id of the memory carries the kind)
 SIGHT_WEIGHT = {"hold_hands": W_HAND, "stroke": 8, "caress": 10, "kiss": W_FLIRT, "embrace": W_FLIRT,
+                "tourney_favour": W_TOURNEY_FAVOUR,
                 "lie_beside": 20, "be_intimate": W_AFFAIR, "lie_together": W_AFFAIR}
 # a deed the soul KNOWS, the beloved a doer, the soul not in it: evidence
 DEED_WEIGHT = {"intimacy": W_AFFAIR, "one_night": W_AFFAIR, "lovers_begun": 30, "tenderness": W_FLIRT,
-               "courtship": W_COURTSHIP_HEARD}
+               "courtship": W_COURTSHIP_HEARD, "favour": W_TOURNEY_FAVOUR, "concealment": W_HUNT_TRYST}
+_JEAL_CONCEAL_FACTS = ("hunt_slip_away", "clandestine_rendezvous")
+_DEED_FACT_CUT = (
+    " AND (d.kind <> 'concealment' OR coalesce(d.facts, '') CONTAINS 'hunt_slip_away'"
+    " OR coalesce(d.facts, '') CONTAINS 'clandestine_rendezvous')"
+    " AND (d.kind <> 'favour' OR coalesce(d.facts, '') CONTAINS 'tournament_favour')"
+)
 # a deed the soul AND the beloved are both in: reassurance (counts against the heat)
 REASSURE_WEIGHT = {"intimacy": 12, "tenderness": 8, "one_night": 8, "lovers_begun": 10, "gift": 8,
                    "wedding": 15}
@@ -294,11 +303,11 @@ def _deed_evidence(conn, soul, beloved, today):
         cut += " AND coalesce(k.belief, '') <> 'disbelieved'"
     rows = _rows(conn, "MATCH (b:Character {id: $b})-[i:INVOLVED_IN]->(d:Deed)<-[k:KNOWS_DEED]-"
                        "(s:Character {id: $s}) WHERE d.kind IN $k AND i.role IN $roles "
-                       f"AND coalesce(d.rumour, false) = false{cut} "
-                       "RETURN d.id, d.kind, d.minute, coalesce(d.part_of, '') "
+                       f"AND coalesce(d.rumour, false) = false{cut}{_DEED_FACT_CUT} "
+                       "RETURN d.id, d.kind, d.minute, coalesce(d.part_of, ''), coalesce(d.facts, '') "
                        "ORDER BY d.minute DESC, d.id LIMIT 40",
                  {"s": soul, "b": beloved, "k": sorted(DEED_WEIGHT),
-                  "roles": ["actor", "partner", "other", "beneficiary"]})
+                  "roles": ["actor", "partner", "other", "beneficiary", "receiver"]})
     # the deeds the soul is IN with the beloved (reassurance): the soul must be in the cast, so a gift or a
     # wedding between others never fills the window
     rrows = _rows(conn, "MATCH (b:Character {id: $b})-[i:INVOLVED_IN]->(d:Deed)<-[j:INVOLVED_IN]-"
@@ -313,10 +322,15 @@ def _deed_evidence(conn, soul, beloved, today):
     rows = [r for r in rows if r[0] not in parents]
     cast = deeds.involved_bulk(conn, [r[0] for r in rows]) if rows else {}
     ev, re_ = [], []
-    for did, kind, minute, _po in rows:
+    for did, kind, minute, _po, raw_facts in rows:
         day = _ord_of_minute(minute)
         age = today - day
         if age > HORIZON_DAYS:
+            continue
+        facts = {f.strip() for f in str(raw_facts or "").split(",") if f.strip()}
+        if kind == "concealment" and not (facts & set(_JEAL_CONCEAL_FACTS)):
+            continue
+        if kind == "favour" and "tournament_favour" not in facts:
             continue
         members = cast.get(did) or []
         if any(c == soul for c, _r in members):
@@ -324,7 +338,7 @@ def _deed_evidence(conn, soul, beloved, today):
         w = DEED_WEIGHT.get(kind)
         if not w:
             continue
-        rivals = [c for c, r in members if c != beloved and r in ("actor", "partner", "other")]
+        rivals = [c for c, r in members if c != beloved and r in ("actor", "partner", "other", "receiver", "beneficiary")]
         ev.append({"source": "deed", "kind": kind, "rival": rivals[0] if rivals else "", "weight": w,
                    "day": day, "age": age, "standing": False})
     rparents = {r[3] for r in rrows if r[3]}
@@ -495,6 +509,48 @@ def rival_heats(conn, soul, *, beloved_ids=None, today=None):
     return out
 
 
+def burning_rival_heats(conn, soul_ids, *, today=None, min_heat=RIVAL_HEAT):
+    """Bounded bulk reader for rumour warfare: {soul: {rival: heat}} for living non-player
+    souls in `soul_ids` whose romantic rival heat reaches `min_heat`."""
+    ids = sorted({str(s) for s in (soul_ids or ()) if s})
+    if not ids:
+        return {}
+    if today is None:
+        today = _today_ord(conn)
+    cands = set()
+    try:
+        for (s,) in _rows(
+                conn, "MATCH (s:Character)-[:HAS_MEMORY]->(m:MemoryNode) WHERE s.id IN $ids "
+                      "AND (m.id STARTS WITH $p OR m.id STARTS WITH $p2) RETURN DISTINCT s.id",
+                {"ids": ids, "p": _SIGHT_PREFIX, "p2": _LAUNDRY_JEAL_PREFIX}):
+            cands.add(s)
+    except Exception:
+        pass
+    try:
+        min_m = (int(today) - HORIZON_DAYS) * 1440
+        for (s,) in _rows(
+                conn, "MATCH (s:Character)-[k:KNOWS_DEED]->(d:Deed) WHERE s.id IN $ids "
+                      "AND d.kind IN $k AND d.minute >= $m AND coalesce(d.rumour, false) = false "
+                      f"AND coalesce(k.via, '') <> 'saw_unknown' AND coalesce(k.via, '') <> 'told_unknown'{_DEED_FACT_CUT} "
+                      "RETURN DISTINCT s.id",
+                {"ids": ids, "k": sorted(DEED_WEIGHT), "m": min_m}):
+            cands.add(s)
+    except Exception:
+        pass
+    cands |= (_plural_household_souls(conn) & set(ids))
+    out = {}
+    for s in sorted(cands):
+        if _is_player(conn, s):
+            continue
+        bel = [b for b, _k in beloveds(conn, s)]
+        if not bel:
+            continue
+        rh = {r: hv for r, hv in rival_heats(conn, s, beloved_ids=bel, today=today).items() if hv >= min_heat}
+        if rh:
+            out[s] = rh
+    return out
+
+
 # ---------------------------------------------------------------------------
 # OUTCOMES (existing doors)
 # ---------------------------------------------------------------------------
@@ -634,7 +690,7 @@ def has_any_evidence(conn, soul):
                       "RETURN m.id ORDER BY m.id LIMIT 1",
                 {"s": soul, "p": _SIGHT_PREFIX, "p2": _LAUNDRY_JEAL_PREFIX}):
             return True
-        if _one(conn, "MATCH (s:Character {id: $s})-[:KNOWS_DEED]->(d:Deed) WHERE d.kind IN $k "
+        if _one(conn, f"MATCH (s:Character {{id: $s}})-[:KNOWS_DEED]->(d:Deed) WHERE d.kind IN $k{_DEED_FACT_CUT} "
                       "RETURN d.id ORDER BY d.id LIMIT 1", {"s": soul, "k": sorted(DEED_WEIGHT)}):
             return True
     except Exception:
@@ -691,10 +747,10 @@ def weekly_rivals(conn, day_ord):
                 conn, "MATCH (s:Character)-[k:KNOWS_DEED]->(d:Deed)<-[i:INVOLVED_IN]-(b:Character) "
                       "WHERE d.kind IN $k AND d.minute >= $m AND i.role IN $roles "
                       f"AND coalesce(d.rumour, false) = false AND coalesce(s.is_dead, false) = false "
-                      f"AND coalesce(b.is_dead, false) = false AND s.id <> b.id{cut} "
+                      f"AND coalesce(b.is_dead, false) = false AND s.id <> b.id{cut}{_DEED_FACT_CUT} "
                       "RETURN DISTINCT s.id, b.id, d.id",
                 {"k": sorted(DEED_WEIGHT), "m": min_m,
-                 "roles": ["actor", "partner", "other", "beneficiary"]})
+                 "roles": ["actor", "partner", "other", "beneficiary", "receiver"]})
             if s != pid and b in beloved_map.get(s, ())]
         if deed_hits:
             cast = deeds.involved_bulk(conn, [d for _s, _b, d in deed_hits])

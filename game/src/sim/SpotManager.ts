@@ -1,7 +1,7 @@
 import { Vector3 } from '@babylonjs/core';
 import type { BuildingAsset } from '../net/BackendAPI';
 import type { OrientedRect } from './interiorNav';
-import { propFootprint, propSurfaces, specKeyFor } from '../tiers/interiorProps';
+import { assetLook, propFootprint, propSurfaces, specKeyFor } from '../tiers/interiorProps';
 import { pointInRing } from '../world/geometry';
 
 /**
@@ -172,6 +172,9 @@ interface PropBlock {
   x: number; z: number; floorY: number;
   c: number; s: number;
   cx: number; cz: number; hw: number; hl: number;
+  radius?: number;
+  assetId?: string;
+  tag?: string;
   /** Stands out of doors on a wild host's terrain: a body's height there says
    *  nothing of its storey, so the block is never skipped by height. */
   terrain?: boolean;
@@ -378,6 +381,7 @@ export class SpotManager {
       // EVERY bulky prop blocks the floor spiral, stationed or not — a body
       // "placed free" used to be able to stand inside a crate or a table.
       const blockFp = propFootprint(specKeyFor(a.name));
+      const sc = assetLook(a).scale ?? 1;
       // Out of doors on a wild host the prop stands on the hill (PropKit
       // lifts it by the same delta): everything about it rides that height.
       const ground = this.ground;
@@ -388,7 +392,9 @@ export class SpotManager {
         this.blocks.push({
           x: a.local_x, z: a.local_y, floorY: levelY(a.z_level) + dProp,
           c: Math.cos(drawnYaw), s: Math.sin(drawnYaw),
-          cx: blockFp.cx, cz: blockFp.cz, hw: blockFp.hw, hl: blockFp.hl,
+          cx: blockFp.cx * sc, cz: blockFp.cz * sc, hw: blockFp.hw * sc, hl: blockFp.hl * sc,
+          ...(blockFp.radius !== undefined ? { radius: blockFp.radius * sc } : {}),
+          assetId: a.id,
           terrain: !!ground?.outdoor(a.local_x, a.local_y),
         });
       }
@@ -498,8 +504,8 @@ export class SpotManager {
             ? propFootprint(specKeyFor(a.name))
             : null;
           const off = !fp ? 0
-            : kind === 'light' ? fp.cz + fp.hl + 0.4
-              : fp.hl + (kind === 'warm' ? 0.55 : 0.4);
+            : (fp.radius !== undefined ? fp.radius : fp.cz + fp.hl) * sc
+              + (kind === 'warm' ? 0.55 : 0.4);
           this.stations.push({
             id: a.id,
             kind,
@@ -554,7 +560,37 @@ export class SpotManager {
    */
   private keepStandable(from: number): void {
     const g = this.ground;
-    if (!g) return;
+    if (!g) {
+      // Indoors: move obstructed stepped-off stations to a clear perimeter spot facing their anchor.
+      for (let i = from; i < this.stations.length; i++) {
+        const st = this.stations[i], an = st.anchor;
+        if (!an) continue;
+        const baseId = st.id.replace(/:[a-c]$/, '');
+        const ok = (x: number, z: number): boolean =>
+          !this.insidePropXZ(x, st.pos.y, z, 0.22, baseId) && (this.clearAt?.(x, z, st.pos.y, st.roomId) ?? true);
+        if (ok(st.pos.x, st.pos.z)) continue;
+        const ox = st.pos.x - an.pos.x, oz = st.pos.z - an.pos.z, dist = Math.hypot(ox, oz);
+        if (dist < 1e-4) continue;
+        const fx = ox / dist, fz = oz / dist, rx = Math.cos(an.yaw), rz = -Math.sin(an.yaw);
+        const own = this.blocks.find((b) => b.assetId === baseId);
+        const sideR = own ? (own.radius ?? own.hw) + 0.42 : dist;
+        const backR = own ? (own.radius ?? Math.max(0.2, own.hl - own.cz)) + 0.42 : dist;
+        const diagR = Math.max(dist, sideR);
+        const tries: [number, number][] = [
+          [an.pos.x + fx * (dist + 0.22), an.pos.z + fz * (dist + 0.22)],
+          [an.pos.x + fx * (dist + 0.45), an.pos.z + fz * (dist + 0.45)],
+          [an.pos.x + rx * sideR, an.pos.z + rz * sideR], [an.pos.x - rx * sideR, an.pos.z - rz * sideR],
+          [an.pos.x + (fx * 0.7 + rx * 0.7) * diagR, an.pos.z + (fz * 0.7 + rz * 0.7) * diagR],
+          [an.pos.x + (fx * 0.7 - rx * 0.7) * diagR, an.pos.z + (fz * 0.7 - rz * 0.7) * diagR],
+          [an.pos.x - fx * backR, an.pos.z - fz * backR],
+          [an.pos.x + rx * (sideR + 0.4), an.pos.z + rz * (sideR + 0.4)],
+          [an.pos.x - rx * (sideR + 0.4), an.pos.z - rz * (sideR + 0.4)],
+        ];
+        const hit = tries.find(([x, z]) => ok(x, z));
+        if (hit) { st.pos.x = hit[0]; st.pos.z = hit[1]; st.faceYaw = Math.atan2(an.pos.x - hit[0], an.pos.z - hit[1]); }
+      }
+      return;
+    }
     const lift = (st: Station, x: number, z: number): number =>
       g.delta(x, z, st.level) - g.delta(st.pos.x, st.pos.z, st.level);
     const free = (st: Station, x: number, z: number): boolean =>
@@ -664,8 +700,19 @@ export class SpotManager {
         x: rect.x, z: rect.z, floorY: levelY(level),
         c: Math.cos(rect.yaw), s: -Math.sin(rect.yaw),
         cx: 0, cz: 0, hw: rect.hw, hl: rect.hl,
+        ...(rect.radius !== undefined ? { radius: rect.radius } : {}),
+        ...(rect.tag ? { tag: rect.tag } : {}),
       });
     }
+  }
+
+  /** Remove all keep-out blocks added with the given `tag` (e.g. night pallets). */
+  clearKeepOuts(tag: string): void {
+    let removed = false;
+    for (let i = this.blocks.length - 1; i >= 0; i--) {
+      if (this.blocks[i].tag === tag) { this.blocks.splice(i, 1); removed = true; }
+    }
+    if (removed) { this.floorCache.clear(); this.layoutMemo.clear(); }
   }
 
   get all(): readonly Station[] {
@@ -862,7 +909,10 @@ export class SpotManager {
       const step = Math.max(FLOOR_STEP, Math.sqrt(area / FLOOR_MAX_CANDS));
       // A cell too small for the full margin still has floor: relax it
       // rather than leave the room with nowhere to stand.
-      for (const m of [shape.margin, shape.margin * 0.5, 0.12]) {
+      const passes: [number, boolean][] = this.clearAt
+        ? [[shape.margin, true], [shape.margin * 0.5, true], [0.12, true], [0.12, false]]
+        : [[shape.margin, false], [shape.margin * 0.5, false], [0.12, false]];
+      for (const [m, chk] of passes) {
         const cands: FloorCand[] = [];
         for (let x = minX + step / 2; x < maxX; x += step) {
           for (let z = minZ + step / 2; z < maxZ; z += step) {
@@ -873,6 +923,7 @@ export class SpotManager {
             const w = nearestWall(x, z, ring);
             if (w.d < m) continue;
             if (this.insidePropXZ(x, shape.y, z)) continue;
+            if (chk && this.clearAt && !this.clearAt(x, z, shape.y, shape.roomId)) continue;
             cands.push({ x, z, d: w.d, nx: w.nx, nz: w.nz });
           }
         }
@@ -890,7 +941,8 @@ export class SpotManager {
     return pointInRing(x, z, shape.ring)
       && (!this.ground || this.ground.standable(shape.roomId, x, z))
       && nearestWall(x, z, shape.ring).d >= margin
-      && !this.insidePropXZ(x, shape.y, z);
+      && !this.insidePropXZ(x, shape.y, z)
+      && (!this.clearAt || this.clearAt(x, z, shape.y, shape.roomId));
   }
 
   /**
@@ -1253,13 +1305,18 @@ export class SpotManager {
     return this.insidePropXZ(p.x, p.y, p.z, margin);
   }
 
-  private insidePropXZ(px: number, py: number, pz: number, margin = 0.25): boolean {
+  private insidePropXZ(px: number, py: number, pz: number, margin = 0.30, excludeAssetId?: string): boolean {
     for (const b of this.blocks) {
+      if (excludeAssetId && b.assetId === excludeAssetId) continue;
       if (!b.terrain && Math.abs(py - (b.floorY + 1.05)) > 1.8) continue;
       const dx = px - b.x;
       const dz = pz - b.z;
       const lx = dx * b.c - dz * b.s;
       const lz = dx * b.s + dz * b.c;
+      if (b.radius !== undefined) {
+        if (Math.hypot(lx - b.cx, lz - b.cz) < b.radius + margin) return true;
+        continue;
+      }
       if (Math.abs(lx - b.cx) < b.hw + margin && Math.abs(lz - b.cz) < b.hl + margin) {
         return true;
       }

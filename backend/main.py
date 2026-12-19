@@ -1446,6 +1446,12 @@ def chip_menu_payload(player_id):
                     out["faith_parley"]["confessors"].append({"cid": _fc, "name": _fnm})
                 if _fm == "law_amends": out["faith_parley"]["amends_targets"].append({"cid": _fc, "name": _fnm})
                 if _rv_cm and _rv_cm.can_offer_vows(conn, player_id, _fc)[0]: out["faith_parley"]["vow_targets"].append({"cid": _fc, "name": _fnm})
+            if _cf_cm and out["faith_parley"]["confessors"]:
+                _hs_fp = _cf_cm.holy_place_status(
+                    conn, character_locations.get(player_id) or "",
+                    penitent_id=player_id, priest_id=out["faith_parley"]["confessors"][0]["cid"],
+                    locations=character_locations)
+                out["faith_parley"].update(_hs_fp)
     except Exception as _fpx: print(f"[chip-menu] faith parley skipped: {_fpx}")
     out["concubine_pending"] = []
     try:
@@ -4035,6 +4041,10 @@ def _destinations_for(conn, cid, with_player=False):
                 {"id": sched})
             if nres.has_next():
                 _add(sched, nres.get_next()[0], "duty")
+        if fort:
+            _wp_rid, _wp_rname = _ie_d._officer_workplace_room(conn, fort, cid)
+            if _wp_rid and _wp_rid != room:
+                _add(_wp_rid, _wp_rname, "adjoining" if dist.get(_wp_rid) == 1 else "in this keep")
     except Exception:
         pass
 
@@ -5034,7 +5044,14 @@ def run_unified_bid_query(client, npcs, recent_history, player, conn, tally=""):
         wealth_desc = _dress_by.get(npc["id"]) or ""     # naked / arms only: no clause
         
         # Relationships: Opinion, Trust, Fear, Attraction
-        rel_plyr_str = f"Opinion: {approx_opinion(rel_player['opinion'])}, Trust: {approx_trust(rel_player['trust'])}, Fear: {approx_fear(rel_player['fear'])}, Attraction: {approx_attraction(rel_player['attraction'])}"
+        from db import feel_words as _fw_bid, prompt_hygiene as _ph_bid, virtues as _vt_bid
+        _bid_att = rel_player["attraction"]
+        _bid_att_part = ""
+        if not _ph_bid.should_hide_attraction(npc.get("age"), player.get("age")):
+            _bid_ori = _fw_bid.orientation_matches(npc.get("sexuality"), npc.get("gender"), player.get("gender"))
+            _bid_nu = (not _bid_ori) or (_bid_att >= 20 and _vt_bid._kin(conn, npc["id"], player["id"]))
+            _bid_att_part = f", Attraction: {_fw_bid.approx_attraction_nuanced(_bid_att, nuanced=_bid_nu)}"
+        rel_plyr_str = f"Opinion: {approx_opinion(rel_player['opinion'])}, Trust: {approx_trust(rel_player['trust'])}, Fear: {approx_fear(rel_player['fear'])}{_bid_att_part}"
         if (last_speaker_char["id"] != player["id"]
                 and npc["id"] != last_speaker_char["id"]):
             _spk_rels.append(
@@ -5587,16 +5604,19 @@ def _speaker_county_trouble(conn, cid):
 CONNECTION_LINE_CAP = 60
 
 
-def _body_rows_text(physique_raw, gender, age, cid, physical_traits, traits_sep):
+def _body_rows_text(physique_raw, gender, age, cid, physical_traits, traits_sep,
+                    in_romantic_hold=False):
     """A body as the server holds it (user 11-08): physique_rows' labelled rows
     on one line, then the physical traits after `traits_sep`. "" when there is
     no sheet - the caller falls back to the old appearance prose. Never raises."""
     try:
-        from db import physique as _phm
+        from db import physique as _phm, prompt_hygiene as _ph_b
         traits = list(physical_traits or [])
         rows = _phm.physique_rows(_phm.get_physique(physique_raw or ""),
                                   gender, age, cid=cid, physical_traits=traits)
         out = "; ".join(f"{r['label']} {r['value']}" for r in rows)
+        if out:
+            out = _ph_b.format_appearance(out, in_romantic_hold=in_romantic_hold)
         if out and traits:
             out += traits_sep + ", ".join(traits)
         return out
@@ -5647,7 +5667,8 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                                  formal=False, full_ids=None, heart_out=None,
                                  also_present_ids=None, outdoors=False,
                                  labels_out=None, dying_turn=False,
-                                 present_out=None):
+                                 present_out=None, interlocutor_ids=None,
+                                 scene_absent_text=""):
     """SECTION 1.x — what this soul knows of the people around them.
 
     `also_present_ids`: souls in the SPEAKER's room who are not in the talk -
@@ -5674,6 +5695,19 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
     """
     present_ids = {c["id"] for c in present_characters} | set(also_present_ids or ())
     history_lower = recent_history_transcript.lower()
+    from db import prompt_hygiene as _ph_kf
+    _il_ids = set(interlocutor_ids) if interlocutor_ids is not None else set(active_parley_members)
+    _rom_hold_partners, _rom_is_intimate = set(), False
+    try:
+        from db import idle_engine as _ie_rh
+        _sp_rh = _ie_rh.pose_of(speaker["id"])
+        if isinstance(_sp_rh, dict):
+            _rom_is_intimate = (_sp_rh.get("nature") or "") in ("intimate", "coupling")
+            if (_rom_is_intimate
+                    or (_sp_rh.get("verb") or "") in ("embrace", "kiss", "lie_beside", "be_intimate", "lie_together", "lie_with")):
+                _rom_hold_partners = set(_sp_rh.get("partners") or ())
+    except Exception:
+        pass
     
     # Track all printed edge memory IDs
     edge_ids = set()
@@ -6018,11 +6052,9 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
         # HER OWN BODY AS THE SERVER HOLDS IT (user 11-08): the labelled rows
         # the dossier UI shows (physique_rows), plus her physical traits -
         # never the creation prose, which may drift from the sheet.
+        # Own body rows are formatted lazily at print after partner ages filter
+        # `_rom_hold_partners` (so tender child embraces never unlock full measurements).
         own_body_rows = ""
-        if c_id == speaker["id"]:
-            own_body_rows = _body_rows_text(rec["physique"], rec["gender"], age,
-                                            c_id, rec.get("physical_traits"),
-                                            "\n  * Physical Traits: ")
 
         all_db_chars.append({
             "id": c_id,
@@ -6060,6 +6092,7 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
             "secret_entries": _secrets_mod.load(rec["secret"]),
             "is_noble": rec["is_noble"],
             "gender": rec["gender"],
+            "sexuality": rec.get("sexuality") or "",
             "piety": rec["piety"],
             "clothing": rec["clothing"] or "",
             "physical_description": phys_desc,
@@ -6350,6 +6383,21 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
         print(f"[facts] dress cost skipped: {_dfx}")
         _dress_facts = {}
 
+    _age_by_id = {c["id"]: c.get("age") for c in all_db_chars}
+    _spk_rec_kf = next((c for c in all_db_chars if c["id"] == speaker["id"]), None) or {}
+    _spk_sex_kf = speaker.get("gender") or _spk_rec_kf.get("gender") or ""
+    _spk_sx_kf = speaker.get("sexuality") or _spk_rec_kf.get("sexuality") or ""
+    from db import feel_words as _fw_kf
+    _spk_age_kf = _age_by_id.get(speaker["id"], speaker.get("age"))
+    if _ph_kf._is_minor_age(_spk_age_kf):
+        _rom_hold_partners = set()
+    elif _rom_hold_partners:
+        _rom_hold_partners = {
+            p for p in _rom_hold_partners
+            if (isinstance(_age_by_id.get(p), int) and not _ph_kf._is_minor_age(_age_by_id.get(p)))
+            or (_age_by_id.get(p) is None and _rom_is_intimate)
+        }
+    _scene_abs_low = str(scene_absent_text or "").lower()
     for other in _ordered_db_chars:
         # Relationships, from the batched closure — no per-pair queries.
         oid = other["id"]
@@ -6529,6 +6577,12 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                 f"  * Religion: {other['religion']}\n"
                 f"  * Voice Profile: {other['voice_profile']}\n"
             )
+            _own_app = (
+                _body_rows_text(
+                    other.get("physique_raw"), other["gender"], other.get("age"),
+                    other["id"], other.get("physical_traits"),
+                    "\n  * Physical Traits: ", in_romantic_hold=bool(_rom_hold_partners))
+                or _ph_kf.format_appearance(other["appearance"], in_romantic_hold=bool(_rom_hold_partners)))
             own_profile_str += (
                 f"- About You, {other['name']} (Your Own Profile):\n"
                 f"  * Exact Age: {other['age']} years old | Gender: {other['gender']}\n"
@@ -6536,7 +6590,7 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                 f"{_years_line}"
                 f"{_dup_own}"
                 f"  * Personality description: {other['personality_description']}\n"
-                f"  * Physical Appearance: {other.get('own_body_rows') or other['appearance']}\n"
+                f"  * Physical Appearance: {_own_app}\n"
                 # Current clothing is NOT here any more (user 11-08, KV order):
                 # it changes mid-talk, so it rides YOUR BODY RIGHT NOW
                 # (DYN_BODY_WEAR) on the volatile side.
@@ -6682,6 +6736,11 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
             # Determine if this character is absent and NOT mentioned in the recent dialogue history
             is_compact = (not is_present) and (not is_mentioned)
             
+            _hide_attr = _ph_kf.should_hide_attraction(_spk_age_kf, other.get("age"))
+            _is_imm_kin = bool(is_parent or is_child or is_sibling)
+            _spk_ori_ok = _fw_kf.orientation_matches(_spk_sx_kf, _spk_sex_kf, other.get("gender"))
+            _own_nuanced = _is_imm_kin or (not _spk_ori_ok)
+            _oth_nuanced = _is_imm_kin or (not _fw_kf.orientation_matches(other.get("sexuality"), other.get("gender"), _spk_sex_kf))
             if is_compact:
                 # Highly compressed facts list for absent characters to keep prompt context extremely tiny!
                 _age_c = (f"Age: {other['age']} years old"
@@ -6694,8 +6753,10 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                 facts.append(_soc_c)
                 if not _other_infant:
                     _att_c = spk_to_oth["attraction"]
-                    _att_txt = (f", Attraction: {_own_rel(_att_c, approx_attraction)}"
-                                if (_att_c <= -20 or _att_c >= 20) else "")
+                    _att_txt = (
+                        f", Attraction: {_ph_kf.format_own_attraction(_att_c, nuanced=_own_nuanced)}"
+                        + _ph_kf.conflicted_pull_suffix(_att_c, immediate_kin=_is_imm_kin, orientation_mismatch=not _spk_ori_ok)
+                        if (not _hide_attr and (_att_c <= -20 or _att_c >= 20)) else "")
                     facts.append(f"Your Feelings Toward Them (exact — you know your own heart): Opinion: {_own_rel(spk_to_oth['opinion'], approx_opinion)}, Trust: {_own_rel(spk_to_oth['trust'], approx_trust)}, Fear: {_own_rel(spk_to_oth['fear'], approx_fear)}{_att_txt}")
                 else:
                     facts.append("A babe in arms.")
@@ -6714,16 +6775,35 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
 
                 if not _unseen_body:
                     # The server's body rows + physical traits (user 11-08),
-                    # the creation prose only when there is no sheet.
+                    # gated to full measurements only in romantic holds (Epic 3).
+                    _in_rom_o = bool(not _hide_attr and _rom_hold_partners and oid in _rom_hold_partners)
                     _body_o = _body_rows_text(
                         other.get("physique_raw"), other["gender"], other.get("age"),
                         other["id"], other.get("physical_traits"),
-                        " | Physical Traits: ")
-                    facts.append(f"Appearance: {_body_o or other['appearance']}")
+                        " | Physical Traits: ", in_romantic_hold=_in_rom_o)
+                    facts.append(f"Appearance: {_body_o or _ph_kf.format_appearance(other['appearance'], in_romantic_hold=_in_rom_o)}")
                 if other["clothing"] and is_present and not _unseen_body:
                     facts.append(f"Clothing: {other['clothing']}")
 
-                _own_feel = f"Opinion: {_own_rel(spk_to_oth['opinion'], approx_opinion)}, Trust: {_own_rel(spk_to_oth['trust'], approx_trust)}, Fear: {_own_rel(spk_to_oth['fear'], approx_fear)}, Attraction: {_own_rel(spk_to_oth['attraction'], approx_attraction)}, Esteem: {_own_rel(spk_to_oth.get('esteem', 0), approx_esteem)}"
+                is_player_node = "Player" in (other.get("roles") or [])
+                _own_feel = (
+                    f"Opinion: {_own_rel(spk_to_oth['opinion'], approx_opinion)}, "
+                    f"Trust: {_own_rel(spk_to_oth['trust'], approx_trust)}, "
+                    f"Fear: {_own_rel(spk_to_oth['fear'], approx_fear)}"
+                    + ("" if _hide_attr else f", Attraction: {_ph_kf.format_own_attraction(spk_to_oth['attraction'], nuanced=_own_nuanced)}")
+                    + f", Esteem: {_own_rel(spk_to_oth.get('esteem', 0), approx_esteem)}"
+                    + ("" if _hide_attr else _ph_kf.conflicted_pull_suffix(spk_to_oth["attraction"], immediate_kin=_is_imm_kin, orientation_mismatch=not _spk_ori_ok))
+                )
+                _is_neut_byst = (
+                    heart_out is not None and is_present and not _other_infant
+                    and not is_player_node and oid not in _il_ids
+                    and not (full_ids and oid in full_ids)
+                    and not is_family and not is_service
+                    and not is_lover_edge and not is_rival_edge and not is_friend_edge
+                    and all(spk_to_oth.get(k, 0) == 0 for k in ("opinion", "trust", "fear", "attraction", "esteem"))
+                    and not spk_to_oth.get("reproach") and not spk_to_oth.get("admires")
+                    and all(oth_to_spk.get(k, 0) == 0 for k in ("opinion", "trust", "fear", "attraction"))
+                )
                 # THE HEART IS VOLATILE (10-05). These numbers move on any turn
                 # a feeling shifts, and here, mid-dossier, every shift threw
                 # away the cached prompt from this line on: a flirting soul
@@ -6734,6 +6814,9 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                 _heart_entry = None
                 if _other_infant:
                     facts.append("A babe in arms.")
+                elif _is_neut_byst:
+                    heart_out.append([other['name'], "", ""])
+                    facts.append("Your Feelings Toward Them: told under YOUR HEART RIGHT NOW near the end of this prompt.")
                 elif heart_out is not None and is_present:
                     _heart_entry = [other['name'], _own_feel, None]
                     heart_out.append(_heart_entry)
@@ -6761,22 +6844,22 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                         "their warmth lifts you, their disappointment wounds "
                         "you, and you are slow to think ill of them.")
 
-                # Only the REAL player has 'Player' in roles; relatives read
-                # "…(Player's Sibling)" in role_desc and must NOT be mistaken for it.
-                is_player_node = "Player" in (other.get("roles") or [])
                 # How THEY feel toward YOU — a detailed but uncertain read (a range),
                 # for anyone you can see or already know (never for the player, whose
                 # regard is unknowable and untracked).
-                if (is_present or tier >= 1) and not is_player_node and not is_dead and not _other_infant:
+                if (is_present or tier >= 1) and not is_player_node and not is_dead and not _other_infant and not _is_neut_byst:
                     _rd = f"{speaker['id']}|{other['id']}|{_read_day(conn)}"
                     # The read weighs both souls' traits (feel_words.read_of).
                     _rdt = (speaker.get("visible_traits") or (),
                             other.get("visible_traits") or ())
+                    _oth_att_fn = (
+                        (lambda v: _fw_kf.approx_attraction_nuanced(v, nuanced=True, toward_you=True))
+                        if _oth_nuanced else approx_attraction)
                     _their_read = (
                         f"Opinion: {_perceived_rel(oth_to_spk['opinion'], approx_opinion, tier, _rd + '|op', 'opinion', *_rdt)}, "
                         f"Trust: {_perceived_rel(oth_to_spk['trust'], approx_trust, tier, _rd + '|tr', 'trust', *_rdt)}, "
-                        f"Fear: {_perceived_rel(oth_to_spk['fear'], approx_fear, tier, _rd + '|fe', 'fear', *_rdt)}, "
-                        f"Attraction: {_perceived_rel(oth_to_spk['attraction'], approx_attraction, tier, _rd + '|at', 'attraction', *_rdt)}")
+                        f"Fear: {_perceived_rel(oth_to_spk['fear'], approx_fear, tier, _rd + '|fe', 'fear', *_rdt)}"
+                        + ("" if _hide_attr else f", Attraction: {_perceived_rel(oth_to_spk['attraction'], _oth_att_fn, tier, _rd + '|at', 'attraction', *_rdt)}"))
                     if _heart_entry is not None:
                         _heart_entry[2] = _their_read
                     else:
@@ -6792,6 +6875,8 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                     pass
                 _knows_vamp_deed = False
                 _vamp_deed_texts = []
+                _sealed_vamp_dids = set()
+                _vamp_unsealed = False
                 if not _unseen_body and other.get("role_desc") != "A stranger":
                     try:
                         from db import deeds as _deeds_vk
@@ -6802,7 +6887,7 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                             "WHERE d.kind = 'concealment' AND iv.role = 'actor' "
                             "RETURN d.id, coalesce(d.ref_id, ''), coalesce(d.facts, ''), "
                             "coalesce(iv.text, ''), coalesce(d.text, ''), coalesce(r.via, ''), "
-                            + ("coalesce(r.belief, '')" if _wc_vk else "''"),
+                            + ("coalesce(r.belief, ''), coalesce(r.hush_how, '')" if _wc_vk else "'', ''"),
                             {"s": speaker["id"], "o": oid})
                         while _vk_res.has_next():
                             _vkr = _vk_res.get_next()
@@ -6810,6 +6895,10 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                                 continue
                             if "vampire" in f"{_vkr[1]} {_vkr[2]} {_vkr[3]} {_vkr[4]}".lower():
                                 _knows_vamp_deed = True
+                                if str(_vkr[7] or "").strip().lower() == "seal":
+                                    _sealed_vamp_dids.add(_vkr[0])
+                                    continue
+                                _vamp_unsealed = True
                                 _vtxt = (_vkr[3] or _vkr[4] or "").strip()
                                 if _vtxt:
                                     _vamp_deed_texts.append((_vkr[0], _vtxt))
@@ -6819,6 +6908,8 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                         try:
                             from db import handshake as _hs_vk
                             _knows_vamp_deed = bool(_hs_vk.knows_vampire(conn, speaker["id"], oid))
+                            if _knows_vamp_deed:
+                                _vamp_unsealed = True
                         except Exception as _vkx2:
                             print(f"[prompt] vampire fallback knowledge read failed: {_vkx2}")
 
@@ -6891,6 +6982,7 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                         known_hidden.append("Vampire")
                         secret_discovered = True
 
+                    known_hidden = _ph_kf.filter_secret_traits(known_hidden, _spk_age_kf)
                     if known_hidden:
                         facts.append(f"Secret Traits You Know: {', '.join(known_hidden)}")
 
@@ -6933,44 +7025,47 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                              and (e.get("text") or "").strip()]
                 # A masked stranger (no name known) is never unmasked by his
                 # secret's own words.
-                if ((_sec_ents or _knows_vamp_deed) and not _unseen_body
+                if ((_sec_ents or _vamp_unsealed) and not _unseen_body
                         and other.get("role_desc") != "A stranger"):
-                    _kd_ids = set()
+                    _kd_ids, _sealed_dids = set(), set(_sealed_vamp_dids)
                     if _sec_ents:
                         try:
                             from db import deeds as _deeds_kf
                             _kd_q = ("MATCH (s:Character {id: $s})-[r:KNOWS_DEED]->(d:Deed) "
                                      "WHERE d.id IN $ids RETURN d.id, "
-                                     + ("r.belief" if _deeds_kf.has_word_cols(conn)
-                                        else "''"))
+                                     + ("r.belief, coalesce(r.hush_how, '')" if _deeds_kf.has_word_cols(conn)
+                                        else "'', ''"))
                             _kd_res = conn.execute(
                                 _kd_q, {"s": speaker["id"],
                                         "ids": [e["deed_id"] for e in _sec_ents]})
                             while _kd_res.has_next():
                                 _kd_row = _kd_res.get_next()
-                                if (_kd_row[1] or "") != "disbelieved":
+                                if str(_kd_row[2] or "").strip().lower() == "seal":
+                                    _sealed_dids.add(_kd_row[0])
+                                elif (_kd_row[1] or "") != "disbelieved":
                                     _kd_ids.add(_kd_row[0])
                         except Exception as _e_kd:
                             print(f"[prompt] secret knowledge read failed: {_e_kd}")
-                    _shown_parts = [e["text"].strip() for e in _sec_ents
-                                    if e["deed_id"] in _kd_ids]
-                    _seen_dids = {e["deed_id"] for e in _sec_ents if e["deed_id"] in _kd_ids}
-                    if _knows_vamp_deed:
+                    _sec_items = [{"deed_id": e["deed_id"], "text": e["text"].strip()}
+                                  for e in _sec_ents if e["deed_id"] in _kd_ids]
+                    _seen_dids = {e["deed_id"] for e in _sec_items}
+                    if _vamp_unsealed:
                         _added_vk = False
                         for _vdid, _vtxt in _vamp_deed_texts:
-                            if _vdid not in _seen_dids and _vtxt not in _shown_parts:
-                                _shown_parts.append(_vtxt)
+                            if _vdid not in _seen_dids:
+                                _sec_items.append({"deed_id": _vdid, "text": _vtxt})
+                                _seen_dids.add(_vdid)
                                 _added_vk = True
-                        if not _added_vk and not any("vampire" in p.lower() or "blood" in p.lower() for p in _shown_parts):
+                        if not _added_vk and not any("vampire" in p["text"].lower() or "blood" in p["text"].lower() for p in _sec_items):
                             for _ve in (other.get("secret_entries") or []):
                                 if isinstance(_ve, dict) and str(_ve.get("kind") or "").lower() == "vampire" and (_ve.get("text") or "").strip():
-                                    _shown_parts.append(_ve["text"].strip())
+                                    _sec_items.append({"deed_id": _ve.get("deed_id") or "", "text": _ve["text"].strip()})
                                     _added_vk = True
                                     break
-                        if not _added_vk and not any("vampire" in p.lower() or "blood" in p.lower() for p in _shown_parts):
+                        if not _added_vk and not any("vampire" in p["text"].lower() or "blood" in p["text"].lower() for p in _sec_items):
                             from db import vampire as _vamp_stxt
-                            _shown_parts.append(_vamp_stxt.VAMPIRE_SECRET_TEXT)
-                    _shown_kf = "; ".join(_shown_parts)
+                            _sec_items.append({"deed_id": "", "text": _vamp_stxt.VAMPIRE_SECRET_TEXT})
+                    _shown_kf = _ph_kf.format_other_secret(other["name"], _sec_items, sealed_dids=_sealed_dids)
                     if _shown_kf:
                         facts.append(f"Scandalous Secret You Know: {_shown_kf}")
                 
@@ -7043,9 +7138,12 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
             else:
                 # Absent dossiers are collected, not concatenated: a cap
                 # keeps a nineteen-strong shadow network (or any big cast)
-                # from flooding the slot. Family/lovers/rivals outrank
-                # merely-mentioned names.
-                absent_blocks.append((0 if is_on_mind else 1, char_block,
+                # from flooding the slot. Scene-tied/named souls lead, then family/bonds.
+                _tied_abs = bool(
+                    (full_ids and oid in full_ids)
+                    or (_scene_abs_low and not _is_masked and len(first_name_clean) >= 3
+                        and re.search(rf"\b{re.escape(first_name_clean)}\b", _scene_abs_low)))
+                absent_blocks.append((-1 if _tied_abs else (0 if is_on_mind else 1), char_block,
                                       f"  * {other['name']}: {other['role_desc']}"
                                       + (" — dead" if is_dead else ""),
                                       block_mem_ids))
@@ -7086,7 +7184,9 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
                     # Feeling alone, no bond edge: said as a feeling.
                     if spk_to_oth["opinion"] >= 80: connection = "Dear to you"
                     elif spk_to_oth["opinion"] <= -80: connection = "Someone you loathe"
-                    elif spk_to_oth["attraction"] >= 60: connection = "Secret Crush"
+                    elif not _ph_kf.should_hide_attraction(_spk_age_kf, other.get("age")) and spk_to_oth["attraction"] >= 60:
+                        _sc_nu = bool(is_parent or is_child or is_sibling) or (not _fw_kf.orientation_matches(_spk_sx_kf, _spk_sex_kf, other.get("gender")))
+                        connection = _ph_kf.attraction_connection_label(nuanced=_sc_nu)
                     elif spk_to_oth["opinion"] >= 40: connection = "Friend"
                     elif spk_to_oth["opinion"] <= -40: connection = "Someone you dislike"
             _keep_conn_ctx = (
@@ -7223,12 +7323,15 @@ def get_known_facts_about_others(conn, speaker, present_characters, recent_histo
             (ddp.DYN_PRESENT_FOLK_OPEN_HEADER if outdoors else ddp.DYN_KF_MASKED_HEADER) + "\n"
             + "\n".join(masked_present) + "\n"
             "  " + ddp.DYN_KF_MASKED_FOOTER + "\n\n")
-    # Absent dossiers: at most absent_detail_cap full blocks (kin and
-    # grudges first); the overflow shrinks to one summary line each.
-    absent_blocks.sort(key=lambda t: t[0])
-    kept_absent = absent_blocks[:absent_detail_cap]
+    # Absent dossiers: preserve scene-tied souls plus up to absent_detail_cap
+    # non-tied blocks (kin and grudges first); overflow shrinks to 1 line each.
+    absent_blocks.sort(key=lambda t: (t[0], t[2]))
+    _tied_a = [b for b in absent_blocks if b[0] < 0]
+    _other_a = [b for b in absent_blocks if b[0] >= 0]
+    kept_absent = _tied_a + _other_a[:absent_detail_cap]
+    _kept_a_ids = {id(b) for b in kept_absent}
     absent_facts_str = "".join(b[1] for b in kept_absent)
-    for _prio, _blk, _line, _mids in absent_blocks[absent_detail_cap:]:
+    for _prio, _blk, _line, _mids in [b for b in absent_blocks if id(b) not in _kept_a_ids]:
         # A STRANGER IS NOT AN ACQUAINTANCE. The overflow line is the only
         # thing that ever put "* A noble lady: A stranger" into SECTION 4 (a
         # section headed ACQUAINTANCES AND PEOPLE YOU HAVE MET), and with the
@@ -7388,63 +7491,14 @@ def letter_dossier(conn, writer_cid, reader_cid):
 # db/soul.voice_from_dice, written once into the soul sheet.
 
 
-def get_mention_dossiers(conn, speaker, transcript, exclude_ids):
-    """RAG-on-mention (volatile). Scans the recent transcript for any ABSENT
-    person named by first name or role who is NOT already in the speaker's
-    stable knowledge block (exclude_ids = everyone present, who is covered
-    there), and returns a short recall line for each — what the speaker truly
-    knows of them, or an honest "heard-of but do not know" so the model does
-    not invent facts. Rides in the per-turn user message so the stable system
-    prefix never moves. Bounded to one cheap cast query + a HAS_MET set.
-    """
-    if not (transcript or "").strip():
-        return ""
-    hist = transcript.lower()
-    try:
-        met = _batch_id_set(
-            conn, "MATCH (a:Character {id:$id})-[:HAS_MET]-(b:Character) RETURN b.id",
-            {"id": speaker["id"]})
-    except Exception:
-        met = set()
-    seen = set(exclude_ids) | {speaker["id"]}
-    out = []
-    try:
-        res = conn.execute(
-            "MATCH (c:Character) WHERE coalesce(c.is_placeholder,false)=false "
-            "AND coalesce(c.is_dead,false)=false RETURN c.id, c.name, c.roles")
-    except Exception:
-        return ""
-    while res.has_next():
-        cid, name, roles = res.get_next()
-        if cid in seen or not name:
-            continue
-        roles = [r for r in (roles or []) if r not in ("Shadow", "Player", "Liege")]
-        first = name.split()[0].lower()
-        cands = [m for m in ([first] + [r.lower() for r in roles]) if m and len(m) >= 3]
-        if not any(re.search(rf"\b{re.escape(m)}\b", hist) for m in cands):
-            continue
-        seen.add(cid)
-        role_label = _station_role(roles, "a commoner", conn=conn, cid=cid)
-        if cid in met:
-            try:
-                rel = get_relations(conn, speaker["id"], cid)
-                out.append("  " + ddp.fill(
-                    ddp.DYN_MENTION_KNOWN, name=name, role=role_label,
-                    opinion=approx_opinion(rel['opinion']),
-                    trust=approx_trust(rel['trust']),
-                    fear=approx_fear(rel['fear'])))
-            except Exception:
-                out.append("  " + ddp.fill(
-                    ddp.DYN_MENTION_KNOWN_BARE, name=name, role=role_label))
-        else:
-            out.append("  " + ddp.fill(
-                ddp.DYN_MENTION_HEARD, name=name, role=role_label))
-        if len(out) >= 6:
-            break
-    if not out:
-        return ""
-    return (ddp.DYN_MENTION_HEADER + "\n"
-            + "\n".join(out) + "\n\n")
+def get_mention_dossiers(conn, speaker, transcript, exclude_ids, *, now_min=None):
+    """RAG-on-mention (volatile): delegates to db.name_mentions.get_mention_dossiers."""
+    from db import name_mentions as _nm_md
+    return _nm_md.get_mention_dossiers(
+        conn, speaker, transcript, exclude_ids,
+        get_relations=get_relations, approx_opinion=approx_opinion,
+        approx_trust=approx_trust, approx_fear=approx_fear,
+        now_min=now_min, limit=6)
 
 
 # THE PER-TURN ATTEMPT REFEREE IS RETIRED (deed channel A3, the user's
@@ -7487,13 +7541,13 @@ _ADULT_BLOCK_RE = re.compile(r"<(professional_legality|adult_mode)>.*?</\1>\s*",
 _ADULT_MODE_ONLY_RE = re.compile(r"<adult_mode>.*?</adult_mode>\s*", re.S)
 
 
-def _rules_for_speaker(rules, age):
-    from db.ages import ROMANCE_MIN
-    if isinstance(age, int) and not isinstance(age, bool) and age < ROMANCE_MIN:
-        return _ADULT_BLOCK_RE.sub("", rules)
-    if read_intimacy_setting() == "fade":
-        return _ADULT_MODE_ONLY_RE.sub("", rules)
-    return rules
+def _rules_for_speaker(rules, age, other_ages=()):
+    from db import prompt_hygiene as _ph_r
+    ages = list(age) if isinstance(age, (list, tuple, set)) else [age]
+    if other_ages:
+        ages.extend(other_ages)
+    return _ph_r.strip_rules_for_participants(
+        rules, ages, fade_mode=(read_intimacy_setting() == "fade"))
 # The dynamic sections' fixed wording (templates + fill), read through the module
 # (ddp.DYN_X at the point of use) so an edit saved by the prompt editor is live.
 import dialogue_dynamic_prompts as ddp
@@ -8152,6 +8206,14 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
                                                     hist)
         except Exception as _dhx:
             print(f"[door-parley] transcript view skipped: {_dhx}")
+    from db import prompt_hygiene as _ph_hist
+    _older_turns, _ = _ph_hist.split_conv_history(hist, npc, own_turns=3, min_lines=3, max_lines=10)
+    older_history_str = (
+        _when.render_transcript(
+            _older_turns, now=_now_hist,
+            reader=npc.get("name") or None,
+            reader_id=npc.get("id") or None)
+        if _older_turns else "")
     history_str = _when.render_transcript(
         hist, now=_now_hist,
         reader=npc.get("name") or None,
@@ -8197,6 +8259,18 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         for _c in all_chars:
             if "Player" in (_c.get("roles") or []):
                 _full_ids.add(_c["id"])
+    elif lane != "player" and sess is not None:
+        _rc_s = getattr(sess, "recruit_ctx", None) or {}
+        _qc_s = getattr(sess, "question_ctx", None) or {}
+        _bm_s = getattr(sess, "blackmail_put", None) or {}
+        for _sid_s in (
+            (_rc_s.get("plot") or {}).get("target_id") if isinstance(_rc_s, dict) else None,
+            _rc_s.get("target_id") if isinstance(_rc_s, dict) else None,
+            _qc_s.get("accused_id") if isinstance(_qc_s, dict) else None,
+            _bm_s.get("target_id") if isinstance(_bm_s, dict) else None,
+        ):
+            if _sid_s:
+                _full_ids.add(str(_sid_s))
     _heart = []
     # The door partner's own room: whoever stands in it with her is present
     # TO HER, though not in the talk (see also_present_ids).
@@ -8213,13 +8287,17 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         conn, character_locations.get(npc["id"])))
     _present_labels = {}
     _kf_present_box = []
+    _il_kf = set(sess.members if sess is not None else active_parley_members)
     known_facts, edge_ids = get_known_facts_about_others(
         _read_conn(), npc, all_chars, "",
         present_detail_cap=(4 if _formal else 10),
+        absent_detail_cap=(2 if (lane != "player" and not _formal) else 6),
         formal=_formal, full_ids=(_full_ids or None), heart_out=_heart,
         also_present_ids=_door_mates, outdoors=_open_street_pre,
         labels_out=_present_labels, dying_turn=dying_turn,
-        present_out=_kf_present_box)
+        present_out=_kf_present_box, interlocutor_ids=_il_kf,
+        scene_absent_text=((history_plain + "\n" + str(system_extra or ""))
+                           if (lane != "player" and not _formal) else ""))
     present_facts_volatile = "".join(_kf_present_box)
     word_line = ""
     _word_self_line = ""    # its A WORD YOU GAVE YOURSELF part (the road drops it)
@@ -8272,11 +8350,11 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
             # pre-loaded with the keep's news to recite at the player: the
             # gossip engine is shut (user rule, 2026-09-03). What a soul
             # knows, they learned by being there or being told in a scene.
-        recent_chat = drama_engine.exchange_for_entry(
-            conn, npc_drama_fort, npc_room, now_min) if npc_drama_fort else None
-        if recent_chat and npc["id"] in (recent_chat["a_id"], recent_chat["b_id"]):
+        from db import npc_scene as _ns_int
+        _int_line = _ns_int.was_interrupted_for(npc["id"], npc_room, now_min, sess=sess)
+        if _int_line:
             continuity_section = ddp.fill(
-                ddp.DYN_MOMENTS_AGO, line=recent_chat['lines'][0]) + "\n\n"
+                ddp.DYN_MOMENTS_AGO, line=_int_line) + "\n\n"
     except Exception as _dx:
         print(f"[dialogue] drama context skipped: {_dx}")
 
@@ -8564,8 +8642,8 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
                 {"id": f"mem_state_{npc['id']}"})
             if _srow_w.has_next():
                 _sr_w = _srow_w.get_next()
-                # Current business older than 6 game hours (or unstamped) ages out.
-                if not _ie_w.state_is_stale(_sr_w[1], _sr_w[2], _now_w):
+                # Current business older than 6 game hours (or unstamped/cleared) ages out.
+                if not _ie_w.state_is_stale(_sr_w[1], _sr_w[2], _now_w, cid=npc["id"]):
                     _state_w = (_sr_w[0] or "").strip() or None
         except Exception:
             _state_w = None
@@ -9634,16 +9712,17 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
     # audit's finding, his own standing ask. Facts, never speech.
     try:
         from db import finance_facts as _chest_facts
-        _clines = _chest_facts.chest_facts(conn, npc["id"],
-                                           character_locations.get(npc["id"]),
-                                           formal_council=_formal)
+        _hdr, _clines = _chest_facts.officer_portfolio(
+            conn, npc["id"], character_locations.get(npc["id"]),
+            formal_council=_formal)
         if not _clines:
             # A town's head knows what he brought to the keep at the last account day, and
             # whether he was robbed of any on the road (db/render_ride.py). Facts, never speech.
             from db import render_ride as _render_ride
             _clines = _render_ride.reeve_lines(conn, npc["id"])
+            _hdr = ddp.DYN_SHOP_CHEST_HEADER
         if _clines:
-            shop_section += (ddp.DYN_SHOP_CHEST_HEADER + "\n"
+            shop_section += ((_hdr or ddp.DYN_SHOP_CHEST_HEADER) + "\n"
                              + "".join(f"  * {l}\n" for l in _clines) + "\n")
     except Exception:
         pass
@@ -9804,8 +9883,15 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
     # motion. Both variants are module constants, and `formal` cannot change
     # mid-conversation, so whichever a scene picks stays byte-identical for the
     # whole of it — the cached prefix is untouched.
+    _part_ids = set(_members or ())
+    if _part_ids and lane == "player" and _pl is not None:
+        _part_ids.add(_pl["id"])
+    _part_ages = [npc.get("age")] + [
+        c.get("age") for c in (all_chars or ())
+        if c.get("id") != npc.get("id") and (not _part_ids or c.get("id") in _part_ids)
+    ]
     _rules = _rules_for_speaker(
-        DLG_STATIC_RULES_FORMAL if _formal else DLG_STATIC_RULES, npc.get("age"))
+        DLG_STATIC_RULES_FORMAL if _formal else DLG_STATIC_RULES, _part_ages)
     _schema = DLG_STATIC_SCHEMA_FORMAL if _formal else DLG_STATIC_SCHEMA
     if _heart_key_on():
         # A model flagged `heart_key` (the small E4B) reads one more line of
@@ -9815,7 +9901,7 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         import dialogue_prompts as _dp_hk
         _schema = _dp_hk.with_heart_key(_schema)
     system_prompt = (DLG_STATIC_CRITICAL + _rules + _schema + _identity
-                     + (system_extra or "") + _knowledge)
+                     + _ph_hist.join_system_extra(system_extra, _knowledge))
 
     # --- VOLATILE user message: only what changes this turn. ---
     joiner_note = ""
@@ -9832,6 +9918,7 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
     # this is that soul's first prompt, so 0 here means "not yet spoken".
     # [PLACEHOLDER WORDING — Claude owns the label text of this line.]
     entry_reason_note = ""
+    _why_er = None
     try:
         _ts_er = sess.turns_since if sess is not None else turns_since_last_speech
         _why_er = (_bite_entry_reason(npc["id"])
@@ -9868,7 +9955,8 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
     # in the volatile turn, so the stable knowledge block above never shifts.
     try:
         mention_rag = get_mention_dossiers(
-            conn, npc, history_plain, {c["id"] for c in all_chars})
+            conn, npc, history_plain, {c["id"] for c in all_chars},
+            now_min=_now_hist)
     except Exception as _mrx:
         print(f"[dialogue] mention RAG skipped: {_mrx}")
         mention_rag = ""
@@ -9957,6 +10045,7 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
     # your exact feelings toward each soul in the room with your read of
     # theirs — everything here moves turn by turn, so it rides after the
     # transcript and the cached prefix above stays byte-identical.
+    _neut_heart = [_hn for _hn, _ho, _ht in _heart if not _ho]
     heart_block = (
         ddp.DYN_HEART_HEADER + "\n"
         "  " + ddp.fill(
@@ -9972,7 +10061,9 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
             "  " + ddp.fill(ddp.DYN_HEART_TOWARD, name=_hn, opinion=_ho) + "\n"
             + ("    " + ddp.fill(ddp.DYN_HEART_THEIR, read=_ht) + "\n"
                if _ht else "")
-            for _hn, _ho, _ht in _heart)
+            for _hn, _ho, _ht in _heart if _ho)
+        + (f"  Toward {', '.join(_neut_heart)}: neutral across opinion, trust, fear, and esteem (no strong regard either way).\n"
+           if _neut_heart else "")
         + "\n")
 
     # The soul's remaining turn-lines (volatile): the unravelling tell for the
@@ -9989,8 +10080,25 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         except Exception:
             _heat_v = None
         if not dying_turn:
+            _af_ez = False
+            if lane == "player":
+                try:
+                    import fight_api as _fa_ez
+                    from db import drama_engine as _de_ez
+                    _af_ez = bool(_fa_ez.talk_after_fight_record(npc["id"], int(_de_ez.now_abs(conn))))
+                except Exception:
+                    _af_ez = False
+            _sum_ez = bool(_why_er and any(w in str(_why_er).lower() for w in ("sent for", "called before", "summon")))
+            _conf_ez = ((_deed_menu or {}).get("confession_pending")
+                        or (globals().get("parley_confession_pending") if lane == "player" else None))
+            _sup_ez = _ph_hist.should_suppress_soul_ease(
+                mood=_cur_mood, after_fight=_af_ez,
+                outcome_directive=outcome_directive, order_proposal=order_proposal,
+                confession_pending=_conf_ez, summoned=_sum_ez,
+                entry_reason=_why_er, recent_history=hist)
             soul_turn_lines += _soul_v.strain_line(_soul_sheet, npc.get("stress"),
-                                                   mood=_cur_mood, heat=_heat_v)
+                                                   mood=_cur_mood, heat=_heat_v,
+                                                   suppress_ease=_sup_ez)
         try:
             # JEALOUSY J2: "how jealous of whom" - her own heat, from what she saw or heard (volatile side;
             # "" while the line's text is the empty PROMPT (Opus) placeholder in db/jealousy_heat.py).
@@ -10010,8 +10118,6 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         _pl_aud = next((c for c in all_chars
                         if "Player" in (c.get("roles") or [])), None)
         if _pl_aud is not None and _pl_aud["id"] != npc["id"]:
-            _aud_n = sum(1 for c in all_chars
-                         if c["id"] not in (npc["id"], _pl_aud["id"]))
             _aud_trust = None
             try:
                 _trr = conn.execute(
@@ -10030,19 +10136,33 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
                     _aud_name = "the one before you"
             except Exception:
                 pass
-            soul_turn_lines += _soul_v.audience_line(
-                _soul_sheet, npc, _aud_n, _aud_trust, _aud_name)
+            from db import name_mentions as _nm_aud
+            _aud_room = character_locations.get(npc["id"]) or ""
+            soul_turn_lines += _nm_aud.watching_line(
+                conn, _soul_sheet, npc, _aud_room, _pl_aud["id"], _aud_name, _aud_trust,
+                all_chars=all_chars, character_locations=character_locations,
+                ear_ids=_ear_ids_in(_aud_room),
+                sneak_hidden=lambda _c: _sneak_hidden(npc["id"], _c),
+                beyond_shut_door=_beyond_shut_door)
+        if not dying_turn:
+            try:
+                from db import affect as _aff_lw, confession as _cf_lw, pilgrimage_vows as _pv_lw
+                _pcue = _pv_lw.pilgrim_badge_cue(conn, npc["id"], _pl_aud["id"], target_name=_aud_name) if (_pl_aud is not None and _pl_aud["id"] != npc["id"]) else ""
+                for _lc in [c for c in (_aff_lw.recent_break_cue(conn, npc["id"]), _cf_lw.fasting_prompt_cue(conn, npc["id"]), _pcue) if c][:2]:
+                    soul_turn_lines += _lc + "\n"
+            except Exception as _lwx: print(f"[dialogue] living-world cues skipped: {_lwx}")
         if soul_turn_lines:
             soul_turn_lines += "\n"
     except Exception as _stx:
         print(f"[dialogue] soul turn-lines skipped: {_stx}")
 
-    # Whisper is a STICKY state — the NPC's OWN voice, told to the model each turn
+    # Whisper is per-speaker — the NPC's OWN voice, told to the model each turn
     # (volatile side). The player's voice is separate; it is noted only so the NPC
     # MAY choose to match, never as a compulsion. Both are THIS conversation's
     # states, never another's (two heads bent low in the solar do not lower the
     # voice of a scene across the keep).
-    _whispering = sess.whispering if sess is not None else is_whispering
+    _whispering = (sess.voice_of(npc["id"]) if (sess is not None and hasattr(sess, "voice_of"))
+                   else (sess.whispering if sess is not None else is_whispering))
     _pl_whisper = (sess.player_whispering if sess is not None
                    else player_whispering)
     whisper_line = (
@@ -10198,17 +10318,21 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         # screen cannot name different furniture — or different halves of
         # the same bed. write=False: a prompt build must never mutate the
         # world.
+        _prox_b, _now_b = {}, None
         try:
             from db import body_truth as _bt_b
             from db import drama_engine as _de_b
+            _now_b = _de_b.now_abs(conn)
             _truth_b, _bound_b = _bt_b.resolve_room(
                 conn, _room_b,
                 [c["id"] for c in all_chars] + [m["cid"] for m in _masked_b],
-                _de_b.now_abs(conn), stances=_stances_b, poses=_poses_b,
+                _now_b, stances=_stances_b, poses=_poses_b,
                 activity_of=_acts_b, schedule_activity=_sched_act_b,
                 objects=_objs_b, write=False,
                 player_ids=[c["id"] for c in all_chars
-                            if "Player" in (c.get("roles") or [])])
+                            if "Player" in (c.get("roles") or [])],
+                speaker_id=npc["id"], compact_others=True)
+            _prox_b = _bt_b.proximity_cues(_truth_b, npc["id"]) if isinstance(_truth_b, dict) else {}
         except Exception as _btx:
             print(f"[dialogue] body truth skipped: {_btx}")
 
@@ -10572,23 +10696,32 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
                         _ms_b = _ms_mod.sight(mood_for(_oc_b, _now_b_mood))
                 except Exception:
                     _ms_b = ""
+            _px_b = _prox_b.get(_oc_b["id"]) or ""
             _olines_b.append(f"{_nm_b}{'' if _oc_masked_b else _att_tag.get(_oc_b['id'], '')}: "
                              f"{_ob_b['phrase']}{_ow_b}"
                              f"{', ' + _ms_b if _ms_b else ''}"
-                             f"{_bare_b.get(_oc_b['id'], '')}")
+                             f"{_bare_b.get(_oc_b['id'], '')}"
+                             f"{f' ({_px_b})' if _px_b else ''}")
         # The household staff standing right there. They carry no sheet yet
         # (LOD placeholders), so no dossier names them above — but they are
         # BODIES in the room, the player can see every one of them, and a
         # soul asked who is present must not answer "no one" over their
         # heads. Descriptor and duty only; that is all an eye gets.
         try:
-            _olines_b.extend(_mp_b.body_phrases(_masked_b, _objs_b,
-                                                bound=_bound_b))
+            _olines_b.extend(_po.compact_meal_phrase(s) for s in _mp_b.body_phrases(
+                _masked_b, _objs_b, bound=_bound_b))
         except Exception as _mbx:
             print(f"[dialogue] masked bodies skipped: {_mbx}")
         if _olines_b:
             body_block += ddp.fill(
                 ddp.DYN_BODIES_AROUND, bodies="; ".join(_olines_b)) + "\n"
+        try:
+            from db import body_truth as _bt_mh
+            _meal_hdr = _bt_mh.room_meal_header(conn, _room_b, _truth_b, now_min=_now_b)
+            if _meal_hdr:
+                body_block += _meal_hdr + "\n"
+        except Exception:
+            pass
         # RECOGNITION (clothes-values phase 3, review decision 5): a soul
         # here wearing a DISTINCTIVE garment this speaker owns, or one taken
         # from them — named as the speaker knows them, never a hidden
@@ -11770,7 +11903,8 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
             _since.append(str(_t[1]))
             if len(_since) >= 4:
                 break
-        _taste_line = _soul_mod.taste_cue(_soul_sheet, _since + [act_note or ""])
+        from db import name_mentions as _nm_tc
+        _taste_line = _nm_tc.taste_cue(_soul_sheet, _since + [act_note or ""])
     except Exception as _tc_exc:
         print(f"[dialogue] taste cue skipped: {_tc_exc}")
     # LETTERS ARE A VERY SLOW CONVERSATION (user, 2026-11-03): the letters
@@ -11995,9 +12129,9 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
             _conscience_tail = ""
 
     user_prompt = (
-        ((ddp.fill(ddp.DYN_CONV_SO_FAR, history=history_str) + "\n")
-         if history_str.strip()
-         else ddp.DYN_CONV_NOT_BEGUN + "\n")
+        ((ddp.fill(ddp.DYN_CONV_SO_FAR, history=older_history_str) + "\n")
+         if older_history_str.strip()
+         else ("" if hist else ddp.DYN_CONV_NOT_BEGUN + "\n"))
         + tally_line
         + time_line
         + body_block
@@ -12207,28 +12341,20 @@ def run_dialogue_generation(client, npc, recent_history, conn, all_chars,
         _est_tokens = _est(system_prompt, user_prompt)
     # Last resort: shed the OLDEST history in chunk strides (mirrors the
     # chunked window above, so the surviving block stays prefix-stable).
-    while (_est_tokens > _prompt_budget and history_str
-           and history_str.count("\n") > HIST_CHUNK):
-        _h_lines = history_str.splitlines(keepends=True)
+    while (_est_tokens > _prompt_budget and older_history_str
+           and older_history_str.count("\n") > HIST_CHUNK):
+        _h_lines = older_history_str.splitlines(keepends=True)
         _new_hist = "".join(_h_lines[HIST_CHUNK:])
-        user_prompt = user_prompt.replace(history_str, _new_hist, 1)
-        history_str = _new_hist
+        user_prompt = user_prompt.replace(older_history_str, _new_hist, 1)
+        older_history_str = _new_hist
         _est_tokens = _est(system_prompt, user_prompt)
         print(f"[dialogue] history chunk shed (~{_est_tokens} tokens)")
 
-    # THE FLOOR UNDER THE LADDER. Every rung above stops at a threshold — the
-    # history shed halts while HIST_CHUNK lines remain, so a table of ten with
-    # a long sitting behind it could exhaust the whole ladder and still be over
-    # budget. Past that point llama truncates, the JSON comes back unclosed,
-    # and the parse falls through to FALLBACK_SPEECH: "I cannot find my words",
-    # which is what a ten-seat council said. Better a short memory than no
-    # voice — keep the last handful of lines and say plainly that the rest was
-    # set aside.
-    if _est_tokens > _prompt_budget and history_str.count("\n") > 4:
-        _tail = "".join(history_str.splitlines(keepends=True)[-4:])
+    if _est_tokens > _prompt_budget and older_history_str.count("\n") > 4:
+        _tail = "".join(older_history_str.splitlines(keepends=True)[-4:])
         _floor = ddp.DYN_SHED_HISTORY + "\n" + _tail
-        user_prompt = user_prompt.replace(history_str, _floor, 1)
-        history_str = _floor
+        user_prompt = user_prompt.replace(older_history_str, _floor, 1)
+        older_history_str = _floor
         _est_tokens = _est(system_prompt, user_prompt)
         print(f"[dialogue] transcript cut to its tail (~{_est_tokens} tokens)")
 
@@ -12954,8 +13080,10 @@ def set_mood(cid, mood, now_abs, source="dialogue"):
     # MOOD_HOLD_MIN, or make the hold guard only an EARNED mood (affect.feel)
     # and let one spoken mood follow another freely.
     if source == "dialogue":
+        from db import prompt_hygiene as _ph_md
         last = character_mood_at.get(cid)
-        if last is not None and 0 <= (int(now_abs) - int(last)) < MOOD_HOLD_MIN:
+        if (last is not None and 0 <= (int(now_abs) - int(last)) < MOOD_HOLD_MIN
+                and not _ph_md.mood_change_bypasses_hold(character_moods.get(cid), mood)):
             character_mood_pending[cid] = mood
             return False
     character_moods[cid] = mood
@@ -17094,8 +17222,15 @@ def write_scene_stm(cid, witnessed_turns, present_ids=(), own=False):
                         {"mid": stm_id, "lid": _loc_o})
             except Exception:
                 pass
-        # Whom it was WITH, so the edge-memory lane can find it by person.
-        for other_id in {p for p in present_ids if p and p != cid}:
+        # Whom it was WITH: actual speakers only (never silent room bystanders);
+        # own=True already carries explicit talk partners with masked names.
+        if own:
+            _about_stm = {p for p in present_ids if p and p != cid}
+        else:
+            import parley_turn as _pt_stm
+            _about_stm = {p for p in _pt_stm.speaker_ids_from_turns(
+                conn, witnessed_turns, candidate_ids=present_ids) if p and p != cid}
+        for other_id in _about_stm:
             try:
                 conn.execute(
                     "MATCH (m:MemoryNode {id: $mid}), (t:Character {id: $tid}) "
@@ -17238,15 +17373,10 @@ def _build_memory_bonds_and_regard(conn, observer_cid, target_cid):
     """Fetch formal kinship/bonds and regard scores between two characters."""
     bonds = []
     try:
-        from db import drama_engine as _de
-        if _de._one(conn, "MATCH (a:Character {id: $a})-[:MARRIED_TO]-(b:Character {id: $b}) RETURN 1", {"a": observer_cid, "b": target_cid}):
-            bonds.append("spouse")
-        if _de._one(conn, "MATCH (a:Character {id: $a})-[:IS_PARENT_OF]->(b:Character {id: $b}) RETURN 1", {"a": observer_cid, "b": target_cid}):
-            bonds.append("parent")
-        if _de._one(conn, "MATCH (a:Character {id: $a})<-[:IS_PARENT_OF]-(b:Character {id: $b}) RETURN 1", {"a": observer_cid, "b": target_cid}):
-            bonds.append("child")
-        if _de._one(conn, "MATCH (a:Character {id: $a})<-[:IS_PARENT_OF]-(:Character)-[:IS_PARENT_OF]->(b:Character {id: $b}) RETURN 1", {"a": observer_cid, "b": target_cid}):
-            bonds.append("sibling")
+        import parley_turn as _pt_kin
+        _k_mem = _pt_kin.build_memory_kinship_clause(conn, observer_cid, target_cid)
+        if _k_mem:
+            bonds.append(_k_mem)
     except Exception:
         pass
     try:
@@ -17369,6 +17499,7 @@ def generate_single_character_memory(cid, name, personality, witnessed_turns,
     # recognize the player remembers "a man in plum-dyed wool", not "Duke
     # Angus" (name_knowledge.witness_view_of_turns; recognizing witnesses
     # keep the true name untouched).
+    _raw_turns_mem = witnessed_turns
     witnessed_turns = _witness_view(cid, witnessed_turns)
 
     # 1. Format witnessed turns
@@ -17523,17 +17654,10 @@ def generate_single_character_memory(cid, name, personality, witnessed_turns,
                 {"cid": cid, "mid": mid}
             )
 
-            # Link ABOUT_CHARACTER to other characters present in the witnessed turns
-            seen_char_ids = set()
-            for speaker, _ in witnessed_turns:
-                c_res = conn.execute("MATCH (c:Character) WHERE c.name = $name RETURN c.id", {"name": speaker})
-                if c_res.has_next():
-                    seen_char_ids.add(c_res.get_next()[0])
-
-            for pid in present_ids:
-                seen_char_ids.add(pid)
-
-            for other_id in seen_char_ids:
+            # Link ABOUT_CHARACTER to actual speakers only (never silent room bystanders)
+            import parley_turn as _pt_ltm
+            for other_id in _pt_ltm.speaker_ids_from_turns(
+                    conn, _raw_turns_mem, candidate_ids=present_ids):
                 if other_id != cid:
                     conn.execute(
                         "MATCH (m:MemoryNode {id: $mid}), (t:Character {id: $tid}) CREATE (m)-[:ABOUT_CHARACTER]->(t)",
@@ -23877,6 +24001,23 @@ def council_convene(req: CouncilConvene | None = None):
             _brief = _pr_cv.council_briefing(conn, pid, [m["cid"] for m in present if m.get("cid")])
         except Exception as _brx:
             print(f"[council] poi_reports briefing skipped: {_brx}")
+        _tbl_brief = None
+        try:
+            from db import council_briefing as _cb_cv, council_inspections as _ci_cv, finance_engine as _fe_cv
+            _day_cv = de_c.date_of_abs(now_min).toordinal()
+            _off_acts = _ci_cv.recent_office_actions(
+                _fe_cv._load_state(conn), since_day=_day_cv - _cb_cv.REPORT_PERIOD_DAYS)
+            _table_members = [m for m in seated if m.get("cid") and m["cid"] not in _barred_ids]
+            _tbl_brief = _cb_cv.build_table_briefing(
+                conn, pid, fort, _day_cv, _table_members, office_actions=_off_acts)
+            _tb_dig = str((_tbl_brief or {}).get("digest") or "").strip()
+            if (_tbl_brief or {}).get("is_report_sitting"):
+                _p_dig = str(_brief.get("digest") or "").strip()
+                _merged_dig = (f"{_tb_dig} {_p_dig}".strip() if (_p_dig and _p_dig not in _tb_dig) else _tb_dig) if _tb_dig else _p_dig
+                _brief = dict(_brief, is_report_sitting=True, digest=_merged_dig)
+        except Exception as _tbx:
+            print(f"[council] table briefing skipped: {_tbx}")
+        _open_brief = str((_tbl_brief or {}).get("digest") or _brief.get("digest") or "").strip()[:320]
         # THE CHAIR SPEAKS, IN HIS OWN VOICE (user, 2026-11-03): the beat above
         # is the narrator's; what he says after it is the model's, one short
         # call on the dialogue slot. With no model, or on any failure, the
@@ -23896,7 +24037,7 @@ def council_convene(req: CouncilConvene | None = None):
                 None if os.environ.get("SOVEREIGN_NO_LLM") == "1" else ai_client,
                 _ch_open, matter, _hon_cv,
                 slot_id=globals().get("DIALOGUE_SLOT_ID"),
-                briefing=_brief.get("digest", ""))
+                briefing=_open_brief)
             if _spoken_open:
                 said = f"{said} {_spoken_open}"
         except Exception as _opx:
@@ -25112,6 +25253,9 @@ def council_division_stream():
     q = _queue_d.Queue()
     holder = {}
 
+    _div_tid = ((_council_title(player["id"]) or {}).get("id") or "") if player else ""
+    _div_subj = cdiv._motion_subject_id(conn, ps_d.formal_standing_spec(), seated=seated, title_id=_div_tid, pid=(player or {}).get("id"))
+
     def _worker():
         whys, notes = {}, {}
         try:
@@ -25124,7 +25268,8 @@ def council_division_stream():
                         ai_client, head,
                         cdiv.voter_block(
                             n, _voter_dossier(n["id"], player["id"], mover_id)
-                            + cdiv.said_earlier_block(ps_d.said_by(n["id"]))),
+                            + cdiv.said_earlier_block(ps_d.said_by(n["id"])),
+                            conn=conn, mover_id=mover_id or "", subject_id=_div_subj, lord_id=player["id"]),
                         slot_id=slot,
                         forced_cast=_forced_cast,
                         forced_reason=_forced_reason,
@@ -25380,6 +25525,9 @@ def council_sound(body: CouncilSound):
     except Exception as _mc:
         print(f"[sound] room cast for masking skipped: {_mc}")
 
+    _snd_tid = ((_council_title(pid) or {}).get("id") or "") if pid else ""
+    _snd_subj = "" if free else cdiv._motion_subject_id(conn, ps_d.formal_standing_spec(), seated=seated, title_id=_snd_tid, pid=pid)
+
     def _worker():
         answers = []
         shown_answers = []
@@ -25391,7 +25539,8 @@ def council_sound(body: CouncilSound):
                         ai_client, head,
                         cdiv.voter_block(
                             n, _voter_dossier(n["id"], pid, mover_id)
-                            + cdiv.said_earlier_block(ps_d.said_by(n["id"], free))),
+                            + cdiv.said_earlier_block(ps_d.said_by(n["id"], free)),
+                            conn=conn, mover_id=mover_id or "", subject_id=_snd_subj, lord_id=pid or ""),
                         slot_id=slot, voter_name=n.get("name") or "",
                         voter_id=n["id"], free=free)
                     line = (got or {}).get("line") or ""
@@ -27379,13 +27528,13 @@ MOOT_DOOM_PROMPT_KEY = {"bind_over": "send_to_shire"}
 _moot_dooms_spoken = {"ev": "", "rows": []}
 
 
-def _moot_note_doom(case, doom, doom_label):
+def _moot_note_doom(case, doom, doom_label, ev_id=None):
     """Record one doom spoken at the live sitting: {case_id, label, accused_name, doom, doom_label}. The
     accused's name is as the lord's eyes may read it (_moot_name masked). Fail-soft: never blocks a doom."""
     try:
         import parley_session as _ps_nd
         import justice_api as _ja_nd
-        _ev = (_ps_nd.formal_state() or {}).get("ev_id") or ""
+        _ev = ev_id if ev_id is not None else ((_ps_nd.formal_state() or {}).get("ev_id") or "")
         if _moot_dooms_spoken["ev"] != _ev:
             _moot_dooms_spoken["ev"], _moot_dooms_spoken["rows"] = _ev, []
         _moot_dooms_spoken["rows"].append({
@@ -27510,6 +27659,19 @@ def _court_enrich_chair(chair_id):
     return not thin
 
 
+def _close_court_scene(room_id, seated_cids):
+    """End any live background NPC talk in the court's room or involving a seated soul
+    so the court never deadlocks waiting on a talk that the court itself holds paused."""
+    try:
+        from db import npc_scene as _ns_ct
+        _sc = _ns_ct.live()
+        if _sc and (_sc.get("room") == room_id
+                    or set(_ns_ct.member_cids(_sc)) & set(seated_cids or ())):
+            _ns_ct.close("the council sits")
+    except Exception as exc:
+        print(f"[moot] conflicting background scene not closed: {exc}")
+
+
 def _court_absent_reason(cid, hall_room):
     """'' when this soul can answer the call; else why not: 'dead', 'away'
     (not in the hall), 'asleep', 'busy' (in another talk)."""
@@ -27530,6 +27692,7 @@ def _court_absent_reason(cid, hall_room):
         return "away"
     if hall_room and character_locations.get(cid) != hall_room:
         return "away"
+    _now = None
     try:
         from db.household_generator import role_key_of
         from db import sneak_state as _sn_ab
@@ -27545,7 +27708,13 @@ def _court_absent_reason(cid, hall_room):
         from db import npc_scene as _ns_ab
         _sc = _ns_ab.live()
         if _sc and cid in _ns_ab.member_cids(_sc):
-            return "busy"
+            _now_sc = _now if _now is not None else drama_engine.now_abs(conn)
+            _expired = (_now_sc - int(_sc.get("opened_min") or 0)) > _ns_ab.SCENE_MAX_MIN
+            _parted = bool(hall_room and _sc.get("room") and _sc.get("room") != hall_room)
+            if _expired or _parted:
+                _ns_ab.close("they parted")
+            else:
+                return "busy"
     except Exception:
         pass
     return ""
@@ -27753,20 +27922,15 @@ def _moot_narrate_word(text):
 
 def _moot_chips(case):
     """The judge's chips for the called case (the server's menu; the client
-    only renders it): the dooms the justice engine allows for it, 'hear it
-    next week', and Adjourn."""
-    from db import justice_engine as je_ch
-    from db import drama_actions as da_ch
-    out = []
-    if _moot_open(case):
-        for verb in je_ch.dooms_for(case, conn):
-            out.append({"verb": verb, "kind": "doom",
-                        "label": da_ch.VERB_LABELS.get(verb, verb)})
-        out.append({"verb": "hear_next", "kind": "next_week",
-                    "label": "Hear it next week"})
-    out.append({"verb": "adjourn", "kind": "adjourn",
-                "label": "Adjourn the moot"})
-    return out
+    only renders it): the dooms the justice engine allows for it (flagged with
+    `thin_proof` + `warning` when hard proof is absent), 'hear it next week',
+    and Adjourn."""
+    import justice_api as _ja_ch
+    import parley_session as _ps_ch
+    _hr = _ps_ch.formal_room() if _ps_ch.formal_is_court() else ""
+    _pres = [c for c, r in character_locations.items() if _hr and r == _hr]
+    return _ja_ch.moot_doom_chips(conn, _moot_player_id(), case,
+                                  open_case=_moot_open(case), present_ids=_pres or None)
 
 
 # THE SHIRE'S VOTE CHIPS (C7): UI labels, not speech. A doomsman casts a voice;
@@ -28108,6 +28272,7 @@ def moot_convene(req: MootConvene | None = None):
         session_history.clear()
         witnessed_history.clear()
         last_reckoned_idx = 0
+        _close_court_scene(rid, [m["cid"] for m in cast])
         ps_m.set_formal(True, chair_id=chair_id, ev_id=sitting["id"],
                         ends_abs=ends, seated=[m["cid"] for m in cast],
                         room_id=rid, mode=ps_m.MODE_COURT, judge_id=_judge_m)
@@ -28662,16 +28827,22 @@ def moot_doom(req: MootDoom):
                     accused=nm(accused) if accused else "the accused",
                     words=words)))
             _moot_note_doom(case, doom, words)
-            # THE HALL JUDGES THE JUDGE (user, 2026-10-12): a doom on a case
-            # he pressed himself, with no eyewitness, costs him regard with
-            # everyone in the hall (acquittals and eyewitnessed dooms cost
-            # nothing).
+            # THE HALL JUDGES THE JUDGE (user, 2026-10-12 + Crime Depth 2E): a
+            # punishing doom on thin proof (no firsthand witness, physical
+            # evidence, or confession) costs bounded hall opinion/trust, bumps
+            # county unrest on harsh dooms, and tags the judgement deed
+            # `"thin_proof"` for virtues.judge() (never blocks tyrant play).
+            _is_thin_md = False
             try:
                 _hall_md = ps_d2.formal_room()
                 _present_md = [c for c, r in character_locations.items()
                                if _hall_md and r == _hall_md]
+                _is_thin_md = (key not in je_d.THIN_PROOF_EXEMPT
+                               and je_d.is_thin_proof(conn, pid, case,
+                                                      present_ids=_present_md))
                 _thin_md = je_d.thin_proof_doom(conn, case, key, pid,
-                                                _present_md, now_min)
+                                                _present_md, now_min,
+                                                any_accuser=True)
                 if _thin_md:
                     print(f"[moot] thin proof: {len(_thin_md)} in the hall "
                           f"think the worse of the lord")
@@ -28684,7 +28855,8 @@ def moot_doom(req: MootDoom):
                 from db import town_court as _tc_md
                 _tc_md.witness_judgement(
                     conn, (ps_d2.formal_state() or {}).get("ev_id"), case, doom,
-                    pid, now_min, character_locations, ps_d2.formal_room())
+                    pid, now_min, character_locations, ps_d2.formal_room(),
+                    thin_proof=_is_thin_md)
             except Exception as _e_tc:
                 print(f"[town-court] judgement not witnessed: {_e_tc}")
             # a doom given in his own hall is the work of his station
@@ -29053,6 +29225,7 @@ def shire_convene(req: MootConvene | None = None):
         session_history.clear()
         witnessed_history.clear()
         last_reckoned_idx = 0
+        _close_court_scene(rid, cast)
         ps_m.set_formal(True, chair_id=chair_id, ev_id=sitting["id"],
                         ends_abs=ends, seated=cast, room_id=rid,
                         mode=ps_m.MODE_COURT, judge_id=None)
@@ -29214,6 +29387,7 @@ def town_court_convene(req: MootConvene | None = None):
         session_history.clear()
         witnessed_history.clear()
         last_reckoned_idx = 0
+        _close_court_scene(rid, cast)
         ps_m.set_formal(True, chair_id=chair_id, ev_id=sitting["id"],
                         ends_abs=ends, seated=cast, room_id=rid,
                         mode=ps_m.MODE_COURT, judge_id=pid)
@@ -29462,6 +29636,7 @@ def church_court_convene(req: ChurchCourtBody | None = None):
     import parley_session as ps_cc
     ps_cc.set_sitting_mark(0)
     _cast_ids = [m["cid"] for m in (res.get("cast") or ()) if isinstance(m, dict) and m.get("cid")]
+    _close_court_scene(ps_cc.formal_room(), _cast_ids)
     active_parley_members = set(_cast_ids) | {pid}
     _reset_parley_round_state()
     for _cid_c in _cast_ids: parley_entry_reason[_cid_c] = "you were called before the church court"
@@ -29481,18 +29656,22 @@ def church_court_doom(req: ChurchCourtBody):
         pid = _moot_player_id()
         cid = (req.case_id or "").strip() or ((ps_cc.court_state() or {}).get("called") or "")
         case = je_cc.case_of(conn, cid) if cid else None
+        _ev_cc = (ps_cc.formal_state() or {}).get("ev_id") or ""
+        _chair_cc = ps_cc.formal_chair()
         ic = float(req.intercession if req.intercession else (0.2 if req.verb == "intercede_lenient" else (-0.2 if req.verb == "intercede_strict" else 0.0)))
         res = cs_cc.doom(conn, pid, cid, verdict=req.verdict or None, state=None, llm_choice=req.llm_choice, intercession=ic, locations=character_locations)
         if not res.get("ok"): raise HTTPException(status_code=409, detail=res.get("reason") or "The church court cannot pronounce doom.")
         acc = (case or {}).get("accused_id") or ""
         phrase = res.get("phrase") or res.get("kind") or "settled"
-        chair_nm = _moot_name(ps_cc.formal_chair(), True) or "The presiding cleric"
+        chair_nm = _moot_name(_chair_cc, True) or "The presiding cleric"
         narrations = [_moot_narrate(lambda nm: f"*{chair_nm} pronounces the church court's doom on {nm(acc) if acc else 'the accused'}: {phrase}.*")]
-        if case: _moot_note_doom(case, res.get("kind") or "", phrase)
+        if case: _moot_note_doom(case, res.get("kind") or "", phrase, ev_id=_ev_cc)
         rose = None
         if res.get("risen"):
             narrations.append(_moot_narrate(lambda nm: f"*{chair_nm} rises; the church court is concluded.*"))
-            rose = {"doomed": list(_moot_dooms), "rose": True}
+            _spoken_cc = list(_moot_dooms_spoken["rows"]) if _moot_dooms_spoken["ev"] == _ev_cc else []
+            _moot_dooms_spoken["ev"], _moot_dooms_spoken["rows"] = "", []
+            rose = {"doomed": _spoken_cc, "rose": True}
         try:
             from db import matters as _mt_cc
             _mt_cc.bump_epoch()
@@ -29505,9 +29684,10 @@ def church_court_doom(req: ChurchCourtBody):
 def get_confession_sins(priest_id: str = ""):
     pid = _moot_player_id(); pr = (priest_id or "").strip() or None; rid = character_locations.get(pid) or ""
     try: from db import confession as cf_api
-    except ImportError: return {"ok": True, "faith_mode": "none", "sins": [], "bystanders": [], "captive": _player_captive(pid)}
+    except ImportError: return {"ok": True, "faith_mode": "none", "sins": [], "bystanders": [], "captive": _player_captive(pid), "in_holy_place": False, "holy_place_reason": ""}
     byst = cf_api.bystanders_in_earshot(conn, rid, pid, pr) if (rid and hasattr(cf_api, "bystanders_in_earshot")) else []
-    return {"ok": True, "faith_mode": cf_api.faith_mode_of(conn, pid), "sins": cf_api.eligible_sins(conn, pid, priest_id=pr), "bystanders": byst, "captive": _player_captive(pid)}
+    hs = cf_api.holy_place_status(conn, rid, penitent_id=pid, priest_id=pr, locations=character_locations)
+    return {"ok": True, "faith_mode": cf_api.faith_mode_of(conn, pid), "sins": cf_api.eligible_sins(conn, pid, priest_id=pr), "bystanders": byst, "captive": _player_captive(pid), "in_holy_place": bool(hs["in_holy_place"]), "holy_place_reason": str(hs["holy_place_reason"] or "")}
 
 @app.post("/api/confession/atone")
 @_player_lane
@@ -36969,24 +37149,37 @@ def _execute_player_tokens(conn, player, npcs, tokens, now_min, out=None):
             _pending_reach["offer"] = None
             if _off.get("what") == "penance":
                 _off_nm = _off.get("from_name") or "the priest"
+                _pl_nm = player.get("name") or "The penitent"
+                _cf_ans = None
                 try:
                     from db import confession as _cf_ans
                     _ans = _cf_ans.answer_penance(conn, player["id"], _off["from_cid"], _off.get("deed_id") or "", verb == "take", day=now_min // 1440)
                 except Exception as _cfx:
                     print(f"[confession] answer_penance skipped: {_cfx}"); _ans = {"ok": False, "reason": "penance_failed"}
                 if not _ans.get("ok"):
-                    _why_p = str(_ans.get("reason") or "cannot complete penance").replace("_", " ")
+                    _why_p = (_cf_ans.humanize_reason(_ans.get("message") or _ans.get("reason"), "cannot complete penance")
+                              if _cf_ans else str(_ans.get("reason") or "cannot complete penance").replace("_", " "))
                     _pln = f"*You cannot accept {_off_nm}'s penance ({_why_p}); the seal holds.*"
-                    beats.append(_pln); out["deeds"].append(_hs_t.deed(player["id"], _pln, "refused")); _verdict("penance", "refused", _pln, target_name=_off_nm); continue
+                    _nln = f"*{_pl_nm} cannot accept your penance ({_why_p}); the seal holds.*"
+                    beats.append(_nln); out["deeds"].append(_hs_t.deed(player["id"], _pln, "refused")); _verdict("penance", "refused", _pln, target_name=_off_nm); continue
                 if verb == "take":
                     _ex_s = " Your excommunication is lifted." if _ans.get("excommunication_lifted") else ""
-                    if _ans.get("paid_d"): _pln = f"*You accept {_off_nm}'s penance and pay {_ans['paid_d']}d to the church.{_ex_s}*"
-                    elif _ans.get("fast_end_day"): _pln = f"*You accept {_off_nm}'s fast until day {_ans['fast_end_day']}.*"
-                    elif _ans.get("vow"): _pln = f"*You swear a penitential pilgrimage vow before {_off_nm}.{_ex_s}*"
-                    else: _pln = f"*You accept {_off_nm}'s penance and receive absolution.{_ex_s}*"
+                    if _ans.get("paid_d"):
+                        _pln = f"*You accept {_off_nm}'s penance and pay {_ans['paid_d']}d to the church.{_ex_s}*"
+                        _nln = f"*{_pl_nm} accepts your penance and pays {_ans['paid_d']}d to the church.*"
+                    elif _ans.get("fast_end_day"):
+                        _fl_p = _cf_ans.format_fast_lines(_off_nm, _pl_nm, _ans["fast_end_day"])
+                        _pln, _nln = f"*{_fl_p['player_line']}*", f"*{_fl_p['npc_line']}*"
+                    elif _ans.get("vow"):
+                        _pln = f"*You swear a penitential pilgrimage vow before {_off_nm}.{_ex_s}*"
+                        _nln = f"*{_pl_nm} swears a penitential pilgrimage vow before you.*"
+                    else:
+                        _pln = f"*You accept {_off_nm}'s penance and receive absolution.{_ex_s}*"
+                        _nln = f"*{_pl_nm} accepts your penance and receives absolution.*"
                 else:
                     _pln = f"*You decline {_off_nm}'s penance; no absolution is given, and the seal holds.*"
-                beats.append(_pln); out["deeds"].append(_hs_t.deed(player["id"], _pln, "done" if verb == "take" else "declined")); _verdict("penance", "done" if verb == "take" else "declined", _pln, target_name=_off_nm); continue
+                    _nln = f"*{_pl_nm} declines your penance; no absolution is given, and the seal holds.*"
+                beats.append(_nln); out["deeds"].append(_hs_t.deed(player["id"], _pln, "done" if verb == "take" else "declined")); _verdict("penance", "done" if verb == "take" else "declined", _pln, target_name=_off_nm); continue
             _off_npc = next((n for n in npcs
                              if n["id"] == _off["from_cid"]), None)
             _off_nm = (_off_npc or {}).get("name") or _off.get("from_name") \
@@ -37862,9 +38055,12 @@ def _deed_chips(conn, player, npcs, tokens, player_line, now_min,
             tgt = by_id.get(tok.get("target_cid"))
             if tgt is None or (active_parley_members and tgt["id"] not in active_parley_members): _refuse(verb, "not in talk", "*No confessor stands within reach.*", tgt); continue
             _did = str(tok.get("deed_id") or "")
+            _cf_dc = None
             try: from db import confession as _cf_dc; _cres = _cf_dc.start_confession(conn, player["id"], tgt["id"], _did, room_id=character_locations.get(player["id"]) or "", whispering=bool(tok.get("whispering", player_whispering)), day=now_min // 1440)
             except Exception as _cfx: _cres = {"ok": False, "reason": str(_cfx)}
-            if not _cres.get("ok"): _refuse(verb, _cres.get("reason") or "refused", f"*{_cres.get('reason') or 'That cannot be confessed here.'}*", tgt); continue
+            if not _cres.get("ok"):
+                _cmsg = _cres.get("message") or (_cf_dc.humanize_reason(_cres.get("reason"), "That cannot be confessed here.") if _cf_dc else str(_cres.get("reason") or "That cannot be confessed here."))
+                _refuse(verb, _cres.get("reason") or "refused", f"*{_cmsg}*", tgt); continue
             out["confession"] = {"priest_cid": tgt["id"], "deed_id": _did, "res": _cres}
             globals()["parley_confession_pending"] = {"deed_id": _did, "priest_id": tgt["id"], "penitent_id": player["id"]}
             _done(verb, f"*You bow your head and confess your sin to {_masked_name_of(player['id'], tgt['id']) or tgt.get('name') or 'the priest'}.*", tgt); continue
@@ -37896,9 +38092,12 @@ def _deed_chips(conn, player, npcs, tokens, player_line, now_min,
             tgt = by_id.get(tok.get("target_cid"))
             _am_mode = str(tok.get("mode") or "amends").strip() or "amends"
             if _am_mode == "law_amends": _am_mode = "amends" if tgt else "alms"
+            _cf_am = None
             try: from db import confession as _cf_am; _ares = _cf_am.perform_noncleric_atonement(conn, player["id"], str(tok.get("deed_id") or ""), mode=_am_mode, victim_id=(tgt["id"] if tgt else None), coin_d=int(tok.get("amount") or tok.get("coin_d") or 0), room_id=character_locations.get(player["id"]) or "", day=now_min // 1440)
             except Exception as _amx: _ares = {"ok": False, "reason": str(_amx)}
-            if not _ares.get("ok"): _refuse(verb, _ares.get("reason") or "refused", f"*{_ares.get('reason') or 'Atonement cannot be made now.'}*", tgt); continue
+            if not _ares.get("ok"):
+                _amsg = _ares.get("message") or (_cf_am.humanize_reason(_ares.get("reason"), "Atonement cannot be made now.") if _cf_am else str(_ares.get("reason") or "Atonement cannot be made now."))
+                _refuse(verb, _ares.get("reason") or "refused", f"*{_amsg}*", tgt); continue
             _am_paid = f" ({_ares['paid_d']}d)" if _ares.get("paid_d") else ""
             _done(verb, f"*You make lawful amends{_am_paid} and settle your wrongdoing.*", tgt); continue
         if verb in ("bestow_favour", "challenge_tilt", "propose_wager", "propose_slip_away", "warn_accident"):
@@ -40228,6 +40427,28 @@ def post_chat_turn(req: ChatRequest):
                 # Single outsider dismiss.
                 _dismiss_one(_tcid, _command.get("target_name") or _tcid)
                 _command = None  # consumed
+            else:
+                # Non-addressed household page/servant member: act now (like @servants);
+                # non-servants keep their LLM turn via Layers 1+2.
+                _ap_lv = getattr(req, "addressee", None)
+                if (_ap_lv not in (None, "", "all") and _ap_lv != _tcid
+                        and _ap_lv in active_parley_members and (player_msg or "").strip()):
+                    _srv_ok = False
+                    try:
+                        import parley_session as _ps_lv
+                        from db.household_generator import page_of as _pg_lv, role_key_of as _rko_lv
+                        from db.lamplighter import SERVANT_ROLES as _SRV_lv
+                        _seated_lv = set(_ps_lv.formal_seated() or ()) if _ps_lv.formal_is_council() else set()
+                        if _tcid not in _seated_lv:
+                            _srv_ok = (_pg_lv(conn, player["id"]) == _tcid)
+                            if not _srv_ok:
+                                _sr_lv = conn.execute("MATCH (c:Character {id: $id}) RETURN c.roles", {"id": _tcid})
+                                _srv_ok = _sr_lv.has_next() and (_rko_lv(list(_sr_lv.get_next()[0] or [])) in _SRV_lv)
+                    except Exception:
+                        _srv_ok = False
+                    if _srv_ok:
+                        _dismiss_one(_tcid, _command.get("target_name") or _tcid)
+                        _command = None  # consumed
             # A stranger reads as their figure until they give their name.
             _dismissed_roster_events = mask_roster_events(
                 player["id"], _dismissed_roster_events)
@@ -41762,6 +41983,8 @@ def post_chat_turn(req: ChatRequest):
             # Immediate dismissals (leave-us outsider path): cids the lord
             # sent away this turn, so the client refreshes the room figures.
             "dismissed": _dismissed_cids if _dismissed_cids else None,
+            "carried_order_pending": bool(not (end_parley_requested or _esc_fight) and active_npc_count > 0
+                                          and _pt.pending_carried_order_cid(_pt._session_for(_m_self, player))),
             # The covert hand's feed lines (action surfaces): his own.
             "crime_events": _crime_events,
             # Walk-and-talk S6: the NPC asked the player to walk with THEM
@@ -42660,6 +42883,20 @@ def post_parley_who_next():
                             "urgent": True, "bids": {}}
         except Exception as _wcx:
             print(f"[bid] chaperone who_next skipped: {_wcx}")
+        if parley_carried_orders:
+            _mode_co = conn.execute("MATCH (g:GameState) RETURN g.current_mode")
+            if (_mode_co.get_next()[0] if _mode_co.has_next() else "solo") == "parley":
+                import parley_turn as _pt_co
+                _pl_co, _np_co = _parley_cast(conn)
+                if _prune_left_behind(_pl_co):
+                    _pl_co, _np_co = _parley_cast(conn)
+                _cd_co = {n["id"]: n for n in _np_co if not _sneak_hidden(_pl_co["id"], n["id"])}
+                _co_cid = _pt_co.pending_carried_order_cid(_pt_co._session_for(sys.modules[__name__], _pl_co), _cd_co)
+                if _co_cid:
+                    _co_n = _cd_co[_co_cid]
+                    return {"asked": True, "council_floor": _council_floor_rows(), "settled": False,
+                            "winner_id": _co_cid, "winner_name": masked_turn_name(_pl_co["id"], _co_cid, _co_n.get("name") or "", _co_n.get("roles")),
+                            "winner_bid": 10, "winner_interrupt": True, "urgent": True, "carried_order": True, "bids": {}}
         if ai_client is None:
             return {"asked": False}
         mode_res = conn.execute("MATCH (g:GameState) RETURN g.current_mode")
@@ -43022,6 +43259,9 @@ def post_parley_interject(req: InterjectRequest | None = None):
         # bystander; the lane that then plays them must card the same souls.
         _cands = npcs
         cand_dict = {n["id"]: n for n in _cands}
+        _co_cid_i = (None if (_opener or (_deliberate and _speaker_id))
+                     else _pt.pending_carried_order_cid(_pt._session_for(_m_self, player), cand_dict))
+        _carried_order_turn = bool(_co_cid_i)
 
         if _opener:
             # THE FIRST WORD (WP5): hers by what she did — no bid is run.
@@ -43030,6 +43270,8 @@ def post_parley_interject(req: InterjectRequest | None = None):
                     or _opener not in cand_dict:
                 return {"spoke": False, "why": "not_in_talk"}
             _walk_talk["auto_chain"] = 0
+        elif _carried_order_turn:
+            pass  # lord's carried order: bypasses auto_chain & pending-bid urgency gate
         elif _auto:
             # THE CUT-IN LOOKS BEFORE IT LEAPS. Peek, never drop: a stale
             # round or a merely-eager winner leaves the held round exactly
@@ -43065,6 +43307,11 @@ def post_parley_interject(req: InterjectRequest | None = None):
                    "highest_bid": 8,
                    "bids": {_opener: {"bid": 8, "raw_bid": 8,
                                       "interrupt": False, "motive": ""}},
+                   "bidding_prompt": "", "prompts": {}}
+        elif _carried_order_turn:
+            _drop_pending_bid("answering a carried order")
+            sel = {"settled": False, "winning_id": _co_cid_i, "highest_bid": 8,
+                   "bids": {_co_cid_i: {"bid": 8, "raw_bid": 8, "interrupt": False, "motive": "Answering the lord's order."}},
                    "bidding_prompt": "", "prompts": {}}
         elif _deliberate and _speaker_id:
             if _speaker_id == player["id"] or _speaker_id not in active_parley_members or _speaker_id not in cand_dict:
@@ -43109,7 +43356,7 @@ def post_parley_interject(req: InterjectRequest | None = None):
         # THE INTERRUPT SPEAKS LIKE ONE. The 10 promised words that could
         # not wait; a cut-in that then murmurs pleasantries reads as a bug.
         _cut_note = None
-        if _auto and not _overheard:
+        if _auto and not _overheard and not _carried_order_turn:
             _cut_note = (
                 "YOU ARE CUTTING IN. Nobody invited this — you are breaking "
                 "into the talk over whoever held the floor, because what you "
@@ -43174,7 +43421,7 @@ def post_parley_interject(req: InterjectRequest | None = None):
                         _DLG_STREAM, "upstream_error", False) else None)}
         if _joined_cid:
             (parley_seek_context.get(_joined_cid) or {}).pop("join_unshown", None)
-        if _auto:
+        if _auto and not _carried_order_turn:
             _walk_talk["auto_chain"] = _walk_talk.get("auto_chain", 0) + 1
         _chap_left = []
         if _chap:
@@ -43209,7 +43456,7 @@ def post_parley_interject(req: InterjectRequest | None = None):
             # The box stays up: a chaperone's exit leaves the lord with
             # whoever remains in the talk, possibly no one.
             ended = False
-        elif ended and _opener and end_parley_requested and [
+        elif ended and (_opener or _carried_order_turn) and end_parley_requested and [
                 c for c in active_parley_members if c not in (player["id"], winning_id)]:
             # SHE CAME INTO A TALK AND BADE IT FAREWELL on her first word: she
             # leaves it; the talk is still the others' (review C7).
@@ -43235,6 +43482,8 @@ def post_parley_interject(req: InterjectRequest | None = None):
             # a cloud model's failure: the client shows LlmNotice, not the placeholder words
             "llm_error": (_llm_error_now() if getattr(_DLG_STREAM, "upstream_error", False) else None),
             "ended": ended,
+            "carried_order_pending": bool(not ended and active_npc_count > 0
+                                          and _pt.pending_carried_order_cid(_pt._session_for(_m_self, player))),
             "is_whispering": is_whispering,
             # THE DEEDS (deed channel A2): the speaker's acts, handshake
             # outcome and let-go — [{who, text, style}], names masked.

@@ -55,7 +55,8 @@ import { button, icon, link, onClick, pills, plate, section, setDisabled, steppe
 import { iconSvg } from '../icons';
 import { portraitEl } from '../portrait';
 import { isoOf } from '../CalendarSheet';
-import { answerChipsHtml, armAnswerChip, kindLabel, sealFace, type LetterPanel } from '../LetterPanel';
+import { answerChipsHtml, kindLabel, sealFace, type LetterPanel } from '../LetterPanel';
+import { openAnswerByLetter } from '../orderByLetter';
 import { announceTimeAdvance } from '../../core/timeBus';
 import { settings } from '../../core/settings';
 import { SpanCalendar, countWord, dayWords, ordOfIso, shortDay, ymdOfOrd } from './SpanCalendar';
@@ -320,9 +321,9 @@ function wakeIcon(w: SpanWake): string {
   }
 }
 
-/** A wake the Letters window answers: a letter, or an instrument awaiting. */
-function isLetterWake(w: SpanWake): boolean {
-  return w.kind === 'letter' || (!PLAIN_WAKES.has(w.kind) && w.may_carry_on);
+/** A wake the Letters window answers and resumes on close: only carryable wakes. */
+export function isLetterWake(w: SpanWake): boolean {
+  return (w.kind === 'letter' || !PLAIN_WAKES.has(w.kind)) && w.may_carry_on;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,6 +358,7 @@ export class SpanBook {
   private chron: SpanChronicle | null = null;
   private pending: PendingAnswer[] | null = null;
   private answerNote: { inst: string; text: string; ok: boolean } | null = null;
+  private readonly onLettersChanged = (): void => { if (this.mode === 'chronicle') void this.loadPending(); };
 
   constructor(private readonly parent: HTMLElement) {
     window.addEventListener('keydown', (e) => this.onKey(e), true);
@@ -460,6 +462,7 @@ export class SpanBook {
   private teardown(): void {
     // closed without Go: the household's prepared choices are thrown away (Go adopts them
     // and leaves 'intent' through enterTurning, never through here)
+    window.removeEventListener('sovereign:letters-changed', this.onLettersChanged);
     if (this.mode === 'intent') this.cancelPrepare();
     this.shell?.destroy();
     this.shell = null;
@@ -500,6 +503,7 @@ export class SpanBook {
     this.shell = shell;
     shell.mount(this.parent, start, reachAll);
     document.body.classList.add('span-book-open');
+    window.addEventListener('sovereign:letters-changed', this.onLettersChanged);
     // Keys typed IN the book reach its fields and stop there: nothing in the
     // world beneath hears them (Escape is the window handlers', see onKey).
     shell.element.addEventListener('keydown', (e) => {
@@ -1452,8 +1456,12 @@ export class SpanBook {
           mid.append(btn('bk-btn bk-next', 'sb:read', w.kind === 'letter' ? 'Read the Letter' : 'Read It', 'quill', () => this.openWakeLetter(w)));
           right.append(btn('bk-btn bk-gold', 'sb:later', 'Later', null, () => this.chooseWake('carry')));
         } else {
-          if (w.kind === 'summons') {
-            left.append(btn('bk-btn bk-ghost', 'sb:read', 'Read the Summons', 'scroll', () => this.host?.letters.openPending(w.ref)));
+          if (w.kind === 'summons' || (w.kind === 'letter' && !w.may_carry_on)) {
+            const lbl = w.kind === 'summons' ? 'Read the Summons' : 'Read the Letter';
+            left.append(btn('bk-btn bk-ghost', 'sb:read', lbl, w.kind === 'summons' ? 'scroll' : 'quill', () => {
+              if (w.ref.startsWith('ltr_')) this.host?.letters.openSealed(w.ref);
+              else this.host?.letters.openPending(w.ref);
+            }));
           }
           if (w.may_carry_on) {
             mid.append(btn('bk-btn bk-next', 'sb:carry', 'Carry On', null, () => this.chooseWake('carry')));
@@ -1655,11 +1663,13 @@ export class SpanBook {
     const letters = this.host?.letters;
     if (!letters) return;
     // the letter arrives sealed: he breaks the seal (report 20261104-002038)
-    if (w.kind === 'letter') letters.openSealed(w.ref);
+    if (w.kind === 'letter' || w.ref.startsWith('ltr_')) letters.openSealed(w.ref);
     else letters.openPending(w.ref);
-    void letters.whenClosed().then(() => {
-      if (this.turn?.wake === w && this.wakeResolve) this.chooseWake('carry');
-    });
+    if (w.may_carry_on) {
+      void letters.whenClosed().then(() => {
+        if (this.turn?.wake === w && this.wakeResolve) this.chooseWake('carry');
+      });
+    }
   }
 
   private async carryOn(t: TurnState): Promise<boolean> {
@@ -2003,16 +2013,25 @@ export class SpanBook {
       pend.append(el('p', 'bk-note sb-quiet-p', 'Nothing awaits your answer.'));
     } else {
       for (const p of this.pending) {
+        const px = p as PendingAnswer & { letter_id?: string; unread?: boolean };
         const row = el('div', 'sb-pend');
         const seal = el('span', 'lw-wax lw-wax-sm');
         seal.setAttribute('aria-hidden', 'true');
         seal.innerHTML = sealFace(p.from_title_name, p.from_name);
         const words = el('div', 'sb-pend-w');
         const from = [p.from_name, p.from_title_name].filter(Boolean).join(' · ');
-        words.append(el('div', 'sb-pend-k', kindLabel(p.kind)), el('div', 'sb-pend-f', from));
-        if (p.line) words.append(el('div', 'sb-pend-l', p.line));
         const chips = el('div', 'sb-pend-c');
-        chips.innerHTML = answerChipsHtml(p);
+        if (px.unread) {
+          words.append(el('div', 'sb-pend-k', 'A sealed dispatch'), el('div', 'sb-pend-f', from));
+          const brk = button('tp-chip lw-answer', `seal:${p.inst_id}`);
+          brk.textContent = 'Break the seal';
+          Object.assign(brk.dataset, { act: 'open-sealed', inst: p.inst_id, ...(px.letter_id ? { letter: px.letter_id } : {}) });
+          chips.append(brk);
+        } else {
+          words.append(el('div', 'sb-pend-k', kindLabel(p.kind)), el('div', 'sb-pend-f', from));
+          if (p.line) words.append(el('div', 'sb-pend-l', p.line));
+          chips.innerHTML = answerChipsHtml(p);
+        }
         words.append(chips);
         const note = this.answerNote;
         if (note && note.inst === p.inst_id) {
@@ -2020,8 +2039,7 @@ export class SpanBook {
         }
         const open = button('bk-link sb-pend-open', `open:${p.inst_id}`);
         open.textContent = 'Open in your letters';
-        open.dataset.act = 'open-pending';
-        open.dataset.inst = p.inst_id;
+        Object.assign(open.dataset, { act: px.unread ? 'open-sealed' : 'open-pending', inst: p.inst_id, ...(px.letter_id ? { letter: px.letter_id } : {}) });
         words.append(open);
         row.append(seal, words);
         pend.append(row);
@@ -2064,13 +2082,17 @@ export class SpanBook {
     const t = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-act]');
     if (!t || this.mode !== 'chronicle') return;
     const inst = t.dataset.inst ?? '';
-    if (t.dataset.act === 'open-pending' && inst) {
-      this.host?.letters.openPending(inst);
+    if (t.dataset.act === 'open-sealed') {
+      if (t.dataset.letter) this.host?.letters.openSealed(t.dataset.letter); else if (inst) this.host?.letters.openPending(inst);
       return;
     }
+    if (t.dataset.act === 'open-pending' && inst) { this.host?.letters.openPending(inst); return; }
     if (t.dataset.act === 'answer' && inst && t.dataset.choice) {
-      if (!armAnswerChip(t)) return;
-      void this.answer(inst, t.dataset.choice);
+      const item = (this.pending ?? []).find((p) => p.inst_id === inst);
+      void openAnswerByLetter({ source: 'statecraft', ref_id: inst, choice: t.dataset.choice },
+        () => this.answer(inst, t.dataset.choice!), () => { void this.loadPending(); },
+        { base: this.host?.api.base, line: item?.line || kindLabel(item?.kind ?? ''), label: t.textContent?.trim() || t.dataset.choice,
+          onError: (why) => { this.answerNote = { inst, text: sentence(why), ok: false }; this.shell?.redraw('all'); } });
       return;
     }
     if (t.dataset.act === 'toward' && t.dataset.key && t.dataset.choice) {

@@ -698,12 +698,25 @@ def hold(conn, host, tier, occasion="feast", *, day, econ_st, fin_state, kind="f
     if not costs_only:
         _payoff(conn, h, host, tier, occasion, q, guests, honoured, other_rulers, other_ranks,
                 econ_st, fin_state, day, kind, res, ai, deed)
+        try:
+            from db import confession as _cf_f
+            fasting = {str(e.get("penitent_id") or "") for e in (_cf_f._st(conn).get("penance_fasts") or {}).values() if isinstance(e, dict) and not e.get("broken")}
+            hit_cids = [c for c in ([host] + list(guests)) if c in fasting]
+            broken_f = [c for c in dict.fromkeys(hit_cids) if _cf_f.break_fast(
+                conn, c, day=day, reason="feasted_while_fasting",
+                witnesses=([g for g in guests if g != c][:6] if c == host else [host])).get("broke")]
+            if broken_f:
+                res["fasts_broken"] = broken_f
+        except Exception as exc:
+            print(f"[feasts] penance fast check skipped: {exc}")
     where = ("the castle barn and county store" if (from_barn and from_store)
              else "the castle barn" if from_barn
              else "the county's store" if seat else "the household's board")
     f_lbl = "wedding feast" if kind == "wedding" else ("coronation feast" if occasion == "coronation" else "feast")
     res["lines"] = [f"A {tier} {f_lbl} was held: "
                     f"{paid} pence spent and {drawn} person-days of food drawn from {where}."]
+    if host in (res.get("fasts_broken") or ()):
+        res["lines"].append("Feasting at the board broke an active penance fast.")
     if q["dearth"]:
         res["lines"].append("It was held while the folk were hungry.")
     if seat_f and not h.get("landless") and not costs_only:

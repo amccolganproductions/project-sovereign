@@ -27,46 +27,25 @@ Access tiers:
   * Sworn men — arrears / well-paid hall; empty-chest hall rumor.
   * Non-council / outsiders / foreign officers — [].
 """
+import calendar
 import datetime
 import json
+import re
 
 from db import finance_model as fm
 
 GREAT_OFFICES = ("steward", "chancellor", "marshal", "spymaster")
 COUNTING_ROLES = ("seneschal", "chamberlain", "clerk", "pantler", "butler")
-# Deterministic precedence (replaces unordered set iteration):
-OFFICER_PRECEDENCE = (
-    "steward",
-    "chancellor",
-    "marshal",
-    "spymaster",
-    "master_of_works",
-    "constable",
-    "castellan",
-    "seneschal",
-    "chamberlain",
-    "clerk",
-    "pantler",
-    "butler",
-)
-OFFICER_TOKENS = frozenset(OFFICER_PRECEDENCE)
-SWORN_TOKENS = frozenset({"household_knight", "knight", "guard", "guard_sergeant"})
-LOAN_SOON_D = 14
-
-CLOSED_WORLD_LINE = (
-    "These are the whole of the entries set down in the account book; "
-    "any sum, purchase, or name not listed here does not stand in the ledger."
-)
-
-BUDGET_STEWARD = 11
-BUDGET_TABLE = 7
-BUDGET_CHANCELLOR = 7
-BUDGET_CHANCELLOR_AUDIT = BUDGET_CHANCELLOR + 2   # + the audit's 2 lines: custody (last of the ledger) was trimmed off
-BUDGET_SPYMASTER = 6
-BUDGET_MARSHAL = 6
-BUDGET_WORKS = 4
-BUDGET_COUNTING = 4
-BUDGET_SWORN = 3
+OFFICER_PRECEDENCE = ("steward", "chancellor", "marshal", "spymaster", "chaplain", "physician",
+                      "guard_captain", "master_of_works", "constable", "castellan", "seneschal",
+                      "chamberlain", "clerk", "pantler", "butler")
+OFFICER_TOKENS, SWORN_TOKENS, LOAN_SOON_D = frozenset(OFFICER_PRECEDENCE), frozenset({"household_knight", "knight", "guard", "guard_sergeant"}), 14
+FAITH_PARISHES_HEADER, CHEST_HEADER = "SECTION 0.77: THE FAITH & PARISHES", "SECTION 0.77: THE CHEST"
+PORTFOLIO_HEADERS = {"chaplain": FAITH_PARISHES_HEADER, "physician": "SECTION 0.77: THE INFIRMARY & HOUSEHOLD", "guard_captain": "SECTION 0.77: THE WATCH & GAOL", "town_mayor": "SECTION 0.77: THE TOWN & MARKET"}
+_WORK_PURPOSE = {"mill": "render/flour", "granary": "food stores", "market_charter": "market dues", "mine_works": "ore/render", "walls": "keep defence", "town_walls": "town defence", "barracks": "lances/order", "armoury": "levy edge", "muster_yard": "levies/slots", "stables": "march speed", "harbour": "port trade", "cog": "sea trade", "toll_house": "bridge tolls", "ind:bakery": "bread", "ind:brewery": "ale", "ind:mill": "flour", "ind:woodcutter": "timber", "ind:quarry": "stone", "ind:smith": "ironwork", "ind:weaver": "cloth", "ind:fishery": "fish", "ind:salter": "salt meat", "ind:saltern": "salt", "ind:kiln": "charcoal", "ind:shepherds": "wool", "ind:hunting_lodge": "furs", "ind:vineyard": "wine", "ind:mine": "ore"}
+CLOSED_WORLD_LINE = "These are the whole of the entries set down in the account book; any sum, purchase, or name not listed here does not stand in the ledger."
+BUDGET_STEWARD, BUDGET_TABLE, BUDGET_CHANCELLOR, BUDGET_CHANCELLOR_AUDIT = 8, 7, 7, 8
+BUDGET_SPYMASTER, BUDGET_MARSHAL, BUDGET_WORKS, BUDGET_ROLE, BUDGET_COUNTING, BUDGET_SWORN = 6, 6, 4, 5, 4, 3
 
 _TIER_ORDER = {"Count": 1, "Duke": 2, "King": 3, "Emperor": 4}
 _TREND_WORD = {-1: " (falling)", 0: "", 1: " (rising)"}
@@ -308,10 +287,132 @@ def _belongs_to_player(conn, npc_cid, player_id, office, council_of, serves_cid,
 
 def _resolve_office(roles):
     """Pick highest-precedence office token deterministically."""
+    if roles & {"physician", "court_physician", "surgeon", "healer"}:
+        roles = set(roles) | {"physician"}
+    if roles & {"captain_of_the_guard", "guard_sergeant", "captain"}:
+        roles = set(roles) | {"guard_captain"}
     for tok in OFFICER_PRECEDENCE:
         if tok in roles:
             return tok
+    if any(r.split("_")[-1] in ("chaplain", "bishop", "priest", "volkhv", "godi", "imam", "rabbi", "kam", "perfect", "priestess", "philosopher") for r in roles):
+        return "chaplain"
     return None
+
+
+def _lord_pov(text):
+    """Convert player-addressed tidings ('your summons.') to 3rd-person NPC-safe prose."""
+    s = " ".join(str(text or "").split()).strip().rstrip(".")
+    for pat, rep in ((r"\bYour\b", "The lord's"), (r"\byour\b", "the lord's"), (r"\bYou have\b", "The lord has"),
+                     (r"\byou have\b", "the lord has"), (r"\bYou were\b", "The lord was"), (r"\byou were\b", "the lord was"),
+                     (r"\bYou\b", "The lord"), (r"\byou\b", "the lord")):
+        s = re.sub(pat, rep, s)
+    return s
+
+def _coffers_str(titles, tname, total_gold):
+    """Format coffers without duplicate short names or redundant 0d secondary titles."""
+    funded = [t for t in titles if t[3] != 0]
+    if len(funded) <= 1:
+        return f"{(funded[0][1] if funded else tname)}: {fm.fmt_lsd(total_gold)}"
+    shown = funded[:4]
+    shorts = [_short_title(t[1]) for t in shown]
+    counts = {s: shorts.count(s) for s in shorts}
+    return f"{fm.fmt_lsd(total_gold)} ({', '.join(f'{(t[1] if counts[sh] > 1 else sh)} {fm.fmt_lsd(t[3])}' for t, sh in zip(shown, shorts))})"
+
+def _office_mission_purse(state, pid, office, today, actions_lbl):
+    """(active_mission_str, purse_str) shared by council officer briefs."""
+    act_s, purse_s = "", ""
+    try:
+        from db import council_inspections as ci, officer_missions as om
+        mv = om.view(state, pid, today)
+        mlist = mv if isinstance(mv, list) else ((mv or {}).get("missions") or [])
+        act = [m for m in mlist if m.get("state") in om.ACTIVE and (om.MISSION_KINDS.get(m.get("kind") or "") or {}).get("role") == office]
+        if act: act_s = f"mission {act[0].get('kind')} ({int(act[0].get('days_left') or 0)}d left)"
+        cap = int(ci.OFFICE_CAPS_D.get(office, 0))
+        if cap > 0:
+            rem = max(0, cap - int(ci.fortnight_spent(state, office, today)))
+            purse_s = f"purse {rem}/{cap}d ({actions_lbl})"
+    except Exception: pass
+    return act_s, purse_s
+
+def _first_account_line(conn, today_d, state, tid, tier, counties, est):
+    """Clear Year-1/Month-1 phrasing + deterministic prior-month (Dec 1065) baseline estimate."""
+    d = today_d or datetime.date(1066, 1, 1)
+    close_s = f"First monthly account closes {calendar.monthrange(d.year, d.month)[1]} {fm.MONTH_NAMES[d.month - 1]}"
+    if not counties: return f"{close_s}; no prior ledger sheet on file."
+    py, pm = (d.year - 1, 12) if d.month == 1 else (d.year, d.month - 1)
+    coin_est = 0
+    try:
+        from db import finance_engine as fe, finance_works as fw
+        tax_r = (state.get("tax") or {}).get(tid, "customary")
+        for ctid, cid, _cn, blob in counties:
+            kids = _rows(conn, "MATCH (c:LocationNode {id: $c})-[:CONTAINS]->(l:LocationNode) WHERE l.type IN ['Settlement', 'Village'] RETURN l.type", {"c": cid})
+            drow = {"county": cid, "blob": blob, "Settlement": sum(1 for r in kids if r[0] == "Settlement"), "Village": sum(1 for r in kids if r[0] == "Village")}
+            ra = fw.render_adders(blob, drow["Village"], mine_richness=fw.mine_richness_of(conn, cid)) if callable(getattr(fw, "render_adders", None)) else {}
+            coin_est += int(fe._render_month(ctid, drow, py, pm, tax_r, 10, base_add=int((ra or {}).get("base_add") or 0), survey_mult=float(blob.get("survey_mult") or 1.0), mine_add=int((ra or {}).get("mine_add") or 0))[1] or 0)
+    except Exception: pass
+    bill_est = int(est or 0) or (int(round(coin_est * fm.HOUSEHOLD_INCOME_SHARE)) + fm.lighting_cost(fm.HOUSEHOLD_TIER.get(tier, 2), pm) if coin_est > 0 else 0)
+    if coin_est <= 0: return f"{close_s}; no prior-month sheet struck before {fm.MONTH_NAMES[d.month - 1][:3]} {d.year}."
+    return f"{close_s}; {fm.MONTH_NAMES[pm - 1][:3]} {py} baseline estimate: ~{fm.fmt_lsd(coin_est)} coin render, ~{fm.fmt_lsd(bill_est)} bills (est. net {_fmt_signed(coin_est - bill_est)}; no prior ledger sheet struck)."
+
+def _startable_works(conn, state, pid, tid, cid):
+    """(startable_dict, econ_st) for one county inside a single sites pass."""
+    from db import finance_works as fw, sites as _sites_ff
+    econ_st = fw._get_econ_for_needs(conn, state)
+    st_e = {**state, "_econ": econ_st} if isinstance(econ_st, dict) else state
+    own = _sites_ff._pass(conn) is None
+    mine = _sites_ff.begin_pass(conn, st_e) if own else None
+    try: v = fw.view(conn, st_e, {"id": tid or "", "holder_cid": pid, "county_ids": [cid]}, light=True)
+    finally:
+        if own and _sites_ff._pass(conn) is mine: _sites_ff.end_pass(conn)
+    row = next((c for c in (v.get("counties") or []) if c.get("county_id") == cid), None)
+    return ((row or {}).get("startable") or {}), (econ_st if isinstance(econ_st, dict) else {})
+
+def _steward_works_line(conn, state, pid, counties):
+    """Built works + condition, active work, and up to 4 buildable works from finance_works.WORKS."""
+    if not counties: return ""
+    try:
+        from db import council_briefing as cb, finance_works as fw
+        sc = cb._seat_county(conn, pid, counties) or counties[0]
+        tid, cid, cname, blob = sc
+        built = [f"{(fw.WORKS.get(k) or {}).get('name', k).title()} ({int(e.get('condition', 100))}%)" for k, e in sorted((fw.works_of(blob).get("built") or {}).items()) if isinstance(e, dict)]
+        act_parts = _active_works_parts([sc])
+        startable, econ_st = _startable_works(conn, state, pid, tid, cid)
+        cty_e = (econ_st.get("counties") or {}).get(cid) or {}
+        pr, want = (cty_e.get("price") or {}), set()
+        if max(float(pr.get("bread_batch", 1) or 1), float(pr.get("flour_sack", 1) or 1)) >= 1.6: want |= {"ind:bakery", "mill", "ind:mill"}
+        if float(pr.get("ale_cask", 1) or 1) >= 1.6: want.add("ind:brewery")
+        if str(cty_e.get("band") or "") in ("lean", "dearth", "famine"): want.add("granary")
+        cands = sorted(((0 if k in want else 1, 0 if w.get("ok") else 1, int(w.get("cost_d") or 0), k, w) for k, w in startable.items() if w.get("ok") or w.get("reason") == "short_coin"), key=lambda x: x[:4])
+        buildable = [f"{str(w.get('name') or k).title()} ({fm.fmt_lsd(int(w.get('cost_d') or 0))}, {int(w.get('weeks') or 0)}w, {_WORK_PURPOSE.get(k, 'output')}{'' if w.get('ok') else ', short coin'})" for _a, _b, _c, k, w in cands[:4]]
+        bits = [f"built: {', '.join(built[:4]) or 'none'}"] + ([f"active: {act_parts[0]}"] if act_parts else []) + (["buildable: " + "; ".join(buildable)] if buildable else [])
+        return f"Works ({cname}): " + "; ".join(bits) + "."
+    except Exception as exc:
+        print(f"[finance_facts] steward works line skipped: {exc}"); return ""
+
+def _recent_council_motions_line(conn, state, tid, fort_id, limit=3):
+    """Recent carried or rejected council motions (including rejected votes from resolved sittings)."""
+    items, seen = [], set()
+    def _add(lbl, ver, ds="", extra=""):
+        lbl = str(lbl or "").strip().rstrip(".")[:72]
+        if lbl and (lbl.lower(), ver) not in seen:
+            seen.add((lbl.lower(), ver)); items.append(f"{ds + ': ' if ds else ''}{lbl} ({ver}{extra})")
+    if fort_id:
+        try:
+            for abs_m, raw in _rows(conn, "MATCH (e:EventNode) WHERE e.type = 'council_sitting' AND e.state = 'resolved' AND e.fort_id = $f RETURN e.abs_minute, e.detail ORDER BY e.abs_minute DESC, e.id DESC LIMIT 6", {"f": fort_id}):
+                res = (json.loads(raw or "{}") or {}).get("resolution") or {}
+                if not isinstance(res, dict): continue
+                ds = _fmt_day(int(res.get("closed_abs") or abs_m or 0) // 1440) if int(res.get("closed_abs") or abs_m or 0) > 0 else ""
+                for it in (res.get("items") or ()):
+                    if isinstance(it, dict) and it.get("verdict") in ("carried", "rejected"): _add(it.get("line") or it.get("kind"), it["verdict"], ds)
+                if res.get("motion") and res.get("verdict") in ("carried", "rejected"): _add(res["motion"], res["verdict"], ds)
+        except Exception: pass
+    for r in sorted(((state.get("council_recommendations") or {}).get(tid) or {}).values(), key=lambda x: -int((x or {}).get("sat_abs") or 0)):
+        if isinstance(r, dict) and r.get("verdict") in ("carried", "rejected"): _add(((r.get("motion") or {}).get("line")) or ((r.get("motion") or {}).get("kind")), r["verdict"])
+    for d in reversed((state.get("decisions") or [])[-6:]):
+        if isinstance(d, dict) and d.get("title_id") == tid and d.get("kind"):
+            arg_v = (d.get("args") or {}).get("key") or (d.get("args") or {}).get("rate") if isinstance(d.get("args"), dict) else ""
+            _add(str(d["kind"]).replace("_", " ") + (f" ({arg_v})" if arg_v else ""), "carried" if d.get("ok") else "failed", _fmt_day(d["day"]) if d.get("day") else "", f", {d.get('by') or 'council'}")
+    return ("Recent council motions: " + "; ".join(items[:limit]) + ".") if items else ""
 
 
 def _trim_lines(lines, limit, keep_tail=None):
@@ -768,12 +869,8 @@ def ledger_lines(conn, player_id=None, scope="full", steward_cid=None):
 
     lines = []
 
-    # 1. Coffers line (exact £/s/d)
-    if len(titles) == 1:
-        coffers_s = f"{tname}: {fm.fmt_lsd(gold)}"
-    else:
-        breakdown = ", ".join(f"{_short_title(t[1])} {fm.fmt_lsd(t[3])}" for t in titles[:4])
-        coffers_s = f"{fm.fmt_lsd(total_gold)} ({breakdown})"
+    # 1. Coffers line (exact £/s/d, deduplicated)
+    coffers_s = _coffers_str(titles, tname, total_gold)
     bill_s = f"; est. monthly bills {fm.fmt_lsd(est)}" if est > 0 else ""
     arr_s = f"; wages {arrears} month(s) in arrears" if arrears > 0 else ""
 
@@ -786,80 +883,62 @@ def ledger_lines(conn, player_id=None, scope="full", steward_cid=None):
     else:
         lines.append(f"Coffers: {coffers_s} ({band} — {pol.band_facts(band)}{bill_s}{arr_s}).")
 
-    # 2. Standing orders (full scope only)
+    # 2. Standing orders + real adjustable knobs (full scope only)
     if scope == "full":
         pol_map = pol.policy_of(state, tid)
-        order_bits = [
-            f"tax {tax_str}",
-            f"table {pol_map.get('table', 'customary')}",
-            f"repairs {pol_map.get('repairs', 'customary')}",
-            f"alms {pol_map.get('alms', 'customary')}",
-            f"focus {pol_map.get('focus', 'accounts')}",
-        ]
-        wcap = int(pol_map.get("wage_cap") or 0)
-        if wcap > 0:
-            order_bits.append(f"wage cap {fm.fmt_lsd(wcap)}")
+        order_bits = [f"tax {tax_str} [light/customary/harsh]", f"table {pol_map.get('table', 'customary')} [lean/customary/lordly]",
+                      f"repairs {pol_map.get('repairs', 'customary')} [deferred/customary/full]", f"alms {pol_map.get('alms', 'customary')} [none/customary/open]",
+                      f"focus {pol_map.get('focus', 'accounts')} [accounts/trade/stores]", f"barn_sales {pol_map.get('barn_sales', 'keep')}", f"seed_loans {pol_map.get('seed_loans', 'customary')}"]
+        if (wcap := int(pol_map.get("wage_cap") or 0)) > 0: order_bits.append(f"wage cap {fm.fmt_lsd(wcap)}")
         lines.append("Standing orders: " + ", ".join(order_bits) + ".")
 
-    # 3. Latest monthly account + prior-month net (full scope)
-    max_items = 10 if scope == "full" else 7 if scope in ("chancellor", "table") else 4
-    latest_line, prior_line = _format_month_entry(month_rows, tid, titles_by_id, max_items)
-    lines.append(latest_line)
-    if scope == "full" and prior_line:
-        lines.append(prior_line)
+    # 3. Latest monthly account (or clear Year-1 closing date + Dec 1065 baseline)
+    max_items = 8 if scope == "full" else 7 if scope in ("chancellor", "table") else 4
+    if not month_rows:
+        lines.append(_first_account_line(conn, today_d, state, tid, _tier, counties, est))
+    else:
+        latest_line, prior_line = _format_month_entry(month_rows, tid, titles_by_id, max_items)
+        if scope == "full" and prior_line:
+            latest_line = f"{latest_line.rstrip('.')}; {prior_line[0].lower()}{prior_line[1:]}"
+        lines.append(latest_line)
 
-    # 4. Recent non-month LedgerNode entries
-    move_cap = 5 if scope == "full" else 3 if scope in ("chancellor", "table") else 2
-    _by_ids = []
-    for _m in move_rows[:move_cap]:
-        _it = _m.get("lines") or []
-        if _it and isinstance(_it[0], dict) and _it[0].get("by"):
-            _by_ids.append(str(_it[0]["by"]))
-    moves_line = _format_recent_moves(move_rows, move_cap, _bulk_names(conn, _by_ids))
-    if moves_line:
-        lines.append(moves_line)
-
-    # 5. Render-ride shortfalls (exact reeve + town names, steward_gate respected)
-    if scope in ("full", "chancellor", "table"):
-        ride_line = _render_ride_line(conn, state, pid, counties, today)
-        if ride_line:
-            lines.append(ride_line)
-
-    # 6. Active works & standing debts/geld
+    # 4. Works (Steward gets built + active + buildable WORKS; others get active/debts)
     if scope == "counting":
+        moves_line = _format_recent_moves(move_rows, 2)
+        if moves_line: lines.append(moves_line)
         debts = _debts_parts(state, today, soon_only=True)
-        if debts:
-            lines.append("Debts due soon: " + "; ".join(debts[:3]) + ".")
+        if debts: lines.append("Debts due soon: " + "; ".join(debts[:3]) + ".")
         return _trim_lines(lines, BUDGET_COUNTING)
 
-    works = _active_works_parts(counties)
+    if scope == "full":
+        wline = _steward_works_line(conn, state, pid, counties)
+        if wline: lines.append(wline)
+        if steward_cid:
+            priv = _steward_private_skim_line(conn, state, steward_cid, titles, today, today_d)
+            if priv: lines.append(priv)
+        ml = _recent_council_motions_line(conn, state, tid, _home_fort_of(conn, steward_cid) or _home_fort_of(conn, pid))
+        if ml: lines.append(ml)
+
+    # 5. Recent non-month LedgerNode entries & render-ride shortfalls
+    move_cap = 4 if scope == "full" else 3
+    _by_ids = [str(m["lines"][0]["by"]) for m in move_rows[:move_cap] if m.get("lines") and isinstance(m["lines"][0], dict) and m["lines"][0].get("by")]
+    moves_line = _format_recent_moves(move_rows, move_cap, _bulk_names(conn, _by_ids))
+    if moves_line: lines.append(moves_line)
+    ride_line = _render_ride_line(conn, state, pid, counties, today)
+    if ride_line: lines.append(ride_line)
+
+    # 6. Standing debts/geld (+ active works for non-steward scopes)
     debts = _debts_parts(state, today, soon_only=False)
     if scope == "full":
-        w_txt = "; ".join(works[:2]) if works else "none"
-        d_txt = "; ".join(debts[:3]) if debts else "none"
-        lines.append(f"Active works: {w_txt}. Standing debts: {d_txt}.")
+        if debts: lines.append("Standing debts: " + "; ".join(debts[:3]) + ".")
     else:
-        bits = []
-        if works:
-            bits.append("Active works: " + "; ".join(works[:2]))
-        if debts:
-            bits.append("Standing debts: " + "; ".join(debts[:2]))
-        if bits:
-            lines.append("; ".join(bits) + ".")
+        works = _active_works_parts(counties)
+        bits = (["Active works: " + "; ".join(works[:2])] if works else []) + (["Standing debts: " + "; ".join(debts[:2])] if debts else [])
+        if bits: lines.append("; ".join(bits) + ".")
 
-    # 7. Dishonest-steward private note (Steward ONLY — never table/chancellor/counting)
-    if scope == "full" and steward_cid:
-        priv = _steward_private_skim_line(conn, state, steward_cid, titles, today, today_d)
-        if priv:
-            lines.append(priv)
-
-    # 7b. Who keeps the chest (cases C4): full / chancellor / table only
-    if scope in ("full", "chancellor", "table"):
-        custody = _custody_line(conn, pid, tid)
-        if custody:
-            lines.append(custody)
-
-    # 8. Closed-world grounding anchor
+    # 7. Who keeps the chest (cases C4) & closed-world anchor
+    custody = _custody_line(conn, pid, tid)
+    if custody: lines.append(custody)
     lines.append(CLOSED_WORLD_LINE)
     cap = BUDGET_STEWARD if scope == "full" else BUDGET_TABLE if scope == "table" else BUDGET_CHANCELLOR
     return _trim_lines(lines, cap, keep_tail=CLOSED_WORLD_LINE)
@@ -1013,6 +1092,16 @@ def _marshal_lines(conn, state, pid, tid, tier, gold, facts_std, goals, today):
         )
     except Exception as exc:
         print(f"[finance_facts] marshal military view skipped: {exc}")
+    try:
+        from db import council_briefing as cb, manpower as mp
+        bits = []
+        if sc := cb._seat_county(conn, pid, _held_counties(conn, pid)):
+            bits.append(f"levy pool {int((mp.view(conn, state, sc[1]) or {}).get('levy_pool') or 0)} in {sc[2]}")
+        deb = [x for x in (state.get("patrol_debriefs") or []) if isinstance(x, dict) and today - 14 <= int(x.get("day") or 0) <= today]
+        if deb and deb[-1].get("summary"): bits.append(f"last patrol: {str(deb[-1]['summary']).rstrip('.')}")
+        bits.extend(x for x in _office_mission_purse(state, pid, "marshal", today, "watch_supplies, scout_guard") if x)
+        if bits: out.append("Levies & patrols: " + "; ".join(bits) + ".")
+    except Exception: pass
 
     try:
         from db import council_intel as ci
@@ -1068,6 +1157,139 @@ def _skim_hidden(conn, last):
         return False
 
 
+def _spymaster_inquiries_line(conn, state, pid, npc_cid, today):
+    """Active inquiries (zero culprit leaks), spymaster missions, and 84d discretionary purse."""
+    bits, inqs = [], []
+    try:
+        for crime, acc, raw_d in _rows(conn, "MATCH (k:CaseNode) WHERE k.state = 'inquiry' RETURN k.crime, k.accuser_id, k.detail ORDER BY k.id"):
+            try: inq = (json.loads(raw_d or "{}") or {}).get("inquiry") or {}
+            except Exception: inq = {}
+            if ({acc, inq.get("by"), inq.get("investigator")} | set(inq.get("investigators") or ())) & {pid, npc_cid}:
+                inqs.append(str(crime or inq.get("of") or "matter").replace("_", " "))
+        if inqs: bits.append(f"{len(inqs)} open inquiry/inquiries ({', '.join(sorted(set(inqs))[:3])})")
+    except Exception: pass
+    bits.extend(x for x in _office_mission_purse(state, pid, "spymaster", today, "informant_coin") if x)
+    return ("Inquiries & purse: " + "; ".join(bits) + ".") if bits else ""
+
+def _chancellor_statecraft_line(conn, state, pid, tid, today):
+    """Compact heir, diplomatic letters, active chancellor missions & 84d purse."""
+    bits = []
+    try:
+        h = _one(conn, "MATCH (c:Character)-[r:HEIR_TO]->(t:TitleNode {id: $t}) WHERE coalesce(c.is_dead, false) = false RETURN c.name ORDER BY r.line_of_succession, c.id LIMIT 1", {"t": tid})
+        bits.append(f"heir {h[0]}" if h and h[0] else "no heir in succession")
+        from db import diplomacy as dip
+        pend = [p for p in (dip.pending_for(conn, pid, known_only=True) or []) if p.get("kind") in ("betrothal", "marriage", "alliance", "nap")]
+        if pend: bits.append(f"{len(pend)} pending letter(s)")
+    except Exception: pass
+    bits.extend(x for x in _office_mission_purse(state, pid, "chancellor", today, "scout_envoy") if x)
+    return ("Statecraft: " + "; ".join(bits) + ".") if bits else ""
+
+def _fort_souls(conn, fort_id, cols):
+    """Living souls sleeping or standing in `fort_id` (keyed by cid)."""
+    out = {}
+    for pat in ("-[:CONTAINS]->(:LocationNode)-[:CONTAINS]->(:LocationNode)<-[:SLEEPS_AT]-",
+                "-[:CONTAINS]->(:LocationNode)-[:CONTAINS]->(:LocationNode)<-[:LOCATED_IN]-", "<-[:LOCATED_IN]-"):
+        for r in _rows(conn, f"MATCH (f:LocationNode {{id: $f}}){pat}(c:Character) WHERE coalesce(c.is_dead, false) = false RETURN DISTINCT c.id, {cols} ORDER BY c.id", {"f": fort_id}):
+            out.setdefault(r[0], r[1:])
+    return out
+
+def _physician_lines(conn, pid, fort_id, today):
+    """3-4 terse lines of household sick/wounded/visibly-showing pregnant patients (zero oracle leaks)."""
+    if not fort_id: return []
+    from db import conditions as cond_m, lifecycle_engine as le
+    souls, sick, wounded, showing = _fort_souls(conn, fort_id, "c.name, c.temp_traits, c.gender"), [], [], []
+    for cid in sorted(souls):
+        nm, raw_tt, gen = souls[cid][0] or cid, souls[cid][1], str(souls[cid][2] or "")
+        try: items = json.loads(raw_tt or "[]") if isinstance(raw_tt, str) else list(raw_tt or [])
+        except Exception: items = []
+        for it in (items if isinstance(items, list) else ()):
+            if not isinstance(it, dict): continue
+            tr, cd = str(it.get("trait") or ""), it.get("cond") if isinstance(it.get("cond"), dict) else {}
+            sev, abed = max(1, min(4, int(cd.get("sev") or 1))), (", abed" if cd.get("abed") else "")
+            if tr == "Wounded": wounded.append(f"{nm} ({cond_m.WOUND_SEV_NAMES.get(sev, 'wounded')}{abed})")
+            elif tr == "Ill": sick.append(f"{nm} ({cond_m.SICK_SEV_NAMES.get(sev, 'ailing')}{abed})")
+        if gen.lower().startswith("f"):
+            try:
+                if (preg := le.pregnancy_of(conn, cid, day_ord=today or None)) and preg.get("shows"): showing.append(f"{nm} (~{int(preg.get('months') or 5)} mo)")
+            except Exception: pass
+    return _trim_lines([
+        f"Household under care ({len(souls)} souls): sick — {', '.join(sick[:4]) or 'none'}; wounded — {', '.join(wounded[:4]) or 'none'}.",
+        f"Confinement watch (visibly with child): {', '.join(showing[:4]) or 'none'}.",
+        "Physician's craft: tend wounds, chills, and fevers with simples and bed rest.",
+    ], BUDGET_ROLE)
+
+def _guard_captain_lines(conn, state, pid, tid, fort_id, today, band, arrears):
+    """3-4 terse lines of watch posture, active shift, and gaol count/capacity."""
+    lines = []
+    try:
+        from db import captain as cap_m, dungeon as dg, schedule_model as sm
+        trow = _one(conn, "MATCH (g:GameState) RETURN g.current_time")
+        hour = int(trow[0] or 600) // 60 if trow else 10
+        shift_nm = "dawn (06-14)" if 6 <= hour < 14 else ("day (14-22)" if 14 <= hour < 22 else "night (22-06)")
+        guards = [c for c, (rlist,) in sorted(_fort_souls(conn, fort_id, "c.roles").items()) if {str(r).strip().lower() for r in (rlist or ()) if r} & cap_m._GUARD_ROLES] if fort_id else []
+        lines.append(f"Watch posture: {cap_m.watch_of(conn, tid, state=state)} [levers: lax/steady/hard]; {sum(1 for c in guards if sm._on_watch(c, hour))}/{len(guards)} guard(s) standing {shift_nm} watch.")
+        cap = dg.capacity_of(conn, fort_id, captor=pid, day_ord=today or None) if fort_id else {"held": 0, "effective": 0, "cap": 0, "cells": 0, "status": "normal"}
+        lines.append(f"Gaol & cells: {cap['held']} held across {cap['cells']} cell(s) (load {cap['effective']}/{cap['cap']}, {cap['status']}).")
+    except Exception as exc: print(f"[finance_facts] guard captain lines skipped: {exc}")
+    lines.append(f"Garrison pay: {arrears} month(s) in arrears; the watch grumbles." if arrears > 0 else ("Garrison pay: the chest is thin; keep watch tight." if band == "empty" else "Garrison pay: standing wages paid on the day."))
+    return _trim_lines(lines, BUDGET_ROLE)
+
+def _town_head_settlement(conn, npc_cid, pid, roles):
+    """Authoritative (sid, sname, stype, cid, cname, sblob) if npc_cid heads a player-held settlement."""
+    held_c = {cid: cname for _t, cid, cname, _b in _held_counties(conn, pid)}
+    if not held_c: return None
+    qs = ["MATCH (c:Character {id: $c})-[:HEADS]->(s:LocationNode)<-[:CONTAINS]-(co:LocationNode {type: 'County'}) WHERE s.type IN ['Settlement', 'Village'] RETURN s.id, s.name, s.type, co.id, s.blob ORDER BY s.id LIMIT 1"]
+    if "mayor" in roles:
+        qs += ["MATCH (co:LocationNode {type: 'County'})-[:CONTAINS]->(s:LocationNode)<-[:LOCATED_IN]-(c:Character {id: $c}) WHERE s.type IN ['Settlement', 'Village'] RETURN s.id, s.name, s.type, co.id, s.blob ORDER BY s.id LIMIT 1",
+               "MATCH (co:LocationNode {type: 'County'})-[:CONTAINS]->(s:LocationNode)-[:CONTAINS]->(:LocationNode)<-[:LOCATED_IN]-(c:Character {id: $c}) WHERE s.type IN ['Settlement', 'Village'] RETURN s.id, s.name, s.type, co.id, s.blob ORDER BY s.id LIMIT 1"]
+    for q in qs:
+        if (r := _one(conn, q, {"c": npc_cid})) and r[3] in held_c:
+            try: sb = json.loads(r[4] or "{}") or {}
+            except Exception: sb = {}
+            return (r[0], r[1] or r[0], r[2] or "Settlement", r[3], held_c[r[3]], sb if isinstance(sb, dict) else {})
+    return None
+
+def _town_mayor_lines(conn, npc_cid, pid, today, tinfo):
+    """3-5 terse lines for a Town Mayor/Reeve: dear-goods causes, charter pressure & real lord levers."""
+    sid, sname, _st, cid, cname, sblob = tinfo
+    lines = []
+    try:
+        from db import econ, econ_catalog as ec, town_growth as tg, town_liberties as tl
+        est = econ.load(conn)
+        cty = (est.get("counties") or {}).get(cid) or {}
+        band, prices, stock, inds, edicts = str(cty.get("band") or "enough"), cty.get("price") or {}, cty.get("stock") or {}, cty.get("industries") or [], (est.get("edicts") or {}).get(cid) or {}
+        has_ind = lambda k: any(i.get("kind") == k and int(i.get("level") or 0) > 0 and not i.get("vacant_since") for i in inds)
+        low_grain = float(stock.get("grain_sack", 0) or 0) < 5 or band in ("lean", "dearth", "famine")
+        causes = []
+        for _p, _m, g in sorted(((0 if g in ("bread_batch", "ale_cask", "flour_sack", "grain_sack") else 1, -float(m or 1), g) for g, m in prices.items() if g in ec.GOODS and float(m or 1) >= 1.6))[:3]:
+            why = []
+            if g in ("bread_batch", "flour_sack"):
+                if low_grain: why.append("short grain")
+                if g == "bread_batch" and float(stock.get("flour_sack", 0) or 0) < 3: why.append("short flour")
+                if g == "bread_batch" and not has_ind("bakery"): why.append("no active bakery")
+                if not has_ind("mill"): why.append("no active mill")
+                if g == "bread_batch" and int(edicts.get("assize") or 0) > today: why.append("bread assize squeezing bakers")
+            elif g == "ale_cask":
+                if low_grain: why.append("short grain")
+                if not has_ind("brewery"): why.append("no active brewery")
+            if int(cty.get("ravaged_week") or 0) and (today // 7 - int(cty["ravaged_week"])) <= 13: why.append("recent ravaging")
+            causes.append(f"{ec.good_name(g)} dear ({', '.join(why) if why else 'tight supply'})")
+        lines.append(f"Town of {sname} ({cname}): county stores {band}; {'; '.join(causes) if causes else 'market prices steady'}.")
+        held_l = sorted(tl.held_keys(conn, sid) or ())
+        lacking = [k for k in ("market", "fair", "reeve", "farm") if k not in held_l]
+        ref = [k for k in lacking if int(tl.refused_day(conn, sid, k) or 0) > 0]
+        f_iss = (["burnt quarters"] if sblob.get("burnt_quarter") else []) + ([f"{len(u)} unhoused"] if (u := tg.unhoused(conn, sid, sblob)) else [])
+        ref_s, iss_s = ", ".join(ref), ", ".join(f_iss)
+        lines.append(f"Charters & guilds: holds {', '.join(held_l) or 'none'}; sought: {', '.join(lacking) or 'none'}{f' (refused: {ref_s})' if ref_s else ''}{f'; strain: {iss_s}' if iss_s else ''}.")
+        lines.append("Lord's levers: works (mill/bakery/brewery/granary/market_charter/town_walls), town_relief, set_tax, barn_sales, food edicts, or liberty charter.")
+    except Exception as exc: print(f"[finance_facts] town mayor lines skipped: {exc}")
+    try:
+        from db import render_ride as rr
+        if rl := (rr.reeve_lines(conn, npc_cid) or []): lines.append(rl[0])
+    except Exception: pass
+    return _trim_lines(lines, BUDGET_ROLE)
+
+
 def _chancellor_audit_lines(state, tid, conn=None):
     """Audit findings & active audit state for the Chancellor."""
     out = []
@@ -1108,22 +1330,27 @@ def chest_facts(conn, npc_cid, npc_room=None, player_id=None, formal_council: bo
     office = _resolve_office(roles)
     sworn = bool(roles & SWORN_TOKENS)
 
-    if not office and not sworn and not formal_council:
-        return []
-
     pid = player_id or _player_id(conn)
     if not pid or npc_cid == pid:
-        return []
-
-    state = fe._load_state(conn)
-    titles = _player_titles(conn, pid)
-    if not titles:
         return []
 
     council_of, serves_cid = _char_service(conn, npc_cid)
     # Never leak player books to a foreign ruler's sworn councillor.
     if council_of and council_of != pid:
         return []
+
+    town_info = _town_head_settlement(conn, npc_cid, pid, roles) if not office else None
+    if not office and not sworn and not formal_council and not town_info:
+        return []
+
+    state = fe._load_state(conn)
+    titles = _player_titles(conn, pid)
+    if not titles:
+        return []
+    today = _today(conn)
+
+    if town_info and not formal_council:
+        return _town_mayor_lines(conn, npc_cid, pid, today, town_info)
 
     belongs = _belongs_to_player(conn, npc_cid, pid, office, council_of, serves_cid, state, titles)
     if not belongs:
@@ -1137,9 +1364,8 @@ def chest_facts(conn, npc_cid, npc_room=None, player_id=None, formal_council: bo
     arrears = int((state.get("arrears") or {}).get(tid, 0))
     facts_std = (state.get("facts") or {}).get(tid) or []
     goals = (state.get("officer_goals") or {}).get(tid) or {}
-    today = _today(conn)
 
-    # 1. Steward: full live ledger + standing ask + recent tidings + closed-world anchor
+    # 1. Steward: full live ledger + works + baseline + standing ask + 3rd-person tidings + anchor
     if office == "steward":
         base = ledger_lines(conn, pid, scope="full", steward_cid=npc_cid)
         extras = []
@@ -1153,19 +1379,21 @@ def chest_facts(conn, npc_cid, npc_room=None, player_id=None, formal_council: bo
                 print(f"[finance_facts] steward goal skipped: {exc}")
         for t_ in (state.get("tidings") or [])[-2:]:
             if t_:
-                extras.append(f"Lately: {t_}.")
+                extras.append(f"Lately: {_lord_pov(t_)}.")
         extras.extend(_rising_pressure_lines(conn, state, "steward"))
         if CLOSED_WORLD_LINE in base:
             body = [l for l in base if l != CLOSED_WORLD_LINE]
             return _trim_lines(body + extras + [CLOSED_WORLD_LINE], BUDGET_STEWARD, keep_tail=CLOSED_WORLD_LINE)
         return _trim_lines(base + extras, BUDGET_STEWARD)
 
-    # 2. Chancellor: exact ledger summary + audit state + closed-world anchor
+    # 2. Chancellor: exact ledger summary + audit state + statecraft + closed-world anchor
     if office == "chancellor":
         base = ledger_lines(conn, pid, scope="chancellor")
         audit = _chancellor_audit_lines(state, tid, conn)
         body = [l for l in base if l != CLOSED_WORLD_LINE]
         extras = _rising_pressure_lines(conn, state, "chancellor")
+        sc_line = _chancellor_statecraft_line(conn, state, pid, tid, today)
+        if sc_line: extras.append(sc_line)
         opp = _weak_neighbour_line(conn, pid, tid, "chancellor", today)
         if opp:
             extras.append(opp)
@@ -1175,7 +1403,7 @@ def chest_facts(conn, npc_cid, npc_room=None, player_id=None, formal_council: bo
             merged.append(CLOSED_WORLD_LINE)
         return _trim_lines(merged, BUDGET_CHANCELLOR_AUDIT, keep_tail=CLOSED_WORLD_LINE)
 
-    # 3. Spymaster: spy_staff lines (first!) + council_intel home watch (+ Table Roll in council)
+    # 3. Spymaster: spy_staff lines (first!) + threats + inquiries/purse + council_intel home watch
     if office == "spymaster":
         lines = []
         try:
@@ -1184,26 +1412,47 @@ def chest_facts(conn, npc_cid, npc_room=None, player_id=None, formal_council: bo
         except Exception as exc:
             print(f"[finance_facts] spymaster facts skipped: {exc}")
         lines.extend(_war_threat_lines(conn, pid, today, cap=2))
+        inq_l = _spymaster_inquiries_line(conn, state, pid, npc_cid, today)
+        if inq_l: lines.append(inq_l)
         lines.extend(_rising_pressure_lines(conn, state, "spymaster"))
         lines.extend(_spymaster_intel_lines(conn, state, pid, npc_cid, today))
         if band == "empty" and not any("chest" in l for l in lines):
             lines.append("Everyone in the hall knows the chest is empty: tallow, not wax, and thin ale.")
         if formal_council:
-            role_part = _trim_lines(lines, 4)
+            role_part = _trim_lines(lines, 5)
             table_part = ledger_lines(conn, pid, scope="table")
             return _trim_lines(role_part + table_part, len(role_part) + BUDGET_TABLE, keep_tail=CLOSED_WORLD_LINE)
         return _trim_lines(lines, BUDGET_SPYMASTER)
 
-    # 4. Marshal / Constable / Castellan: military pay + banditry bands + asks (+ Table Roll in council)
+    # 4. Marshal / Constable / Castellan: military pay + levies/patrols + banditry + asks
     if office in ("marshal", "constable", "castellan"):
         lines = _marshal_lines(conn, state, pid, tid, tier, gold, facts_std, goals, today)
         if band == "empty" and not any("chest" in l for l in lines):
             lines.append("Everyone in the hall knows the chest is empty: tallow, not wax, and thin ale.")
         if formal_council:
-            role_part = _trim_lines(lines, 4)
+            role_part = _trim_lines(lines, 5)
             table_part = ledger_lines(conn, pid, scope="table")
             return _trim_lines(role_part + table_part, len(role_part) + BUDGET_TABLE, keep_tail=CLOSED_WORLD_LINE)
         return _trim_lines(lines, BUDGET_MARSHAL)
+
+    if office == "chaplain":
+        try:
+            from db import council_briefing as _cb
+            acts = [a for a in (state.get("office_actions") or []) if isinstance(a, dict) and today - 14 <= int(a.get("day") or 0) <= today]
+            lines = _cb.chaplain_portfolio(conn, pid, today, state, acts)
+        except Exception: lines = []
+        if formal_council:
+            tp = ledger_lines(conn, pid, scope="table")
+            return _trim_lines(lines[:3] + tp, len(lines[:3]) + BUDGET_TABLE, keep_tail=CLOSED_WORLD_LINE)
+        return _trim_lines(lines, 6)
+
+    if office == "physician":
+        lines = _physician_lines(conn, pid, _home_fort_of(conn, npc_cid) or _home_fort_of(conn, pid), today)
+        return _trim_lines(lines + ledger_lines(conn, pid, scope="table"), len(lines) + BUDGET_TABLE, keep_tail=CLOSED_WORLD_LINE) if formal_council else lines
+
+    if office == "guard_captain":
+        lines = _guard_captain_lines(conn, state, pid, tid, _home_fort_of(conn, npc_cid) or _home_fort_of(conn, pid), today, band, arrears)
+        return _trim_lines(lines + ledger_lines(conn, pid, scope="table"), len(lines) + BUDGET_TABLE, keep_tail=CLOSED_WORLD_LINE) if formal_council else lines
 
     # 5. Master of Works: treasury affordability line alongside foreman.works_lines (+ Table Roll in council)
     if office == "master_of_works":
@@ -1245,55 +1494,37 @@ def chest_facts(conn, npc_cid, npc_room=None, player_id=None, formal_council: bo
     return []
 
 
+def officer_portfolio(conn, npc_cid, npc_room=None, player_id=None, formal_council: bool = False):
+    """Wave 2 prompt entry: return (section_header, lines); Chaplain always uses THE FAITH & PARISHES."""
+    lines = chest_facts(conn, npc_cid, npc_room=npc_room, player_id=player_id, formal_council=formal_council)
+    if not lines: return "", []
+    row = _one(conn, "MATCH (c:Character {id: $c}) RETURN c.roles", {"c": npc_cid})
+    roles = {str(r).strip().lower().replace(" ", "_") for r in ((row[0] if row else None) or [])}
+    office = _resolve_office(roles)
+    if office == "chaplain": return FAITH_PARISHES_HEADER, lines
+    if not formal_council:
+        if office in PORTFOLIO_HEADERS: return PORTFOLIO_HEADERS[office], lines
+        if not office and (pid := player_id or _player_id(conn)) and _town_head_settlement(conn, npc_cid, pid, roles): return PORTFOLIO_HEADERS["town_mayor"], lines
+    return CHEST_HEADER, lines
+
+
 # ---------------------------------------------------------------------------
 # Public API 3: fiscal_table_fact() for council_division.table_facts()
 # ---------------------------------------------------------------------------
 
 def work_alternatives_line(conn, pid, county_id, exclude_key=None, cap=4):
-    """'Other works the county could begin instead: X (cost, N weeks); ...' --
-    the works the lord could start in `county_id` now, cheapest first, beside the
-    one proposed (12-02: the council weighed a mill without knowing what else the
-    chest could buy). '' when there are none or the county is unread."""
-    if not (pid and county_id):
-        return ""
+    """'Other works the county could begin instead: X (cost, N weeks); ...' for `county_id`."""
+    if not (pid and county_id): return ""
     try:
-        from db import finance_engine as fe, finance_model as fm, finance_works as fw
-        from db import towns_book as tb
-        state = fe._load_state(conn)
-        econ_st = fw._get_econ_for_needs(conn, state)
-        if isinstance(econ_st, dict):
-            state = {**state, "_econ": econ_st}
-        title = {"id": tb._seal(conn, pid, county_id) or "", "holder_cid": pid,
-                 "county_ids": [county_id]}
-        # A READ-ONLY VIEW asks work_sites.resolve the county's structure once
-        # per catalogue work; inside a sites pass it is read once (first-pulse
-        # bench 2026-12-04: this line was ~1 s of the session's first pulse and
-        # ~2.5 s of the council's absent sitting). Opened only when no pass is
-        # open (a monthly pass keeps its own), and closed only if still ours.
-        from db import sites as _sites_ff
-        _own_pass = _sites_ff._pass(conn) is None
-        if _own_pass:
-            _mine = _sites_ff.begin_pass(conn, state)   # this thread's own (sites._TL)
-        try:
-            v = fw.view(conn, state, title, light=True)
-        finally:
-            if _own_pass and _sites_ff._pass(conn) is _mine:
-                _sites_ff.end_pass(conn)
-        row = next((c for c in v.get("counties") or [] if c.get("county_id") == county_id), None)
-        offers = sorted(((int(w.get("cost_d") or 0), w) for k, w in
-                         ((row or {}).get("startable") or {}).items()
+        from db import finance_engine as fe, towns_book as tb
+        startable, _e = _startable_works(conn, fe._load_state(conn), pid, tb._seal(conn, pid, county_id) or "", county_id)
+        offers = sorted(((int(w.get("cost_d") or 0), w) for k, w in startable.items()
                          if k != exclude_key and (w.get("ok") or w.get("reason") == "short_coin")),
                         key=lambda cw: (cw[0], str(cw[1].get("name") or "")))
-        bits = []
-        for cost, w in offers[:cap]:
-            short = "" if w.get("ok") else ", beyond the chest now"
-            bits.append(f"{w.get('name')} ({fm.fmt_lsd(cost)}, {int(w.get('weeks') or 0)} weeks{short})")
-        if not bits:
-            return ""
-        return "Other works the county could begin instead: " + "; ".join(bits) + "."
+        bits = [f"{w.get('name')} ({fm.fmt_lsd(c)}, {int(w.get('weeks') or 0)} weeks{'' if w.get('ok') else ', beyond the chest now'})" for c, w in offers[:cap]]
+        return ("Other works the county could begin instead: " + "; ".join(bits) + ".") if bits else ""
     except Exception as exc:
-        print(f"[finance-facts] the other works of {county_id} unread: {exc}")
-        return ""
+        print(f"[finance-facts] the other works of {county_id} unread: {exc}"); return ""
 
 
 def fiscal_table_fact(conn, player_id, spec=None):

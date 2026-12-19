@@ -37,7 +37,13 @@ export interface FightHost {
   /** The name the place shows for her (an unmet soul by station), else null. */
   nameOf(cid: string): string | null;
   /** The body engine's rises and the lord's posture as drawn. */
-  readonly engine: { risePlayer(): void; riseNpc(cid: string): void; readonly playerPosture: PoseKind };
+  readonly engine: {
+    risePlayer(o?: { stepOff?: boolean }): void;
+    riseNpc(cid: string, o?: { stepOff?: boolean }): void;
+    readonly playerPosture: PoseKind;
+  };
+  /** Optional furniture-aware stand point when squaring up against a foe. */
+  standNear?(target: Vector3, from: Vector3, gap: number): Vector3;
   /** The furniture ledger (only `heldBy('player')` is asked). */
   readonly spots: { heldBy(key: string): unknown };
   /** The ground under the fight at (x, z): keep markY on the lord's storey (G#5), street groundAt. */
@@ -215,26 +221,26 @@ export function createFightStaging(host: FightHost) {
       const playerWisp = host.playerBody();
       if (!me || !playerWisp) return;
       if (host.saddled?.()) return;   // (the road's mounted column: they fight where they ride)
-      // He fights on his feet: out of the chair — or the bed a plot's
-      // blades woke him in — even when his foe is already at arm's length.
-      if (!me.down && !me.out && !me.dead) host.engine.risePlayer();
       const foes = Object.values(st.fighters).filter((f) => f.side !== me.side);
+      const fw = foes.length ? fightWisp(foes[0].cid) : null;
+      const willWalk = !!fw && Vector3.Distance(playerWisp.anchor, fw.anchor) > 1.4;
+      // He fights on his feet: out of the chair — or the bed a plot's
+      // blades woke him in — stepping off furniture if not walking across.
+      if (!me.down && !me.out && !me.dead) host.engine.risePlayer({ stepOff: !willWalk });
       for (const f of Object.values(st.fighters)) {
         if (f.is_player) continue;
-        // Up out of the chair on the book (P3: the server asked, the
-        // stand applied through applyBody).
-        if (!fightDown.has(f.cid)) host.engine.riseNpc(f.cid);
+        // Up out of the chair on the book (P3: step off furniture since NPCs stand ground).
+        if (!fightDown.has(f.cid)) host.engine.riseNpc(f.cid, { stepOff: true });
       }
-      const fw = foes.length ? fightWisp(foes[0].cid) : null;
       if (!fw) return;
       const pw = playerWisp;
       const faceOff = (): void => {
         pw.face(fw.anchor);
         for (const f of foes) fightWisp(f.cid)?.face(pw.anchor);
       };
-      if (Vector3.Distance(pw.anchor, fw.anchor) > 1.4) {
+      if (willWalk) {
         const dir = fw.anchor.subtract(pw.anchor).normalize();
-        const spot = fw.anchor.subtract(dir.scale(1.0));
+        const spot = host.standNear ? host.standNear(fw.anchor, pw.anchor, 1.0) : fw.anchor.subtract(dir.scale(1.0));
         spot.y = host.floorY(spot.x, spot.z) + host.anchorOffset(me.cid);
         if (host.engine.playerPosture !== 'stand' || host.spots.heldBy('player')) host.engine.risePlayer();
         void pw.walkTo(spot).then(() => { if (!isGone()) faceOff(); });

@@ -1181,11 +1181,17 @@ def endowments_give(body: EndowBody):
 # ---------------------------------------------------------------------- reads
 
 def build_council_book(conn):
-    from db import officer_missions as om, diplomacy
+    from db import council_inspections as ci, diplomacy, officer_missions as om
     pid = diplomacy.player_id(conn)
     if not pid:
         return {"seats": []}
-    return om.council_book(conn, pid)
+    book = om.council_book(conn, pid)
+    day = book.get("day")
+    for s in book.get("seats") or ():
+        cid = (s.get("holder") or {}).get("cid") or ""
+        if "away_status" not in s:
+            s["away_status"] = ci.away_status_for(conn, pid, cid, day=day) if cid else ""
+    return book
 
 
 @router.get("/api/council/book")
@@ -1380,8 +1386,10 @@ def _build_letters_book(conn, pid, scope=None, desk_id=None, here_room=None):
                 {"pid": pid, "ids": thread_cids})}
         except Exception as exc:
             print(f"[statecraft] met query error: {exc}")
-    from_places = sorted({l.get("from_place") for l, _mo, _mi, _ot, sp in vis
-                          if not l.get("instrument_id") and not sp and l.get("from_place")})
+    from_places = sorted({l.get("from_place") for l, _mo, mine_in, _ot, sp in vis
+                          if not l.get("instrument_id") and not sp
+                          and not (mine_in and l.get("state") in _UNREAD)
+                          and l.get("from_place")})
     place_names = {}
     if from_places:
         try:
@@ -1390,11 +1398,17 @@ def _build_letters_book(conn, pid, scope=None, desk_id=None, here_room=None):
                 {"ids": from_places})}
         except Exception as exc:
             print(f"[letters] written-at skipped: {exc}")
+    summ_info = None
+    if any(str(l.get("instrument_id") or "").startswith(diplomacy.SUMMONS_PREFIX) for l, *_ in vis):
+        try:
+            from db import war_engine as _we_bk; summ_info = _we_bk.summons_state(conn, known_only=False)
+        except Exception as exc: print(f"[letters] summons lookup skipped: {exc}")
     threads, road = {}, []
     docket_built, docket_by_id, docket_by_rec, route_cache = False, None, None, {}
     for l, mine_out, mine_in, other, sealed_plot in vis:
+        is_inst_doc = bool(l.get("instrument_id") and l.get("origin") == "instrument")
         if mine_out and l.get("state") in ("queued", "in_transit") \
-                and not l.get("instrument_id"):
+                and not is_inst_doc:
             _eta = l.get("eta_day")   # stamped at sealing (post_api.send_letter)
             _eta = int(_eta) if _eta else None
             road.append({"kind": "letter",
@@ -1414,45 +1428,49 @@ def _build_letters_book(conn, pid, scope=None, desk_id=None, here_room=None):
                 "portrait": (f"/api/character/{quote(other)}/portrait"
                              if known and ((other in met_cids) or other == pid) else None),
                 "is_ruler": other in ruler_cids, "unread": 0, "letters": []}
+        is_unread = bool(mine_in and l.get("state") in _UNREAD)
+        sealed_mask = bool(is_unread or sealed_plot)
         entry = {"id": l["id"], "dir": "out" if mine_out else "in",
                  "day": int(l.get("sent_minute", 0)) // 1440,
-                 "intent": "news" if sealed_plot else l.get("intent", "news"),
-                 "state": l.get("state") or "",
-                 "unread": bool(mine_in and l.get("state") in _UNREAD),
-                 # an unsigned letter's wax says nothing of its writer
-                 # (heraldry P3); an instrument is always under seal
+                 "intent": "news" if sealed_mask else l.get("intent", "news"),
+                 "state": l.get("state") or "", "unread": is_unread, "sealed": is_unread,
                  "signed": bool(l.get("signed", True))}
-        if l.get("instrument_id"):
-            entry["narration"] = l.get("body", "")
-            entry["instrument_id"] = l["instrument_id"]
-            inst = inst_map.get(l["instrument_id"])
-            if inst:
-                # the title it was issued under: its arms are the seal
-                entry["from_title_id"] = inst.get("from_title") or ""
-                entry["kind"] = inst.get("kind")
-                entry["answer"] = inst.get("answer")
-                entry["inst_state"] = inst.get("state")
+        if is_inst_doc:
+            iid = str(l["instrument_id"]); entry["instrument_id"] = iid
+            is_summ = iid.startswith(diplomacy.SUMMONS_PREFIX)
+            inst = inst_map.get(iid)
+            s_m = summ_info if (is_summ and summ_info and diplomacy.SUMMONS_PREFIX + summ_info.get("war_id", "") == iid) else None
+            if inst: entry["from_title_id"] = inst.get("from_title") or ""
+            elif s_m: entry["from_title_id"] = s_m.get("from_title_id") or ""
+            if sealed_mask:
+                entry.update({"narration": "", "kind": None, "subject": "", "answer": None, "inst_state": None})
             else:
-                entry["kind"] = None
-                entry["answer"] = None
-                entry["inst_state"] = None
+                entry["narration"] = l.get("body", "")
+                if inst:
+                    entry.update({"kind": inst.get("kind"), "answer": inst.get("answer"), "inst_state": inst.get("state")})
+                elif is_summ:
+                    entry.update({"kind": "summons", "subject": "Summons to muster",
+                                  "answer": (s_m.get("answer") or None) if s_m else None,
+                                  "inst_state": ("answered" if (s_m and s_m.get("answer")) else ("arrived" if s_m else None))})
+                else:
+                    entry.update({"kind": None, "answer": None, "inst_state": None})
+                if l.get("instrument_choice"): entry["answer"] = l.get("instrument_choice")
         else:
-            entry["body"] = "" if sealed_plot else l.get("body", "")
-            src_l = {} if sealed_plot else l
-            entry.update({"greeting": src_l.get("greeting") or "",
-                          "closing": src_l.get("closing") or "",
-                          "written_at": place_names.get(src_l.get("from_place") or "", ""),
-                          "form": src_l.get("form") or None,
-                          "body_is_form": bool(src_l.get("body_is_form"))})
-        # What the letter MAKES KNOWN (deed_ids): the lord sees, in neutral
-        # sentences with the names he may use, what he set down in his own
-        # letter - and what a letter he holds carries.
-        if l.get("deed_ids"):
+            src_l = {} if sealed_mask else l
+            entry.update({"body": "" if sealed_mask else l.get("body", ""), "greeting": src_l.get("greeting") or "",
+                          "closing": src_l.get("closing") or "", "written_at": place_names.get(src_l.get("from_place") or "", ""),
+                          "form": src_l.get("form") or None, "body_is_form": bool(src_l.get("body_is_form")),
+                          "subject": "" if sealed_mask else (l.get("subject") or "")})
+            if not sealed_mask and l.get("instrument_id"):
+                entry["reply_instrument_id"] = str(l["instrument_id"])
+                if l.get("instrument_choice"): entry["instrument_choice"] = str(l["instrument_choice"])
+        # What the letter MAKES KNOWN (deed_ids): never revealed while still sealed.
+        if l.get("deed_ids") and not sealed_mask:
             try:
                 entry["made_known"] = pe.made_known_lines(conn, l, pid)
             except Exception as exc:
                 print(f"[letters] made-known skipped for {l.get('id')}: {exc}")
-        if l.get("instrument_id") and not str(entry.get("narration") or "").strip():
+        if is_inst_doc and not sealed_mask and not str(entry.get("narration") or "").strip():
             _fb_nar = ""
             if inst:
                 try:
@@ -1464,7 +1482,7 @@ def _build_letters_book(conn, pid, scope=None, desk_id=None, here_room=None):
             if not _fb_nar and entry.get("made_known"):
                 _fb_nar = " ".join(str(x) for x in entry["made_known"] if x).strip()
             if not _fb_nar:
-                _k_lbl = str((inst or {}).get("kind") or "").replace("_", " ").strip()
+                _k_lbl = str(entry.get("kind") or "").replace("_", " ").strip()
                 _fb_nar = (f"Word arrives under seal ({_k_lbl})."
                            if _k_lbl else "Word arrives under seal.")
             entry["narration"] = _fb_nar

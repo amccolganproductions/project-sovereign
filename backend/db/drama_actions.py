@@ -1134,6 +1134,39 @@ def _resolve_doom(conn, player, npc, verb, case_id, fort_id, now_min):
             "canned_action": f"*{npc['name']} waits.*",
             "canned_speech": f"My lord — {res.get('reason', 'it cannot be')}.",
         }
+    if conn is not None:
+        try:
+            from db import town_court as _tc_rd
+            _dkey = _DOOM_VERBS[verb]
+            _locs, _room, _ev_id = {}, "", ""
+            try:
+                import parley_session as _ps_rd
+                if _ps_rd.formal_is_court():
+                    _ev_id = (_ps_rd.formal_state() or {}).get("ev_id") or ""
+                    _room = _ps_rd.formal_room() or ""
+            except Exception:
+                pass
+            try:
+                import tick_engine as _te_rd
+                _locs = dict(_te_rd._get_locations() or {})
+            except Exception:
+                _locs = {}
+            if not _room:
+                _room = str(_locs.get(player["id"]) or "")
+            if not _room:
+                _rr = conn.execute("MATCH (c:Character {id: $p})-[:LOCATED_IN]->(l:LocationNode) RETURN l.id ORDER BY l.id LIMIT 1", {"p": player["id"]})
+                if _rr.has_next(): _room = str(_rr.get_next()[0] or "")
+            if not _locs and _room:
+                _lr = conn.execute("MATCH (c:Character)-[:LOCATED_IN]->(l:LocationNode {id: $r}) WHERE coalesce(c.is_dead, false) = false RETURN c.id ORDER BY c.id", {"r": _room})
+                while _lr.has_next(): _locs[str(_lr.get_next()[0])] = _room
+            _pres = [c for c, r in _locs.items() if _room and r == _room]
+            _is_thin = (_dkey not in justice_engine.THIN_PROOF_EXEMPT
+                        and justice_engine.is_thin_proof(conn, player["id"], case, present_ids=_pres))
+            justice_engine.thin_proof_doom(conn, case, _dkey, player["id"], _pres, now_min, any_accuser=True)
+            _ev_id = _ev_id or moot_session.event_id(fort_id or case.get("fort_id") or "keep", max(1, int(now_min or 0) // 1440))
+            _tc_rd.witness_judgement(conn, _ev_id, case, _dkey, player["id"], now_min, _locs, _room, thin_proof=_is_thin)
+        except Exception as _e_rd:
+            print(f"[drama_actions] thin-proof doom hook skipped: {_e_rd}")
     import moot_prompts as mp_doom
     word = res.get("word", "matter")
     # A doom given in his own hall is the work of his station, and the

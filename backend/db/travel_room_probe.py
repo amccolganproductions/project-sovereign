@@ -163,6 +163,41 @@ try:
 finally:
     world_api._fort_besieged = _orig_bes
 
+# (d) Regression: POST /api/travel/plan/preview & RouteEngine from Keep Room/Structure climb CONTAINS (never 404)
+client.post("/api/room/travel", json={"room_id": start_room})
+other_dests = rows(
+    "MATCH (l:LocationNode) WHERE l.type IN ['Settlement', 'Fortification'] AND l.id <> $f "
+    "RETURN l.id, l.x, l.y ORDER BY l.id", {"f": fort_id or ""})
+fort_xy = rows("MATCH (l:LocationNode {id: $f}) RETURN l.x, l.y", {"f": fort_id or ""}) if fort_id else []
+fx, fy = (float(fort_xy[0][0] or 0.0), float(fort_xy[0][1] or 0.0)) if fort_xy else (0.0, 0.0)
+far_dest = max(other_dests, key=lambda r: ((float(r[1] or 0.0) - fx) ** 2 + (float(r[2] or 0.0) - fy) ** 2, r[0]))[0] if other_dests else None
+if far_dest:
+    r_prev = client.post("/api/travel/plan/preview", json={"target_id": far_dest, "mode": "foot"})
+    prev_j = r_prev.json() if r_prev.status_code == 200 else {}
+    check("plan/preview from Keep room returns 200 (not 404) with route legs",
+          r_prev.status_code == 200 and not prev_j.get("trivial") and bool(prev_j.get("legs")),
+          f"status={r_prev.status_code} body={str(r_prev.text)[:200]}")
+    rt_room = main.route_engine.get_route_between(start_room, far_dest, mode="foot")
+    rt_keep = main.route_engine.get_route_between(keep_id, far_dest, mode="foot")
+    check("RouteEngine routes from Keep room and Keep structure via CONTAINS",
+          rt_room.get("success") and rt_keep.get("success") and rt_room.get("total_time_minutes", 0) > 0,
+          f"room={rt_room.get('error')} keep={rt_keep.get('error')}")
+    lazy_rm = "probe_lazy_keep_room_xyz"
+    main.conn.execute("MATCH (l:LocationNode {id: $id}) DETACH DELETE l", {"id": lazy_rm})
+    main.conn.execute(
+        "CREATE (r:LocationNode {id: $id, name: 'Lazy Solar', type: 'Room', x: 0.0, y: 0.0, "
+        "elevation: 0.0, local_x: 0.0, local_y: 0.0, width: 5.0, height: 5.0, z_level: 1, "
+        "polygon: '', footprint: '', blob: '{}', visual_buildings: '', visual_roads: '', title: ''})",
+        {"id": lazy_rm})
+    main.conn.execute("MATCH (s:LocationNode {id: $s}), (r:LocationNode {id: $r}) CREATE (s)-[:CONTAINS]->(r)",
+                      {"s": keep_id, "r": lazy_rm})
+    rt_lazy = main.route_engine.get_route_between(lazy_rm, far_dest, mode="foot")
+    rt_missing = main.route_engine.get_route_between("nonexistent_keep_node_xyz", far_dest, mode="foot")
+    main.conn.execute("MATCH (l:LocationNode {id: $id}) DETACH DELETE l", {"id": lazy_rm})
+    check("RouteEngine climbs CONTAINS for post-reload Keep room and still rejects missing id",
+          rt_lazy.get("success") and not rt_missing.get("success"),
+          f"lazy={rt_lazy.get('error')} missing={rt_missing}")
+
 print(f"\n{len(PASSED)} passed, {len(FAILED)} failed")
 for f in FAILED:
     print("  FAILED: " + f)

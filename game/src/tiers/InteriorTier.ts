@@ -2279,6 +2279,7 @@ export class InteriorTier implements Tier {
     // rolled pallets on their shelves by day (a room of more rolls than one
     // rack takes stands a second: room_catalog.racks_wanted).
     const rollRackByRoom = new Map<string, { x: number; z: number; yaw: number; baseY: number; level: number }[]>();
+    const firewoodObsByLevel = new Map<number, { level: number; rect: OrientedRect }[]>();
 
     // The ground the dollhouse stands on. Rooms are zero-thickness fans over
     // their own polygons, so everything OUTSIDE a room ring — the gaps
@@ -6342,6 +6343,7 @@ export class InteriorTier implements Tier {
             // interiorNav reads a rect's hw along (cos yaw, sin yaw); the mesh
             // is drawn with local x along (cos, -sin): negate, as the walls do.
             yaw: -yaw,
+            ...(fp.radius !== undefined ? { radius: fp.radius * sc } : {}),
             ...(isSeat ? { tag: 'seat' } : {}),
           });
         }
@@ -6398,13 +6400,14 @@ export class InteriorTier implements Tier {
             z, a.local_x + fx * 0.5 + sd * fz * 1.0, a.local_y + fz * 0.5 - sd * fx * 1.0, wr,
           ));
           if (side !== undefined) {
-            props.place(
-              'Firewood', z,
-              a.local_x + fx * 0.5 + side * fz * 1.0, baseY,
-              a.local_y + fz * 0.5 - side * fx * 1.0, yaw,
-              openSky,
-              { shell: isLandmarkRoom(a.room_id) },
-            );
+            const wx = a.local_x + fx * 0.5 + side * fz * 1.0, wz = a.local_y + fz * 0.5 - side * fx * 1.0;
+            props.place('Firewood', z, wx, baseY, wz, yaw, openSky, { shell: isLandmarkRoom(a.room_id) });
+            const fwRect: OrientedRect = {
+              x: wx, z: wz, hw: (wfp?.hw ?? 0.61) + Math.abs(wfp?.cx ?? 0),
+              hl: (wfp?.hl ?? 0.13) + Math.abs(wfp?.cz ?? 0), yaw: -yaw, tag: 'firewood',
+            };
+            nav.addObstacle(z, fwRect);
+            (firewoodObsByLevel.get(z) ?? firewoodObsByLevel.set(z, []).get(z)!).push({ level: z, rect: fwRect });
           }
         }
         // A TAPROOM'S TABLES ARE IN USE (the Living Inn): tankards, a jug
@@ -8954,6 +8957,8 @@ export class InteriorTier implements Tier {
       lordHandhold: () => {
         engine.playerPosture = 'handhold';
       },
+      standNear: (t, f, gap) => nav.standNear(t, f, gap, { minDist: 0.75, maxDist: 2.2, roomId: roster?.player_room }),
+      snapFree: (p) => nav.nearestFree(p, 1.5, { roomId: roster?.player_room }) ?? p,
     });
     /** Does the abreast lock place this body right now? Arm-in-arm is held at
      *  the side walking or standing; hand-in-hand only while the lord walks
@@ -10363,6 +10368,14 @@ export class InteriorTier implements Tier {
      */
     const roomDoorway = (roomId: string | undefined): DoorEdge | undefined =>
       roomId ? doorGraph.get(roomId)?.find((e) => !e.stair) : undefined;
+    const roomOpenSpot = (room: BuildingRoom, yOff = 1.1): Vector3 => {
+      const [sx, sz] = safeCentroid(ringPoints(room));
+      const raw = new Vector3(sx, levelY(room.z_level) + yOff, sz);
+      return nav.nearestFree(raw, 3, { roomId: room.id }) ?? raw;
+    };
+    const liveStandingCoords = (excludeCid?: string): { x: number; z: number }[] =>
+      [...liveByCid].filter(([c, e]) => c !== excludeCid && e.wisp.core.isEnabled())
+        .map(([, e]) => ({ x: e.wisp.anchor.x, z: e.wisp.anchor.z }));
     const stairArrive = (room: BuildingRoom, at: { x: number; z: number }): Vector3 => {
       const sk = stairKind(room);
       const isSpiral = sk === 'spiral' || (!sk && ringPoints(room).length > 4);
@@ -10371,11 +10384,8 @@ export class InteriorTier implements Tier {
       const dx = tx - at.x;
       const dz = tz - at.z;
       const d = Math.hypot(dx, dz) || 1;
-      return new Vector3(
-        at.x + (dx / d) * 1.2,
-        levelY(room.z_level) + 1.1,
-        at.z + (dz / d) * 1.2,
-      );
+      const want = new Vector3(at.x + (dx / d) * 1.2, levelY(room.z_level) + 1.1, at.z + (dz / d) * 1.2);
+      return nav.nearestFree(want, 2.5, { roomId: room.id }) ?? want;
     };
 
     // LEAVING A WILD PLACE (Open Country R1.5). The town way out is
@@ -10750,6 +10760,8 @@ export class InteriorTier implements Tier {
       palletsRolled = stateKey;
       props.clearKeys(['palletlaid', 'palletroll']);
       nav.clearObstacles('pallet');
+      spots.clearKeepOuts('pallet');
+      const laidKeepOuts: { level: number; rect: OrientedRect }[] = [];
       // THE ROLLS ARE PUT AWAY (user, 11-05: "a pile on a shelf unit"): by
       // day a room's rolled pallets are stacked on its Roll Rack(s), in the
       // order they are listed (ROLL_RACK_SLOTS). The rolls no rack takes —
@@ -10823,17 +10835,20 @@ export class InteriorTier implements Tier {
           // Only the laid-out bed blocks walking; the wall-roll is décor.
           const fp = propFootprint(specKeyFor(shown));
           if (fp) {
-            nav.addObstacle(z, {
+            const pRect: OrientedRect = {
               x: px,
               z: pz,
               hw: fp.hw + Math.abs(fp.cx),
               hl: fp.hl + Math.abs(fp.cz),
               yaw: -pyaw, // the nav's frame (see the prop obstacles)
               tag: 'pallet',
-            });
+            };
+            nav.addObstacle(z, pRect);
+            laidKeepOuts.push({ level: z, rect: pRect });
           }
         }
       }
+      if (laidKeepOuts.length) spots.addKeepOuts(laidKeepOuts, levelY);
       // Push the fresh buffers now — a redraw between level switches would
       // otherwise wait for the next applyLevel()/setStowed flip to show.
       // For the view ON SHOW (the roof view included), not the storey.
@@ -10920,13 +10935,14 @@ export class InteriorTier implements Tier {
               });
             }
           }
-          const anchor = bed
+          const rawAnchor = bed
             ? bed.pos.clone()
             : new Vector3(
                 rx + Math.cos((i / ordered.length) * Math.PI * 2) * 0.5,
                 baseY + 1.05,
                 rz + Math.sin((i / ordered.length) * Math.PI * 2) * 0.5,
               );
+          const anchor = bed ? rawAnchor : (nav.nearestFree(rawAnchor, 2, { roomId: room.id }) ?? rawAnchor);
           wisp.setAnchor(anchor);
           wisp.setPosture(
             'rest',
@@ -11002,6 +11018,16 @@ export class InteriorTier implements Tier {
 
     const wardrobeSpots: { room: string; pos: Vector3 }[] = [];
     const treasuryChestCache = new Map<string, TreasuryChestInfo>();
+    const CONFESS_HOLY_MSG = 'Confession must be heard in a chapel or church.';
+    const holyPlaceCache = new Map<string, { inHoly: boolean; reason: string }>();
+    const humanizeConfessErr = (r?: string | null, fb = CONFESS_HOLY_MSG): string => {
+      const k = (r ?? '').trim().toLowerCase();
+      return !k ? fb : k === 'not_holy_place' ? CONFESS_HOLY_MSG : k === 'captive_barred' ? 'You are held captive and cannot freely approach the altar.' : k === 'insufficient_coin' ? 'Your purse cannot cover that atonement.' : k.includes('_') && !k.includes(' ') ? k.replace(/_/g, ' ') : (r ?? fb).trim();
+    };
+    const isHolyConfessionRoom = (rid: string | undefined): boolean => {
+      const bb = (payload.building.blob as Record<string, unknown> | null) ?? null;
+      return /^(church|chapel|cathedral|monastery|isolated monastery|hermitage|shrine|poorhouse)$/i.test(String(bb?.charter_subcategory ?? bb?.kind ?? '').trim()) || /\bchapel\b/i.test(roomById.get(rid ?? '')?.name ?? '') || styleOf.get(rid ?? '')?.kind === 'chapel';
+    };
     const BOOK_SURFACE_RE = /writing desk|writing table|counting table|map table|council table|round table|escritoire|lectern/i;
     let carriedBooks: StatecraftBookSummary[] = [];
     let missingBooks: StatecraftBookSummary[] = [];
@@ -11031,6 +11057,8 @@ export class InteriorTier implements Tier {
       }
       buildStairsForLevel(z);
       const zAssets = payload.asset_points.filter((a) => a.z_level === z);
+      const fwObs = firewoodObsByLevel.get(z);
+      if (fwObs?.length) spots.addKeepOuts(fwObs, levelY);
       const addedStations = spots.addFromAssets(zAssets, levelY, propYawByAsset, roomNameById);
       stationPickKit.build(addedStations);
       const newPallets = deferredPallets.slice(palletsBefore);
@@ -11848,9 +11876,11 @@ export class InteriorTier implements Tier {
           && (!bound?.floor_ref || bound.floor_ref === roomId) && inRingOrNear(fx, fz, pts)) {
         const fk = floorKindOf(bound);
         const fy = markY(level, fx, fz);
+        const rawPos = new Vector3(fx, fy + 1.1, fz);
+        const pos = nav.nearestFree(rawPos, 2, { roomId }) ?? rawPos;
         return {
-          pos: new Vector3(fx, fy + 1.1, fz),
-          posture: fk ? { kind: fk, stationId: null, contact: { surfaceY: fy } } : null,
+          pos,
+          posture: fk ? { kind: fk, stationId: null, contact: { surfaceY: markY(level, pos.x, pos.z) } } : null,
         };
       }
       try {
@@ -11860,7 +11890,8 @@ export class InteriorTier implements Tier {
         if (s.building !== payload.building.id || s.room !== roomId) return null;
         if (typeof s.x !== 'number' || typeof s.z !== 'number') return null;
         if (!inRingOrNear(s.x, s.z, pts)) return null;
-        return { pos: new Vector3(s.x, baseY + 1.1, s.z), posture: null };
+        const rawPos = new Vector3(s.x, baseY + 1.1, s.z);
+        return { pos: nav.nearestFree(rawPos, 2, { roomId }) ?? rawPos, posture: null };
       } catch {
         return null;
       }
@@ -12099,7 +12130,11 @@ export class InteriorTier implements Tier {
       } // !mode
       const room = roomById.get(r.player_room);
       // The folio's sub-title names the room the talk stands in.
-      if (room && !mode) ctx.ui.dialogue.setPlace(room.name);
+      if (room && !mode) {
+        ctx.ui.dialogue.setPlace(room.name);
+        const hc = holyPlaceCache.get(r.player_room);
+        ctx.ui.dialogue.setHolyPlaceHint(r.player_room, hc ? hc.inHoly : isHolyConfessionRoom(r.player_room), hc?.reason);
+      }
       if (!room) {
         console.warn(
           `[interior] roster room ${r.player_room} is not part of ${payload.building.id} — roster skipped`,
@@ -14526,11 +14561,12 @@ export class InteriorTier implements Tier {
             const p = pre?.find((x) => x.id === occ.id) ?? null;
             const place = plan?.get(occ.id) ?? null;
             const ang = (i / ringN) * Math.PI * 2 + 0.7;
-            const ring = new Vector3(
+            const rawRing = new Vector3(
               ax + Math.cos(ang) * ringR,
               baseY + 1.05,
               az + Math.sin(ang) * ringR,
             );
+            const ring = nav.nearestFree(rawRing, 2, { roomId: cue.room_id }) ?? rawRing;
             let wisp = throughDoorWisps.find((w) => {
               const md = (w.core.metadata as { throughDoorNpc?: { id: string; roomId: string } } | null)
                 ?.throughDoorNpc;
@@ -15012,10 +15048,11 @@ export class InteriorTier implements Tier {
       body: (cid) => liveByCid.get(cid)?.wisp ?? null,
       nameOf: (cid) => nameByCid.get(cid) ?? null,
       engine: {
-        risePlayer: () => risePlayer(),
-        riseNpc: (cid) => riseNpc(cid),
+        risePlayer: (o) => risePlayer(o),
+        riseNpc: (cid, o) => riseNpc(cid, o),
         get playerPosture() { return engine.playerPosture; },
       },
+      standNear: (t, f, gap) => nav.standNear(t, f, gap, { minDist: 0.7, maxDist: 1.8, roomId: roster?.player_room }),
       get spots() { return spots; },
       floorY: (x, z) => markY(liveLevel, x, z),
       anchorOffset: (cid) => (cid === roster?.player.id ? 1.1 : 1.05),
@@ -16527,11 +16564,9 @@ export class InteriorTier implements Tier {
           w.setAnchor(at);
         }
       }
-      const dir = w.anchor.subtract(pw0.anchor);
-      dir.y = 0;
-      const d = dir.length() || 1;
+      const d = Math.hypot(w.anchor.x - pw0.anchor.x, w.anchor.z - pw0.anchor.z) || 1;
       if (d <= 2.0) return; // already within a word of you — no theatre
-      const stop = pw0.anchor.add(dir.scale(Math.min(1.6, d) / d));
+      const stop = nav.standNear(pw0.anchor, w.anchor, Math.min(1.6, d), { minDist: 0.9, maxDist: 2.6, roomId: roster?.player_room, taken: liveStandingCoords(npcId) });
       stop.y = w.anchor.y;
       // Where the lord stood when the stop was measured. He is not obliged
       // to stand there while the crossing takes its seconds.
@@ -16546,11 +16581,9 @@ export class InteriorTier implements Tier {
       const pw = playerWisp;
       if (!pw) return;
       if (Vector3.Distance(pw.anchor, aimedAt) > 1.5) {
-        const dir2 = w.anchor.subtract(pw.anchor);
-        dir2.y = 0;
-        const d2 = dir2.length() || 1;
+        const d2 = Math.hypot(w.anchor.x - pw.anchor.x, w.anchor.z - pw.anchor.z) || 1;
         if (d2 > 2.0) {
-          const stop2 = pw.anchor.add(dir2.scale(Math.min(1.6, d2) / d2));
+          const stop2 = nav.standNear(pw.anchor, w.anchor, Math.min(1.6, d2), { minDist: 0.9, maxDist: 2.6, roomId: roster?.player_room, taken: liveStandingCoords(npcId) });
           stop2.y = w.anchor.y;
           await w.walkTo(stop2, { waypoints: npcDoorWaypoints(w.anchor, stop2) });
         }
@@ -16766,10 +16799,9 @@ export class InteriorTier implements Tier {
           const stop = roomById.get(pre.stop_at);
           const barred = roomById.get(b.room_id);
           if (stop && stop.id !== fromHere) {
-            const [sx, sz] = safeCentroid(ringPoints(stop));
             await walkToRoomAndEnter(
               stop,
-              new Vector3(sx, levelY(stop.z_level) + 1.1, sz),
+              roomOpenSpot(stop),
               { checked: true, token, following_lead: opts.following_lead },
             );
           }
@@ -16829,10 +16861,7 @@ export class InteriorTier implements Tier {
           currentRoomId = t.room_id || currentRoomId;
           const stopRoom = roomById.get(t.room_id);
           if (stopRoom && playerWisp && t.room_id !== room.id) {
-            const [sx, sz] = safeCentroid(ringPoints(stopRoom));
-            playerWisp.setAnchor(
-              new Vector3(sx, levelY(stopRoom.z_level) + 1.1, sz),
-            );
+            playerWisp.setAnchor(roomOpenSpot(stopRoom));
           }
           const blocked = t.blocked!;
           const barred = roomById.get(blocked.room_id);
@@ -17741,13 +17770,8 @@ export class InteriorTier implements Tier {
           if (thenTalk) talk();
           return;
         }
-        const dir = playerWisp.anchor.subtract(npcWisp.anchor);
-        dir.y = 0;
-        const d = dir.length() || 1;
-        // Conversational distance, not nose-to-nose: stop at the edge of
-        // their personal space, on YOUR side of them — and face each other
-        // on arrival (a walk-up used to clip right into the model).
-        const stand = npcWisp.anchor.add(dir.scale(Math.min(1.7, d) / d));
+        const d = Math.hypot(playerWisp.anchor.x - npcWisp.anchor.x, playerWisp.anchor.z - npcWisp.anchor.z) || 1;
+        const stand = nav.standNear(npcWisp.anchor, playerWisp.anchor, Math.min(1.7, d), { minDist: 0.9, maxDist: 2.6, roomId: roster?.player_room, taken: liveStandingCoords(liveNpc.id) });
         stand.y = npcWisp.anchor.y;
         // Crossing the room to someone means getting up to do it. (The
         // seated-and-close case returned above: you do not rise to greet a
@@ -17914,9 +17938,8 @@ export class InteriorTier implements Tier {
       if (!room) return;
       disarmDoorTalk(); // walking in answers the door itself
       ctx.ui.dialogue.setChips([]);
-      const [rx, rz] = safeCentroid(ringPoints(room));
       void (async () => {
-        await walkToRoomAndEnter(room, new Vector3(rx, levelY(room.z_level) + 1.1, rz));
+        await walkToRoomAndEnter(room, roomOpenSpot(room));
         if (roster?.player_room === room.id) {
           // INSIDE: the server ended the door talk on the move (_move_parley_hook), but its turns
           // leave `door_parley` out rather than null, so the box kept the stale door record and
@@ -18837,10 +18860,8 @@ export class InteriorTier implements Tier {
       const mark = entry.wisp.anchor;
       const dist = Vector3.Distance(playerWisp.anchor, mark);
       if (dist <= FOLLOW_GAP + 0.3) return;
-      const dir = playerWisp.anchor.subtract(mark);
-      dir.y = 0;
-      const d = dir.length() || 1;
-      const stand = mark.add(dir.scale(Math.min(FOLLOW_GAP, d) / d));
+      const d = Math.hypot(playerWisp.anchor.x - mark.x, playerWisp.anchor.z - mark.z) || 1;
+      const stand = nav.standNear(mark, playerWisp.anchor, Math.min(FOLLOW_GAP, d), { minDist: 0.8, maxDist: 2.2, roomId: roster.player_room });
       stand.y = mark.y;
       if (lastFollowPt && Vector3.Distance(lastFollowPt, stand) < 0.5) return;
       lastFollowPt = stand.clone();
@@ -18939,7 +18960,8 @@ export class InteriorTier implements Tier {
         const free = nav.nearestFree(c, 0.6);
         if (free && pointInRing(free.x, free.z, pts)) return new Vector3(free.x, y, free.z);
       }
-      return new Vector3(stop.x - fx * LEAD_GAP, y, stop.z - fz * LEAD_GAP);
+      const raw = new Vector3(stop.x - fx * LEAD_GAP, y, stop.z - fz * LEAD_GAP);
+      return nav.nearestFree(raw, 2, { roomId: room.id }) ?? raw;
     };
 
     /**
@@ -18986,9 +19008,10 @@ export class InteriorTier implements Tier {
           const dx = stop.x - prev.x;
           const dz = stop.z - prev.z;
           const len = Math.hypot(dx, dz);
-          arriveAt = len > 1e-3
+          const rawArrive = len > 1e-3
             ? new Vector3(stop.x - (dx / len) * LEAD_GAP, playerWisp.anchor.y, stop.z - (dz / len) * LEAD_GAP)
             : playerWisp.anchor.clone();
+          arriveAt = nav.nearestFree(rawArrive, 2) ?? rawArrive;
         }
         const token = claimWalk();
         risePlayer();
@@ -19165,7 +19188,8 @@ export class InteriorTier implements Tier {
         }
         // Up to follow: on the book too (P3; risePlayer lets his place go).
         if (engine.playerPosture !== 'stand' || spots.heldBy('player')) risePlayer();
-        const target = spots.freeSpot(center, taken, 0.8, 0, roomRadius);
+        const rawTarget = spots.freeSpot(center, taken, 0.8, 0, roomRadius);
+        const target = nav.nearestFree(rawTarget, 2, { roomId: room.id }) ?? rawTarget;
         target.y = baseY + 1.1;
 
         // PACING AND FORMATION (arrival-polish Phase 4).
@@ -19990,11 +20014,18 @@ export class InteriorTier implements Tier {
             items.push({ label: 'Read epitaphs & graves…', icon: 'inspect', action: () => openGravePopover(ctx.api, ctx.ui, { nodeId: roster?.player_room ?? station.roomId, title: /crypt|tomb|sarcophagus/i.test(`${roomNameHere} ${station.name ?? ''}`) ? 'Family Crypt' : 'Graves & Memorials', graves: roster?.graves }) });
           }
           items.push({ label: 'Pilgrimage vow…', icon: 'pray', action: () => openPilgrimagePanel(ctx.api, ctx.ui, payload.building.id, roster?.player_room ?? station.roomId) });
-          items.push({
+          const holyRid = roster?.player_room ?? station.roomId, cachedHoly = holyPlaceCache.get(holyRid);
+          const canConfessHere = cachedHoly ? cachedHoly.inHoly : isHolyConfessionRoom(holyRid), holyWhy = cachedHoly?.reason || CONFESS_HOLY_MSG;
+          items.push(!canConfessHere ? { label: 'Seek confession', icon: 'pray', disabled: true, hint: holyWhy, title: holyWhy } : {
             label: 'Seek confession', icon: 'pray',
             action: () => void (async () => {
               try {
-                const d = await fetch(`${ctx.api.base}/api/confession/sins`).then((r) => r.json()) as { faith_mode?: string; captive?: boolean; sins?: { deed_id: string; label: string; severity: number; victim_id?: string | null }[] };
+                const d = await fetch(`${ctx.api.base}/api/confession/sins`).then((r) => r.json()) as { in_holy_place?: boolean; holy_place_reason?: string; faith_mode?: string; captive?: boolean; sins?: { deed_id: string; label: string; severity: number; victim_id?: string | null }[] };
+                if (d.in_holy_place === false) {
+                  const why = humanizeConfessErr(d.holy_place_reason, CONFESS_HOLY_MSG);
+                  holyPlaceCache.set(holyRid, { inHoly: false, reason: why }); ctx.ui.dialogue.setHolyPlaceHint(holyRid, false, why);
+                  ctx.ui.pushEvent(`(${why})`); return;
+                }
                 if (d.captive) { ctx.ui.pushEvent('(You are held captive and cannot freely approach the altar.)'); return; }
                 const fm = d.faith_mode ?? 'none';
                 if (fm === 'cleric_confession' || fm === 'cleric_fast') {
@@ -20008,8 +20039,8 @@ export class InteriorTier implements Tier {
                 if (!sins.length) { ctx.ui.pushEvent('(No unabsolved sin weighs on your conscience.)'); return; }
                 ctx.ui.pushPrompt('Choose a sin to atone for at this holy place:', sins.slice(0, 4).map((s) => ({
                   label: `${s.label} (Sev ${s.severity})`,
-                  onPick: () => void fetch(`${ctx.api.base}/api/confession/atone`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deed_id: s.deed_id, mode: fm === 'law_amends' ? (s.victim_id ? 'amends' : 'alms') : fm, victim_id: s.victim_id ?? null, room_id: roster?.player_room ?? station.roomId }) })
-                    .then((r) => r.json()).then((res) => { ctx.ui.clearPrompt('faith-atone'); ctx.ui.pushEvent(`(${res?.line ?? (res?.ok ? 'You make solemn atonement.' : (res?.reason ?? 'Atonement could not be completed.'))})`); }).catch(() => ctx.ui.pushEvent('(Atonement could not be completed.)')),
+                  onPick: () => void fetch(`${ctx.api.base}/api/confession/atone`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deed_id: s.deed_id, mode: fm === 'law_amends' ? (s.victim_id ? 'amends' : 'alms') : fm, victim_id: s.victim_id ?? null, room_id: holyRid }) })
+                    .then((r) => r.json()).then((res) => { ctx.ui.clearPrompt('faith-atone'); ctx.ui.pushEvent(`(${res?.line ?? (res?.ok ? 'You make solemn atonement.' : humanizeConfessErr(res?.message ?? res?.reason, 'Atonement could not be completed.'))})`); }).catch(() => ctx.ui.pushEvent('(Atonement could not be completed.)')),
                 })), 'faith-atone');
               } catch { ctx.ui.pushEvent('(No confession is available here.)'); }
             })(),
@@ -21052,8 +21083,7 @@ export class InteriorTier implements Tier {
       });
       playerWisp.setPickMetadata({ selfWisp: true });
       playerWisp.setAnchor(oSpawn);
-      const oTarget = spots.freeSpot(new Vector3(ox, oBaseY + 1.1, oz), [], 0.8);
-      oTarget.y = oBaseY + 1.1;
+      const oTarget = roomOpenSpot(optimisticRoom);
       void playerWisp.walkTo(oTarget);
       focusPlayer(oTarget, { zoom: true });
     };
@@ -21081,8 +21111,7 @@ export class InteriorTier implements Tier {
     window.__sovereignEnterRoom = async (roomId: string) => {
       const rm = roomById.get(roomId);
       if (!rm) return false;
-      const [cx, cz] = safeCentroid(ringPoints(rm));
-      await walkToRoomAndEnter(rm, new Vector3(cx, levelY(rm.z_level) + 1.1, cz));
+      await walkToRoomAndEnter(rm, roomOpenSpot(rm));
       return true;
     };
     savedHooks.push(['__sovereignEnterRoom', window.__sovereignEnterRoom]);
@@ -21326,22 +21355,33 @@ export class InteriorTier implements Tier {
           if (held && /throne/i.test(held.name ?? '') && /dais/i.test(a.name)) continue;
           const fp = propFootprint(specKeyFor(a.name));
           if (!fp) continue;
+          const sc = assetLook(a).scale ?? 1;
           const yaw = propYawByAsset.get(a.id) ?? (typeof a.yaw === 'number' ? a.yaw : 0);
           const c = Math.cos(yaw);
           const s = Math.sin(yaw);
-          const dx = w.anchor.x - a.local_x;
-          const dz = w.anchor.z - a.local_y;
-          const lx = dx * c - dz * s;
-          const lz = dx * s + dz * c;
-          const inX = fp.hw - 0.12 - Math.abs(lx - fp.cx);
-          const inZ = fp.hl - 0.12 - Math.abs(lz - fp.cz);
-          if (inX > 0 && inZ > 0) {
+          let depth = 0;
+          for (const pt of [w.anchor, w.root.position]) {
+            const lx = (pt.x - a.local_x) * c - (pt.z - a.local_y) * s;
+            const lz = (pt.x - a.local_x) * s + (pt.z - a.local_y) * c;
+            const d = fp.radius !== undefined
+              ? (fp.radius * sc - 0.12 - Math.hypot(lx - fp.cx * sc, lz - fp.cz * sc))
+              : Math.min(fp.hw * sc - 0.12 - Math.abs(lx - fp.cx * sc), fp.hl * sc - 0.12 - Math.abs(lz - fp.cz * sc));
+            if (d > depth) depth = d;
+          }
+          if (depth > 0) {
             intrusions.push({
               id: cid, pose: w.pose, prop: a.name, assetId: a.id,
-              depth: Math.round(Math.min(inX, inZ) * 100) / 100,
+              depth: Math.round(depth * 100) / 100,
               station: held ? `${held.kind}:${held.name}` : null,
             });
           }
+        }
+        for (const { rect: r } of firewoodObsByLevel.get(liveLevel) ?? []) {
+          const c = Math.cos(-r.yaw), s = Math.sin(-r.yaw);
+          const lx = (w.root.position.x - r.x) * c - (w.root.position.z - r.z) * s;
+          const lz = (w.root.position.x - r.x) * s + (w.root.position.z - r.z) * c;
+          const d = Math.min(r.hw - 0.12 - Math.abs(lx), r.hl - 0.12 - Math.abs(lz));
+          if (d > 0) intrusions.push({ id: cid, pose: w.pose, prop: 'Firewood', assetId: 'firewood', depth: Math.round(d * 100) / 100, station: held ? `${held.kind}:${held.name}` : null });
         }
       }
       return { bodies, intrusions };
